@@ -179,6 +179,7 @@ def publish(text: str, destination: Path, source: Path, overwrite: bool) -> Path
         with open(destination, "x", encoding="utf-8", newline="\n") as fh:  # never a silent overwrite
             fh.write(text)
         return destination
+    destination = Path(os.path.realpath(destination))  # an existing link is written through, not replaced
     tmp = destination.with_name(f".{destination.name}.{os.getpid()}.tmp")
     tmp.write_text(text, encoding="utf-8", newline="\n")
     os.replace(tmp, destination)

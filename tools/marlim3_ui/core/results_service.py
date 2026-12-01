@@ -31,6 +31,7 @@ class CaseFolder:
     files: list[Path] = field(default_factory=list)
     checked: bool = True
     source: Path | None = None  # imported root that led to this case
+    picked: bool = False  # made of files chosen one by one: refresh keeps to those files
 
     def of(self, kind: str, line: str | None = None) -> list[Path]:
         out = []
@@ -73,6 +74,7 @@ class ResultSet:
             case = self._find(dirs[k])
             if case:
                 case.files = found
+                case.picked = False  # the whole folder was imported now
             else:
                 case = CaseFolder(dirs[k], found, True, root)
                 self.cases.append(case)
@@ -88,7 +90,7 @@ class ResultSet:
                 continue
             case = self._find(f.parent)
             if case is None:
-                case = CaseFolder(f.parent, [], True, f.parent)
+                case = CaseFolder(f.parent, [], True, f.parent, picked=True)
                 self.cases.append(case)
             if all(_key(x) != _key(f) for x in case.files):
                 case.files.append(f)
@@ -100,6 +102,8 @@ class ResultSet:
     def refresh(self) -> None:
         roots: list[Path] = []
         for c in self.cases:
+            if c.picked:
+                continue  # individual files never pull in the rest of their folder
             r = c.source or c.path
             if all(_key(r) != _key(x) for x in roots):
                 roots.append(r)
@@ -107,6 +111,9 @@ class ResultSet:
         for case in list(self.cases):
             if not case.path.is_dir():
                 self.cases.remove(case)
+                continue
+            if case.picked:
+                case.files = [f for f in case.files if f.is_file()]
                 continue
             case.files = [f for f in sorted(case.path.iterdir(), key=lambda p: dat.natural_key(p.name))
                           if f.is_file() and dat.classify(f.name)]

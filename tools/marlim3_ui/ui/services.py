@@ -164,13 +164,13 @@ class Services(QObject):
 
     def add_to_batch(self, paths: list[str | Path]) -> int:
         current = self.batch()
-        keys = {str(Path(p).resolve()).casefold() for p in current}
+        keys = {jobs_mod.path_key(Path(p).resolve()) for p in current}  # case-insensitive on Windows only
         added = 0
         for p in paths:
             path = Path(p)
             if path.suffix.lower() not in (".mr3", ".json") or not path.is_file():
                 continue
-            key = str(path.resolve()).casefold()
+            key = jobs_mod.path_key(path.resolve())
             if key in keys:
                 continue
             keys.add(key)

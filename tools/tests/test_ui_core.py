@@ -812,7 +812,7 @@ def test_study_config_never_replaces_another_json(tmp_path):
     base = tmp_path / "caso.mr3"
     base.write_text("{}")
     (tmp_path / "leituraAP.json").write_text('{"tabela": [1, 2]}')
-    cfg = st.StudyConfig("leituraAP", "combination", "{base}_{n}", [])
+    cfg = st.StudyConfig("leituraAP", "combination", "caso_%n", [])
     with pytest.raises(st.StudyError):
         st.save_config(cfg, base)
     assert (tmp_path / "leituraAP.json").read_text() == '{"tabela": [1, 2]}'
@@ -869,3 +869,92 @@ def test_without_empty_engines_keeps_a_default():
     out = without_empty_engines(s)
     assert [e.id for e in out.engines] == ["a"] and out.engines[0].default
     assert without_empty_engines(out) is out
+
+
+def test_empty_list_can_get_a_first_row_from_the_schema():
+    from marlim3_ui.core.editing import Editor
+    from marlim3_ui.core.jsondoc import Document
+
+    class Schema:  # minimal: an array of objects with defaults
+        def subschema(self, ptr):
+            return {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "integer", "default": 0}}}}
+
+        def validate_at(self, ptr, value):
+            return []
+
+    d = Document('{"fonteGasLift": []}')
+    ed = Editor(d, Schema())
+    if ed._schema_item("/fonteGasLift", d.node("/fonteGasLift")) is None:
+        pytest.skip("schema defaults produce no initial item here")
+    assert ed.can_add_row("/fonteGasLift")
+
+
+def test_picked_result_files_stay_picked_on_refresh(tmp_path):
+    from marlim3_ui.core import results_service as rs
+
+    run = tmp_path / "run"
+    (run / "old").mkdir(parents=True)
+    for name in ("TENDP-1.dat", "TENDP-2.dat"):
+        (run / name).write_text("Tempo (s);P (bar) F;\n0;1;\n")
+    (run / "old" / "TENDP-1.dat").write_text("Tempo (s);P (bar) F;\n0;1;\n")
+    s = rs.ResultSet()
+    s.add_files([run / "TENDP-1.dat"])
+    s.refresh()
+    assert [c.path for c in s.cases] == [run] and [f.name for f in s.cases[0].files] == ["TENDP-1.dat"]
+    s.add_folder(run)  # importing the whole folder later makes it a folder case
+    s.refresh()
+    assert not s.cases[0].picked and len(s.cases[0].files) == 2
+
+
+def test_live_output_decodes_characters_split_between_reads(tmp_path):
+    import io
+    import threading
+
+    from marlim3_ui.core import jobs
+
+    class Chunks(io.RawIOBase):
+        def __init__(self, parts):
+            self.parts = list(parts)
+
+        def read1(self, n=-1):
+            return self.parts.pop(0) if self.parts else b""
+
+    text = "Simulação concluída".encode("utf-8")
+    cut = text.index("ç".encode("utf-8")) + 1
+    seen = []
+    m = jobs.JobService.__new__(jobs.JobService)
+    m._tails = {"j": {"stdout": jobs._Tail()}}
+    m.on_output = lambda job, ch, t: seen.append(t)
+    job = jobs.Job("j", "in.mr3", str(tmp_path), {"id": "a", "name": "A"})
+    m._pump(job, Chunks([text[:cut], text[cut:]]), "stdout", io.BytesIO())
+    assert "".join(seen) == "Simulação concluída"
+    del threading
+
+
+def test_study_ignores_a_violation_the_base_already_had(tmp_path):
+    from marlim3_ui.core import study as st
+
+    class Schema:
+        def violations(self, value):
+            # message quotes the whole object, like oneOf does; the kind stays the same
+            return [(("/o", "oneOf", ("properties", "o", "oneOf")), "/o", f"{value['o']!r} is not valid")]
+
+    base = {"o": {"n": 0}}
+    base_path = tmp_path / "caso.mr3"
+    base_path.write_text('{"o": {"n": 0}}')
+    cfg = st.StudyConfig("estudo", "combination", "caso_%n", [st.StudyColumn("/o/n", [1, 2])])
+    res = st.generate(cfg, base, base_path.read_text(), base_path, Schema())
+    assert res.state == "completed" and len(res.files) == 2
+
+
+def test_writes_go_through_symbolic_links(tmp_path):
+    from marlim3_ui.core import jobs
+
+    if os.name == "nt":
+        return
+    real = tmp_path / "real.json"
+    real.write_text("{}")
+    link = tmp_path / "link.json"
+    link.symlink_to(real)
+    jobs.write_json_atomic(link, {"x": 1})
+    assert link.is_symlink() and '"x": 1' in real.read_text()

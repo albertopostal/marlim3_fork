@@ -1352,3 +1352,12 @@ def test_xy_axes_can_show_meters_instead_of_kilometers(window, models):
     assert float(bottom.tickStrings([0.3048], 1.0, 0.3048)[0]) == 1.0
     plot.set_axis_unit(bottom, None)
     assert bottom.autoSIPrefix
+
+
+def test_batch_keeps_files_that_differ_only_by_case(window, tmp_path):
+    if sys.platform.startswith("win") or sys.platform == "darwin":
+        return  # case-insensitive file systems: the same file
+    a, b = tmp_path / "Case.mr3", tmp_path / "case.mr3"
+    a.write_text("{}")
+    b.write_text("{}")
+    assert services().add_to_batch([a, b]) == 2

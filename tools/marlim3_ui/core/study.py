@@ -283,7 +283,7 @@ def is_study_config(path: Path) -> bool:
 
 
 def save_config(config: StudyConfig, base_path: Path) -> Path:
-    target = config_file(Path(base_path), config.directory)
+    target = Path(os.path.realpath(config_file(Path(base_path), config.directory)))  # links are written through
     if target.exists() and not is_study_config(target):  # a model, a dependency (AP table…): never replaced
         raise StudyError(f"{target} já existe e não é uma configuração de estudo; escolha outro nome de "
                          "diretório para o estudo.")
@@ -788,7 +788,7 @@ def generate(config: StudyConfig, base: Any, base_text: str, base_path: Path, sc
     manifest_path = dest / MANIFEST
     base_issues = set()
     if schema is not None:
-        base_issues = {(i.pointer, i.message) for i in schema.validate(frozen)}
+        base_issues = {key for key, _p, _m in schema.violations(frozen)}
     manifest: dict[str, Any] = {
         "version": 1,
         "base": str(base_path),
@@ -825,8 +825,7 @@ def generate(config: StudyConfig, base: Any, base_text: str, base_path: Path, sc
                 break
             doc = apply_case(frozen, sp.targets, config, case.indices)
             if schema is not None:
-                fresh = [(p, m) for p, m in ((i.pointer, i.message) for i in schema.validate(doc))
-                         if (p, m) not in base_issues]
+                fresh = [(p, m) for key, p, m in schema.violations(doc) if key not in base_issues]
                 if fresh:
                     raise StudyError(f"{case.name}: nova violação do schema em {fresh[0][0] or '/'}: {fresh[0][1]}")
             deps = _rebase_dependencies(doc, base_path.parent, dest, warnings)

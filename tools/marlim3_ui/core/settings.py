@@ -237,7 +237,7 @@ def load(path: Path) -> Settings:
 
 
 def save(settings: Settings, path: Path) -> None:
-    path = Path(path)
+    path = Path(os.path.realpath(path))  # through a symbolic link, never replacing it
     from_json(settings.to_json())  # never write something we would refuse to read
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".settings.", suffix=".tmp", dir=path.parent)

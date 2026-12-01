@@ -114,11 +114,11 @@ class Editor:
 
     def can_add_row(self, array_pointer: str) -> bool:
         node = self.doc.node(array_pointer)
-        return bool(
-            node is not None
-            and node.kind == "array"
-            and (node.items or array_pointer in self._row_templates)
-        )
+        if node is None or node.kind != "array":
+            return False
+        # An empty list can still get a first row built from the schema (as add_row does).
+        return bool(node.items or array_pointer in self._row_templates
+                    or self._schema_item(array_pointer, node) is not None)
 
     def add_row(self, array_pointer: str, expected_revision: int) -> int:
         """Append a copy of the first item (or of the last removed one)."""

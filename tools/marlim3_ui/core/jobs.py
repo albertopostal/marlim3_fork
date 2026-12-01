@@ -22,6 +22,7 @@ Protections kept from the full specification:
 
 from __future__ import annotations
 
+import codecs
 import datetime as _dt
 import hashlib
 import json
@@ -84,6 +85,7 @@ def overlaps(a: Path, b: Path) -> bool:
 
 
 def write_json_atomic(path: Path, value: Any) -> None:
+    path = Path(os.path.realpath(path))  # through a symbolic link, never replacing it
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix="." + path.name + ".", suffix=".tmp", dir=path.parent)
     try:
@@ -550,6 +552,16 @@ class JobService:
     def unreconciled(self) -> list[Job]:
         return [j for j in self._snapshot() if j.unreconciled]
 
+    def _await_exit(self, job: Job, proc: subprocess.Popen) -> None:
+        """A process that outlived a failed run: when it ends, the job fails and its destination is freed."""
+        proc.wait()
+        with self._lock:
+            if self._procs.get(job.id) is proc:
+                del self._procs[job.id]
+        if job.state not in TERMINAL:
+            self._update(job, state="failed", unreconciled=False, finishedAt=_now())
+        self._schedule()
+
     def recover(self, job_id: str) -> None:
         """User confirmed the old process ended: release the destination.
 
@@ -700,8 +712,9 @@ class JobService:
             self._run(job, plan)
         finally:
             with self._lock:
-                if job.state in TERMINAL:
-                    self._active.discard(job.id)
+                # The slot is freed whenever the supervisor ends. A process whose stop was not confirmed
+                # keeps only its destination locked (unreconciled), never the queue.
+                self._active.discard(job.id)
             self._schedule()
 
     def stop(self, job_id: str) -> None:
@@ -871,12 +884,19 @@ class JobService:
 
     def _pump(self, job: Job, stream, channel: str, sink) -> None:
         tail = self._tails[job.id][channel]
+        # Incremental: a character split between two reads is decoded whole (no "Simula��o").
+        decoder = codecs.getincrementaldecoder("utf-8")("replace")
         for raw in iter(lambda: stream.read1(65536) if hasattr(stream, "read1") else stream.read(65536), b""):
             sink.write(raw)
             sink.flush()
-            text = raw.decode("utf-8", "replace")
-            tail.add(text)
-            self.on_output(job, channel, text)
+            text = decoder.decode(raw)
+            if text:
+                tail.add(text)
+                self.on_output(job, channel, text)
+        rest = decoder.decode(b"", final=True)
+        if rest:
+            tail.add(rest)
+            self.on_output(job, channel, rest)
 
     def _run(self, job: Job, plan: RunPlan) -> None:
         case, engine, output = plan.case, plan.engine, plan.output
@@ -982,7 +1002,10 @@ class JobService:
                 # The process outlived its supervisor: stop it before releasing the destination.
                 self._terminate_job(job.id, proc)
                 if proc.poll() is None:
-                    self._update(job, state="stopping", error=tr("run.err.stopUnconfirmed"))
+                    with self._lock:
+                        self._procs[job.id] = proc  # a later Parar can still reach it
+                    self._update(job, state="stopping", unreconciled=True, error=tr("run.err.stopUnconfirmed"))
+                    threading.Thread(target=self._await_exit, args=(job, proc), daemon=True).start()
                     return
             error = str(e) if isinstance(e, (RunError, OSError)) else f"{type(e).__name__}: {e}"
             if backed_up and job.pid is None:

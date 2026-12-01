@@ -130,6 +130,20 @@ class SchemaIndex:
         out.sort(key=lambda i: i.pointer)
         return out
 
+    def violations(self, value: Any) -> list[tuple[tuple, str, str]]:
+        """``(key, pointer, message)`` per error; ``key`` ignores the message text.
+
+        oneOf/anyOf/minItems messages quote the whole failing value, so the same
+        violation reads differently once a nested value changes: compare keys.
+        """
+        if not self._validator:
+            return []
+        out = []
+        for err in self._validator.iter_errors(value):
+            ptr = jp.join(err.absolute_path)
+            out.append(((ptr, err.validator, tuple(str(p) for p in err.schema_path)), ptr, err.message))
+        return out
+
     def validate_at(self, pointer: str, value: Any) -> list[str]:
         """Messages for ``value`` against the subschema at ``pointer`` (empty when unknown)."""
         if not Draft7Validator:
