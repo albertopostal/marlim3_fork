@@ -175,3 +175,8 @@ actions-runner
 
 # Sessoes dos agentes de simulacao (.github/agents): ADRs, modelos, testes e relatorios gerados
 agent_sessions/
+
+# Marlim 3 UI run outputs (manifest with local paths, TPL/PPL conversions)
+.marlim3-manifest.json
+*.ppl
+*.tpl

@@ -1,0 +1,539 @@
+"""Small reusable widgets: panels, banner, help card, schema tooltips."""
+
+from __future__ import annotations
+
+import html
+
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QPainter
+from PySide6.QtWidgets import (
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QSizePolicy, QSplitter, QTextBrowser, QToolButton,
+    QVBoxLayout, QWidget,
+)
+
+from ..core import jsonpointer as jp
+from ..core.i18n import tr
+from ..core.schema import PropertyHelp
+
+
+def help_tooltip(help: PropertyHelp | None, pointer: str) -> str:
+    """Rich tooltip with the same metadata as the help card."""
+    rows = [(tr("help.path"), jp.display(pointer))]
+    if help is not None and help.known:
+        rows.append((tr("help.unit"), help.unit or tr("help.notInformed")))
+        rows.append((tr("help.default"), help.default_text if help.has_default else tr("help.notInformed")))
+        desc = help.description or tr("help.noDescription")
+    else:
+        rows.append((tr("help.unit"), tr("help.notInformed")))
+        rows.append((tr("help.default"), tr("help.notInformed")))
+        desc = tr("help.noDescription")
+    body = "".join(
+        f"<tr><td style='padding-right:10px;opacity:.7'>{html.escape(k)}</td><td>{html.escape(v)}</td></tr>"
+        for k, v in rows
+    )
+    return f"<qt><table>{body}</table><p style='max-width:420px'>{html.escape(desc)}</p></qt>"
+
+
+class FlowLayout(QLayout):
+    """Left-to-right row that wraps onto more lines instead of widening the window.
+
+    Its minimum width is that of the widest item, so a row of controls never
+    makes the window wider than the screen (a Wayland compositor kills a client
+    whose window outgrows its maximised size). ``trailing`` items are pushed to
+    the right end of the last line, like a button after a stretch.
+    """
+
+    def __init__(self, parent: QWidget | None = None, spacing: int = 8):
+        super().__init__(parent)
+        self._items: list = []
+        self._trailing: set[int] = set()
+        self.setSpacing(spacing)
+
+    def addItem(self, item) -> None:  # noqa: N802 - Qt API
+        self._items.append(item)
+
+    def add_trailing(self, w: QWidget) -> None:
+        self.addWidget(w)
+        self._trailing.add(id(self._items[-1]))
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, i: int):  # noqa: N802 - Qt API
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i: int):  # noqa: N802 - Qt API
+        if 0 <= i < len(self._items):
+            item = self._items.pop(i)
+            self._trailing.discard(id(item))
+            return item
+        return None
+
+    def expandingDirections(self):  # noqa: N802 - Qt API
+        return Qt.Orientations()
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802 - Qt API
+        return True
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802 - Qt API
+        return self._layout(QRect(0, 0, width, 0), apply=False)
+
+    def setGeometry(self, rect: QRect) -> None:  # noqa: N802 - Qt API
+        super().setGeometry(rect)
+        self._layout(rect, apply=True)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
+        m = self.contentsMargins()
+        visible = [i for i in self._items if not i.isEmpty()]
+        w = sum(i.sizeHint().width() for i in visible) + self.spacing() * max(0, len(visible) - 1)
+        h = max((i.sizeHint().height() for i in visible), default=0)
+        return QSize(w + m.left() + m.right(), h + m.top() + m.bottom())
+
+    def minimumSize(self) -> QSize:  # noqa: N802 - Qt API
+        m = self.contentsMargins()
+        size = QSize()
+        for item in self._items:
+            if not item.isEmpty():
+                size = size.expandedTo(item.minimumSize())
+        return size + QSize(m.left() + m.right(), m.top() + m.bottom())
+
+    def _layout(self, rect: QRect, apply: bool) -> int:
+        m = self.contentsMargins()
+        area = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
+        gap = self.spacing()
+        lines: list[list] = [[]]
+        x = 0
+        for item in self._items:
+            if item.isEmpty():
+                continue
+            w = item.sizeHint().width()
+            if lines[-1] and x + w > area.width():
+                lines.append([])
+                x = 0
+            lines[-1].append(item)
+            x += w + gap
+        y = area.y()
+        for line in lines:
+            if not line:
+                continue
+            height = max(i.sizeHint().height() for i in line)
+            if apply:
+                widths = [min(i.sizeHint().width(), area.width()) for i in line]
+                trailing = [i for i in line if id(i) in self._trailing]
+                x = area.x()
+                for item, w in zip(line, widths):
+                    if item is (trailing[0] if trailing else None):
+                        rest = sum(widths[line.index(item):]) + gap * (len(line) - line.index(item) - 1)
+                        x = max(x, area.right() + 1 - rest)
+                    h = item.sizeHint().height()
+                    item.setGeometry(QRect(QPoint(x, y + (height - h) // 2), QSize(w, h)))
+                    x += w + gap
+            y += height + gap
+        return y - gap - rect.y() + m.bottom()
+
+
+class ElidedLabel(QLabel):
+    """One-line label that elides the middle of long text (paths) instead of widening its parent.
+
+    ``text()`` keeps the full text; set a tooltip to show it on hover.
+    """
+
+    MIN_WIDTH = 80
+
+    def __init__(self, text: str = "", parent: QWidget | None = None, **kw):
+        super().__init__(text, parent, **kw)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt API
+        return QSize(self.MIN_WIDTH, super().minimumSizeHint().height())
+
+    def paintEvent(self, _e) -> None:  # noqa: N802 - Qt API
+        p = QPainter(self)
+        r = self.contentsRect()
+        p.setPen(self.palette().color(self.foregroundRole()))
+        p.drawText(r, int(self.alignment()), self.fontMetrics().elidedText(self.text(), Qt.ElideMiddle, r.width()))
+
+
+class Panel(QFrame):
+    """Rounded surface with a header (title + actions) and a body."""
+
+    def __init__(self, title: str, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("panel")
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.header = QFrame(objectName="panelHeader")
+        h = QHBoxLayout(self.header)
+        h.setContentsMargins(12, 8, 8, 8)
+        h.setSpacing(8)
+        self.raw_title = title
+        self.title = QLabel(title.upper(), objectName="panelTitle")
+        h.addWidget(self.title)
+        h.addStretch(1)
+        self.actions = h
+        outer.addWidget(self.header)
+        self.body = QWidget()
+        self.body_layout = QVBoxLayout(self.body)
+        self.body_layout.setContentsMargins(0, 0, 0, 0)
+        self.body_layout.setSpacing(0)
+        outer.addWidget(self.body, 1)
+
+    def add_action(self, w: QWidget) -> None:
+        self.actions.addWidget(w)
+
+    def set_title(self, title: str) -> None:
+        self.raw_title = title
+        self.title.setText(title.upper())
+
+
+def alive(obj) -> bool:
+    """False once the Qt object behind ``obj`` was deleted (late background answers check this)."""
+    from shiboken6 import isValid
+
+    return obj is not None and isValid(obj)
+
+
+def context_menu(widget: QWidget, builder) -> None:
+    """Right-click on ``widget`` shows ``builder(pos)`` (a QMenu, or None for nothing).
+
+    For scroll areas (lists, tables, trees, editors) ``pos`` is in viewport coordinates.
+    """
+    target = widget.viewport() if hasattr(widget, "viewport") else widget
+    widget.setContextMenuPolicy(Qt.CustomContextMenu)
+
+    def show(pos) -> None:
+        menu = builder(pos)
+        if menu is not None and not menu.isEmpty():
+            menu.exec(target.mapToGlobal(pos))
+
+    widget.customContextMenuRequested.connect(show)
+
+
+def ghost_button(text: str, tooltip: str = "", accessible: str | None = None) -> QToolButton:
+    b = QToolButton()
+    b.setText(text)
+    b.setProperty("role", "ghost")
+    b.setToolTip(tooltip)
+    b.setAccessibleName(accessible or tooltip or text)
+    b.setCursor(Qt.PointingHandCursor)
+    b.setFocusPolicy(Qt.StrongFocus)
+    return b
+
+
+class Banner(QFrame):
+    """Visible, dismissible message area (errors stay until dismissed)."""
+
+    SYMBOLS = {"error": "✕", "warning": "⚠", "info": "ℹ", "success": "✓"}
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("banner")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(12, 8, 8, 8)
+        self.icon = QLabel()
+        self.text = QLabel()
+        self.text.setWordWrap(True)
+        self.text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.text.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.extra = QHBoxLayout()
+        self.close_btn = ghost_button("✕", tr("app.dismiss"))
+        self.close_btn.clicked.connect(self.hide)
+        lay.addWidget(self.icon, 0, Qt.AlignTop)
+        lay.addWidget(self.text, 1)
+        lay.addLayout(self.extra)
+        lay.addWidget(self.close_btn, 0, Qt.AlignTop)
+        self.hide()
+
+    def show_message(self, kind: str, message: str, actions: list[QWidget] | None = None) -> None:
+        from .theme import tokens
+
+        while self.extra.count():
+            w = self.extra.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        for a in actions or []:
+            self.extra.addWidget(a)
+        self.setProperty("kind", kind)
+        self.icon.setText(self.SYMBOLS.get(kind, "ℹ"))
+        self.icon.setStyleSheet(f"color: {tokens().status(kind if kind != 'info' else 'info')}; font-weight: 700;")
+        self.text.setText(message)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.show()
+
+
+class HelpCard(QFrame):
+    """Compact help for the selected object/cell (spec §5.5, Overview)."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("helpCard")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 8, 8, 8)
+        lay.setSpacing(4)
+        head = QHBoxLayout()
+        self.title = QLabel(tr("help.title").upper(), objectName="panelTitle")
+        self.toggle = ghost_button("⌃", tr("help.collapse"))
+        self.toggle.clicked.connect(self._toggle)
+        head.addWidget(self.title)
+        head.addStretch(1)
+        head.addWidget(self.toggle)
+        lay.addLayout(head)
+        self.content = QWidget()
+        grid = QGridLayout(self.content)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(2)
+        self.labels: dict[str, QLabel] = {}
+        self.values: dict[str, QLabel] = {}
+        for row, key in enumerate(("path", "unit", "default")):
+            lab = QLabel(objectName="helpLabel")
+            val = QLabel()
+            val.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            val.setWordWrap(True)
+            grid.addWidget(lab, row, 0, Qt.AlignTop)
+            grid.addWidget(val, row, 1)
+            self.labels[key], self.values[key] = lab, val
+        grid.setColumnStretch(1, 1)
+        self.description = QTextBrowser()
+        self.description.setOpenLinks(False)
+        self.description.setMaximumHeight(96)
+        self.description.setMinimumHeight(40)
+        self.description.setFrameShape(QFrame.NoFrame)
+        grid.addWidget(self.description, 3, 0, 1, 2)
+        lay.addWidget(self.content)
+        self._collapsed = False
+        self.retranslate()
+
+    def _toggle(self) -> None:
+        self._collapsed = not self._collapsed
+        self.content.setVisible(not self._collapsed)
+        self.toggle.setText("⌄" if self._collapsed else "⌃")
+        name = tr("help.expand") if self._collapsed else tr("help.collapse")
+        self.toggle.setToolTip(name)
+        self.toggle.setAccessibleName(name)
+
+    def retranslate(self) -> None:
+        self.title.setText(tr("help.title").upper())
+        self.labels["path"].setText(tr("help.path"))
+        self.labels["unit"].setText(tr("help.unit"))
+        self.labels["default"].setText(tr("help.default"))
+        name = tr("help.expand") if self._collapsed else tr("help.collapse")
+        self.toggle.setToolTip(name)
+        self.toggle.setAccessibleName(name)
+
+    def show_help(self, pointer: str, help: PropertyHelp | None) -> None:
+        self.values["path"].setText(jp.display(pointer))
+        known = help is not None and help.known
+        self.values["unit"].setText(help.unit if known and help.unit else "-")
+        self.values["default"].setText(help.default_text if known and help.has_default else "-")
+        desc = help.description if known and help.description else tr("help.noDescription")
+        extras = []
+        if known and help.type:
+            extras.append(f"{tr('help.type')}: {help.type}")
+        if known and help.enum:
+            extras.append(f"{tr('help.options')}: " + ", ".join(str(v) for v in help.enum))
+        self.description.setPlainText(desc + ("\n\n" + "\n".join(extras) if extras else ""))
+
+
+class LazyRefresh:
+    """Mixin: ``request_refresh`` redraws now when visible, otherwise on the next show."""
+
+    _stale = False
+
+    def request_refresh(self, *_a) -> None:
+        if self.isVisible():
+            self._stale = False
+            self.refresh()
+        else:
+            self._stale = True
+
+    def showEvent(self, e) -> None:  # noqa: N802 - Qt API
+        super().showEvent(e)
+        if self._stale:
+            self._stale = False
+            self.refresh()
+
+
+# ---------------------------------------------------------------- collapsible panes
+
+QWIDGETSIZE_MAX = (1 << 24) - 1
+RAIL_WIDTH = 28
+
+
+class _Rail(QToolButton):
+    """A collapsed pane of a horizontal splitter: a thin strip with its title written vertically."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("paneRail")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedWidth(RAIL_WIDTH)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
+        return QSize(RAIL_WIDTH, self.fontMetrics().horizontalAdvance(self.text()) + 32)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt API
+        return QSize(RAIL_WIDTH, 40)
+
+    def paintEvent(self, e) -> None:  # noqa: N802 - Qt API
+        super().paintEvent(e)
+        p = QPainter(self)
+        p.setPen(self.palette().color(self.foregroundRole()))
+        p.translate(0, self.height())
+        p.rotate(-90)
+        p.drawText(QRect(12, 0, self.height() - 16, self.width()), int(Qt.AlignLeft | Qt.AlignVCenter),
+                   "›  " + self.text())
+
+
+class PaneSplitter(QSplitter):
+    """Splitter whose :class:`Panel` children collapse to their header (or to a rail) and back.
+
+    Each pane gets a chevron in its header. A collapsed pane of a vertical
+    splitter keeps only its header; in a horizontal splitter it becomes a
+    narrow strip with the title, a click on it expands the pane again. The
+    size a pane had is restored when it expands. ``state``/``restore`` save
+    sizes and collapsed panes (sizes of collapsed panes are the remembered ones).
+    """
+
+    collapsedChanged = Signal(str, bool)
+
+    def __init__(self, orientation, parent: QWidget | None = None):
+        super().__init__(orientation, parent)
+        self.setChildrenCollapsible(False)
+        self.setHandleWidth(6)
+        self.panes: dict[str, Panel] = {}
+        self._saved: dict[str, int] = {}
+        self._mins: dict[str, QSize] = {}
+
+    @property
+    def horizontal(self) -> bool:
+        return self.orientation() == Qt.Horizontal
+
+    def add_pane(self, key: str, panel: "Panel", stretch: int = 0) -> None:
+        self.addWidget(panel)
+        self.setStretchFactor(self.count() - 1, stretch)
+        btn = ghost_button("", "")
+        btn.setObjectName("paneToggle")
+        btn.clicked.connect(lambda: self.set_collapsed(key, not self.is_collapsed(key)))
+        panel.add_action(btn)
+        panel.collapse_btn = btn
+        if self.horizontal:
+            rail = _Rail(panel)
+            rail.clicked.connect(lambda: self.set_collapsed(key, False))
+            panel.layout().addWidget(rail)
+            rail.hide()
+            panel.rail = rail
+        panel.collapsed = False
+        self.panes[key] = panel
+        self.refresh_labels()
+
+    def is_collapsed(self, key: str) -> bool:
+        return self.panes[key].collapsed
+
+    def set_collapsed(self, key: str, on: bool) -> None:
+        p = self.panes[key]
+        if p.collapsed == on:
+            return
+        i = self.indexOf(p)
+        if on:
+            sizes = self.sizes()
+            if sizes[i] > 0:
+                self._saved[key] = sizes[i]
+            self._mins[key] = p.minimumSize()
+            p.body.hide()
+            p.setMinimumSize(0, 0)
+            if self.horizontal:
+                p.header.hide()
+                p.rail.show()
+                p.setMaximumWidth(RAIL_WIDTH)
+            else:
+                p.setMaximumHeight(p.header.sizeHint().height())
+        else:
+            p.body.show()
+            p.header.show()
+            if self.horizontal:
+                p.rail.hide()
+            p.setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX)
+            p.setMinimumSize(self._mins.pop(key, QSize(0, 0)))
+        p.collapsed = on
+        if on:
+            self._shrink(i, RAIL_WIDTH if self.horizontal else p.header.sizeHint().height())
+        else:
+            self._give_back(i, self._saved.get(key))
+        self.refresh_labels()
+        self.collapsedChanged.emit(key, on)
+
+    def _open_others(self, i: int) -> list[int]:
+        return [j for j in range(self.count()) if j != i and not getattr(self.widget(j), "collapsed", False)]
+
+    def _shrink(self, i: int, target: int) -> None:
+        """The collapsed pane keeps ``target`` pixels; the largest open pane gets the rest now."""
+        sizes = self.sizes()
+        others = self._open_others(i)
+        if sum(sizes) <= 0 or not others:
+            return
+        j = max(others, key=lambda j: sizes[j])
+        sizes[j] += max(0, sizes[i] - target)
+        sizes[i] = target
+        self.setSizes(sizes)
+
+    def _give_back(self, i: int, want: int | None) -> None:
+        sizes = self.sizes()
+        total = sum(sizes)
+        if total <= 0:
+            return
+        want = want or total // max(1, self.count())
+        others = self._open_others(i)
+        if not others:
+            return
+        need = max(0, want - sizes[i])
+        for j in sorted(others, key=lambda j: -sizes[j]):
+            take = min(need, max(0, sizes[j] - 80))
+            sizes[j] -= take
+            sizes[i] += take
+            need -= take
+            if need <= 0:
+                break
+        self.setSizes(sizes)
+
+    def refresh_labels(self) -> None:
+        for key, p in self.panes.items():
+            name = p.raw_title
+            first = self.indexOf(p) == 0
+            if self.horizontal:
+                glyph = "‹" if first else "›"
+            else:
+                glyph = "⌄" if p.collapsed else "⌃"
+            p.collapse_btn.setText(glyph)
+            tip = tr("panel.expand" if p.collapsed else "panel.collapse", name=name)
+            p.collapse_btn.setToolTip(tip)
+            p.collapse_btn.setAccessibleName(tip)
+            if self.horizontal:
+                p.rail.setText(name)
+                p.rail.setToolTip(tr("panel.expand", name=name))
+                p.rail.setAccessibleName(tr("panel.expand", name=name))
+
+    def state(self) -> dict:
+        sizes = self.sizes()
+        for key, p in self.panes.items():
+            if p.collapsed and key in self._saved:
+                sizes[self.indexOf(p)] = self._saved[key]
+        return {"sizes": sizes, "collapsed": [k for k, p in self.panes.items() if p.collapsed]}
+
+    def restore(self, sizes, collapsed) -> None:
+        try:
+            sizes = [int(s) for s in (sizes or [])]
+        except (TypeError, ValueError):
+            sizes = []
+        if len(sizes) == self.count() and sum(sizes) > 0:
+            self.setSizes(sizes)
+            for key, p in self.panes.items():
+                self._saved[key] = sizes[self.indexOf(p)]
+        for key in self.panes:
+            self.set_collapsed(key, key in (collapsed or []))
+        for p in self.panes.values():  # sizes above may predate the collapse
+            if p.collapsed:
+                self._shrink(self.indexOf(p), RAIL_WIDTH if self.horizontal else p.header.sizeHint().height())

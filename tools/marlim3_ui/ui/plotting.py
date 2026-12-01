@@ -1,0 +1,487 @@
+"""PlotView: the base of every chart, with one consistent right-click menu.
+
+pyqtgraph's own menus stay off. Right-click (without dragging) opens:
+
+* Copiar imagem · Copiar dados · Salvar imagem… · Exportar CSV…
+* Redefinir zoom (also double-click on empty space and the Home key)
+* Ajustar eixo Y aos dados visíveis
+* Modo › Arrastar / Zoom por retângulo
+* Grade · Legenda · Cursor com leitura
+* Escala log (Y) — only on charts that allow it
+* for the curve under the pointer: Ocultar esta série · Mostrar só esta série ·
+  Copiar valores da série · Mostrar todas as séries
+
+Owners add their own items with ``add_menu_extender(fn(menu, scene_pos))``.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import math
+from typing import Callable
+
+import pyqtgraph as pg
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QAction, QActionGroup, QGuiApplication, QKeySequence
+from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QWidget
+
+from ..core import units as units_mod
+from ..core.i18n import tr
+from .theme import tokens
+
+HIT_PX = 8  # how close (in pixels) the pointer must be to a curve point
+MenuExtender = Callable[[QMenu, QPointF], None]
+
+
+def _fmt(v: float) -> str:
+    return "" if v is None or (isinstance(v, float) and math.isnan(v)) else f"{v:.10g}"
+
+
+def export_plot(item, path: str, width: int = 1200, height: int = 700) -> None:
+    """Export a pyqtgraph plot item as PNG or SVG (size fixed by the specification)."""
+    from pyqtgraph.exporters import ImageExporter, SVGExporter
+
+    exporter = SVGExporter(item) if path.lower().endswith(".svg") else ImageExporter(item)
+    exporter.params["width"] = width
+    exporter.params["height"] = height
+    exporter.export(path)
+
+
+def report(parent: QWidget, message: str) -> None:
+    win = parent.window()
+    if hasattr(win, "statusBar"):
+        win.statusBar().showMessage(message, 8000)
+
+
+def save_image_dialog(parent: QWidget, item, name: str) -> None:
+    path, _ = QFileDialog.getSaveFileName(parent, tr("export.image"), name, "PNG (*.png);;SVG (*.svg)")
+    if path:
+        if not path.lower().endswith((".png", ".svg")):
+            path += ".png"
+        try:
+            export_plot(item, path)
+        except Exception as e:  # noqa: BLE001 - reported to the user
+            report(parent, str(e))
+
+
+def submenu(menu, title: str) -> QMenu:
+    """A menu owned by ``menu`` (a QMenu or QMenuBar).
+
+    ``addMenu(title)`` can lose its C++ object in PySide6 once the Python name goes away.
+    """
+    sub = QMenu(title, menu)
+    menu.addMenu(sub)
+    return sub
+
+
+def _loose_menus() -> set:
+    return {w for w in QApplication.topLevelWidgets() if isinstance(w, QMenu)}
+
+
+AUTO_PREFIX_UNITS = ("m", "s")  # without a chosen unit these keep pyqtgraph's automatic prefix (m → km)
+
+
+class UnitAxis(pg.AxisItem):
+    """Axis whose tick labels can be shown in another unit of the same quantity (m → ft, kgf/cm2 → bar).
+
+    Only the labels change (``display = a * value + b``); the plotted data keep
+    the source unit. Works in log mode for units without offset.
+    """
+
+    def __init__(self, orientation: str, role: str = "", **kwargs):
+        self.title = ""
+        self.source_unit: str | None = None
+        self.display_unit: str | None = None  # None: as the source says
+        self.role = role or ("x" if orientation in ("bottom", "top") else "y")
+        self.owner = None  # the PlotView that remembers the choice
+        super().__init__(orientation, **kwargs)
+
+    @property
+    def _ab(self) -> tuple[float, float]:
+        return units_mod.transform(self.source_unit, self.display_unit) if self.display_unit else (1.0, 0.0)
+
+    def choices(self) -> list[str]:
+        return units_mod.choices(self.source_unit)
+
+    def setLabel(self, text=None, units=None, unitPrefix=None, **kwargs):  # noqa: N802 - pyqtgraph API
+        if not hasattr(self, "role"):  # called by AxisItem.__init__
+            return super().setLabel(text, units, unitPrefix, **kwargs)
+        self.title = text or ""
+        if units != self.source_unit:
+            self.source_unit = units or None
+            self.display_unit = self.owner.saved_unit(self) if self.owner is not None else None
+        self._apply_label(**kwargs)
+
+    def set_display(self, unit: str | None) -> None:
+        self.display_unit = unit or None  # choosing the source unit too: it turns the automatic prefix off
+        self._apply_label()
+        self.picture = None
+        self.update()
+
+    def shown_unit(self) -> str | None:
+        return self.display_unit or self.source_unit
+
+    def _apply_label(self, **kwargs) -> None:
+        unit = self.shown_unit()
+        self.autoSIPrefix = self.display_unit is None and self.source_unit in AUTO_PREFIX_UNITS
+        super().setLabel(self.title, unit, **kwargs)
+        self.updateAutoSIPrefix()
+
+    def tickValues(self, minVal, maxVal, size):  # noqa: N802,N803 - pyqtgraph API
+        a, b = self._ab
+        if (a, b) == (1.0, 0.0) or a <= 0:
+            return super().tickValues(minVal, maxVal, size)
+        if self.logMode:
+            s = math.log10(a)
+            return [(sp, [v - s for v in vals]) for sp, vals in super().tickValues(minVal + s, maxVal + s, size)]
+        levels = super().tickValues(a * minVal + b, a * maxVal + b, size)
+        return [(sp / a if sp else sp, [(v - b) / a for v in vals]) for sp, vals in levels]
+
+    def tickStrings(self, values, scale, spacing):  # noqa: N802 - pyqtgraph API
+        a, b = self._ab
+        if (a, b) == (1.0, 0.0) or a <= 0:
+            return super().tickStrings(values, scale, spacing)
+        if self.logMode:
+            s = math.log10(a)
+            return super().tickStrings([v + s for v in values], scale, spacing)
+        return super().tickStrings([a * v + b for v in values], scale, spacing * a if spacing else spacing)
+
+
+class PlotView(pg.PlotWidget):
+    def __init__(self, parent: QWidget | None = None, *, log_y: bool = False, series_menu: bool = True,
+                 export_name: str = "grafico", units_key: str | None = None):
+        before = _loose_menus()
+        super().__init__(parent)
+        self.units_key = units_key or export_name  # each chart remembers its own axis units
+        axes = {"left": UnitAxis("left", "y"), "bottom": UnitAxis("bottom", "x")}
+        for ax in axes.values():
+            ax.owner = self
+        self.getPlotItem().setAxisItems(axes)
+        # pyqtgraph creates its own option menus (Plot Options, axes, mouse mode) without a parent; they are
+        # never shown here (the chart has its own menu) and would outlive the chart: the chart owns them.
+        for menu in _loose_menus() - before:
+            menu.setParent(self, menu.windowFlags())
+        self.setMenuEnabled(False)
+        self.hideButtons()
+        self.log_y_allowed = log_y
+        self.series_menu = series_menu
+        self.export_name = export_name
+        self.extenders: list[MenuExtender] = []
+        self.grid_on = True
+        self.log_y = False
+        self.crosshair_on = False
+        self._hidden: set[int] = set()  # id() of curves hidden from the menu
+        self._vline = self._hline = self._readout = None
+        self.showGrid(x=True, y=True, alpha=0.18)
+        self.scene().sigMouseClicked.connect(self._scene_clicked)
+        self.scene().sigMouseMoved.connect(self._scene_moved)
+        self.setFocusPolicy(Qt.StrongFocus)
+
+    # ---- data access
+
+    def viewboxes(self) -> list[pg.ViewBox]:
+        """Main view box first, then the extra (right-axis) ones of multi-axis charts."""
+        return [self.getPlotItem().getViewBox()]
+
+    def curves(self, visible_only: bool = False) -> list[pg.PlotDataItem]:
+        items = []
+        for vb in self.viewboxes():
+            for it in vb.addedItems:
+                if isinstance(it, pg.PlotDataItem) and (not visible_only or it.isVisible()):
+                    items.append(it)
+        return items
+
+    def named_curves(self, visible_only: bool = True) -> list[pg.PlotDataItem]:
+        return [c for c in self.curves(visible_only) if c.name()]
+
+    def curve_at(self, scene_pos: QPointF) -> pg.PlotDataItem | None:
+        best, best_d = None, HIT_PX
+        for curve in self.named_curves():
+            vb = curve.getViewBox()
+            xs, ys = curve.getData()
+            if vb is None or xs is None or not len(xs):
+                continue
+            step = max(1, len(xs) // 4000)  # keep the search cheap on long series
+            for x, y in zip(xs[::step], ys[::step]):
+                if x is None or y is None or math.isnan(x) or math.isnan(y):
+                    continue
+                p = vb.mapViewToScene(QPointF(float(x), float(y)))
+                d = math.hypot(p.x() - scene_pos.x(), p.y() - scene_pos.y())
+                if d < best_d:
+                    best, best_d = curve, d
+        return best
+
+    def table(self, curves: list[pg.PlotDataItem] | None = None) -> list[list[str]]:
+        """Rows of ``x, y`` column pairs, one pair per curve, with the curve names on top."""
+        curves = self.named_curves() if curves is None else curves
+        if not curves:
+            return []
+        data = [c.getData() for c in curves]
+        header = []
+        for c in curves:
+            header += [f"{c.name()} · x", f"{c.name()} · y"]
+        rows = [header]
+        n = max((len(xs) if xs is not None else 0) for xs, _ys in data)
+        for i in range(n):
+            row = []
+            for xs, ys in data:
+                if xs is not None and i < len(xs):
+                    row += [_fmt(float(xs[i])), _fmt(float(ys[i]))]
+                else:
+                    row += ["", ""]
+            rows.append(row)
+        return rows
+
+    # ---- commands
+
+    def copy_image(self) -> None:
+        QGuiApplication.clipboard().setImage(self.grab().toImage())
+
+    def copy_data(self, curves: list[pg.PlotDataItem] | None = None) -> None:
+        QGuiApplication.clipboard().setText("\n".join("\t".join(r) for r in self.table(curves)))
+
+    def save_image(self) -> None:
+        save_image_dialog(self, self.getPlotItem(), self.export_name + ".png")
+
+    def export_csv(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, tr("plot.exportCsv"), self.export_name + ".csv", "CSV (*.csv)")
+        if path:
+            try:
+                self.write_csv(path)
+            except OSError as e:
+                report(self, str(e))
+
+    def write_csv(self, path: str) -> None:
+        buf = io.StringIO()
+        csv.writer(buf, delimiter=";", lineterminator="\n").writerows(self.table())
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(buf.getvalue())
+
+    def reset_zoom(self) -> None:
+        for vb in self.viewboxes():
+            vb.enableAutoRange()
+            vb.autoRange()
+
+    def fit_y_visible(self) -> None:
+        for vb in self.viewboxes():
+            vb.setAutoVisible(y=True)
+            vb.enableAutoRange(axis=pg.ViewBox.YAxis)
+
+    def set_mouse_mode(self, rect: bool) -> None:
+        for vb in self.viewboxes():
+            vb.setMouseMode(pg.ViewBox.RectMode if rect else pg.ViewBox.PanMode)
+
+    def mouse_mode_rect(self) -> bool:
+        return self.viewboxes()[0].state["mouseMode"] == pg.ViewBox.RectMode
+
+    def set_grid(self, on: bool) -> None:
+        self.grid_on = on
+        self.showGrid(x=on, y=on, alpha=0.18)
+
+    def legend_item(self):
+        return self.getPlotItem().legend
+
+    def set_legend(self, on: bool) -> None:
+        legend = self.legend_item()
+        if legend is not None:
+            legend.setVisible(on)
+
+    def set_log_y(self, on: bool) -> None:
+        self.log_y = on
+        pi = self.getPlotItem()
+        pi.setLogMode(x=False, y=on)
+        for vb in self.viewboxes()[1:]:
+            for it in vb.addedItems:
+                if isinstance(it, pg.PlotDataItem):
+                    it.setLogMode(False, on)
+        for ax in getattr(self, "_axes", []):
+            ax.setLogMode(False, on)
+        self.reset_zoom()
+
+    def set_series_visible(self, curve: pg.PlotDataItem, visible: bool) -> None:
+        curve.setVisible(visible)
+        (self._hidden.discard if visible else self._hidden.add)(id(curve))
+
+    def only_series(self, curve: pg.PlotDataItem) -> None:
+        for c in self.named_curves(visible_only=False):
+            self.set_series_visible(c, c is curve)
+
+    def show_all_series(self) -> None:
+        for c in self.named_curves(visible_only=False):
+            self.set_series_visible(c, True)
+
+    # ---- crosshair readout
+
+    def set_crosshair(self, on: bool) -> None:
+        self.crosshair_on = on
+        pi = self.getPlotItem()
+        if on and self._vline is None:
+            pen = pg.mkPen(tokens().faint, width=1, style=Qt.DashLine)
+            self._vline = pg.InfiniteLine(angle=90, movable=False, pen=pen)
+            self._hline = pg.InfiniteLine(angle=0, movable=False, pen=pen)
+            self._readout = pg.TextItem(color=tokens().text, anchor=(0, 1), fill=pg.mkBrush(tokens().raised))
+            for it in (self._vline, self._hline, self._readout):
+                it.setZValue(50)
+                pi.addItem(it, ignoreBounds=True)
+        elif not on and self._vline is not None:
+            for it in (self._vline, self._hline, self._readout):
+                pi.removeItem(it)
+            self._vline = self._hline = self._readout = None
+
+    def readout(self, x: float) -> str:
+        """Value of each visible curve at the point nearest to ``x``."""
+        lines = [f"x = {x:.6g}"]
+        for c in self.named_curves()[:8]:
+            xs, ys = c.getData()
+            if xs is None or not len(xs):
+                continue
+            i = min(range(len(xs)), key=lambda k: abs(float(xs[k]) - x))
+            lines.append(f"{c.name()}: {float(ys[i]):.6g}")
+        return "\n".join(lines)
+
+    def _scene_moved(self, scene_pos: QPointF) -> None:
+        if not self.crosshair_on or self._vline is None:
+            return
+        vb = self.getPlotItem().getViewBox()
+        if not vb.sceneBoundingRect().contains(scene_pos):
+            return
+        p = vb.mapSceneToView(scene_pos)
+        self._vline.setPos(p.x())
+        self._hline.setPos(p.y())
+        self._readout.setText(self.readout(p.x()))
+        self._readout.setPos(p.x(), p.y())
+
+    # ---- menu
+
+    # ---- axis units
+
+    def unit_axes(self) -> list[UnitAxis]:
+        pi = self.getPlotItem()
+        found = [pi.getAxis("bottom"), pi.getAxis("left")] + list(getattr(self, "_axes", []))
+        return [a for a in found if isinstance(a, UnitAxis)]
+
+    def _unit_pref(self, axis: UnitAxis) -> str:
+        return f"plots/{self.units_key}/{axis.role}/{units_mod.canonical(axis.source_unit) or axis.source_unit}"
+
+    def saved_unit(self, axis: UnitAxis) -> str | None:
+        from .services import services
+
+        if not units_mod.choices(axis.source_unit):
+            return None
+        value = services().prefs.value(self._unit_pref(axis))
+        return value if value in units_mod.choices(axis.source_unit) else None
+
+    def set_axis_unit(self, axis: UnitAxis, unit: str | None) -> None:
+        """Show ``axis`` in ``unit`` (None: the source unit) and remember it for this chart."""
+        from .services import services
+
+        axis.set_display(unit)
+        services().prefs.setValue(self._unit_pref(axis), axis.display_unit or "")
+
+    def axis_at(self, scene_pos: QPointF) -> UnitAxis | None:
+        return next((a for a in self.unit_axes() if a.isVisible() and a.sceneBoundingRect().contains(scene_pos)),
+                    None)
+
+    def _unit_items(self, menu: QMenu, axis: UnitAxis) -> None:
+        group = QActionGroup(menu)
+        current = units_mod.canonical(axis.shown_unit())
+        log_offset = axis.logMode  # temperatures (with an offset) cannot be shown on a log axis
+        for unit in axis.choices():
+            act = menu.addAction(unit)
+            act.setCheckable(True)
+            act.setChecked(unit == current)
+            a, b = units_mod.transform(axis.source_unit, unit)
+            act.setEnabled(not (log_offset and b))
+            group.addAction(act)
+            act.triggered.connect(lambda _c=False, u=unit: self.set_axis_unit(axis, u))
+
+    def _axis_name(self, axis: UnitAxis) -> str:
+        return f"{axis.title} ({axis.shown_unit()})" if axis.title else str(axis.shown_unit())
+
+    def add_menu_extender(self, fn: MenuExtender) -> None:
+        self.extenders.append(fn)
+
+    def _scene_clicked(self, ev) -> None:
+        if ev.button() == Qt.RightButton and not ev.isAccepted():
+            ev.accept()
+            self.build_menu(ev.scenePos()).exec(ev.screenPos().toPoint())
+        elif ev.button() == Qt.LeftButton and ev.double() and not ev.isAccepted() and self.double_click_resets():
+            self.reset_zoom()
+
+    def double_click_resets(self) -> bool:
+        return True
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802 - Qt API
+        if e.key() == Qt.Key_Home:
+            self.reset_zoom()
+            return
+        if e.matches(QKeySequence.Copy):
+            self.copy_image()
+            return
+        super().keyPressEvent(e)
+
+    def build_menu(self, scene_pos: QPointF | None = None) -> QMenu:
+        menu = QMenu(self)
+        scene_pos = scene_pos if scene_pos is not None else QPointF(-1e9, -1e9)
+        axis = self.axis_at(scene_pos)
+        if axis is not None and axis.choices():  # right-click on an axis: its units first
+            title = menu.addAction(tr("plot.axisUnit", axis=self._axis_name(axis)))
+            title.setEnabled(False)
+            self._unit_items(menu, axis)
+            menu.addSeparator()
+        for fn in self.extenders:
+            before = len(menu.actions())
+            fn(menu, scene_pos)
+            if len(menu.actions()) > before:
+                menu.addSeparator()
+        curve = self.curve_at(scene_pos) if self.series_menu else None
+        if curve is not None:
+            title = menu.addAction(curve.name())
+            title.setEnabled(False)
+            menu.addAction(tr("plot.hideSeries"), lambda: self.set_series_visible(curve, False))
+            menu.addAction(tr("plot.onlySeries"), lambda: self.only_series(curve))
+            menu.addAction(tr("plot.copySeries"), lambda: self.copy_data([curve]))
+            menu.addSeparator()
+        if self.series_menu and self._hidden:
+            menu.addAction(tr("plot.showAll"), self.show_all_series)
+            menu.addSeparator()
+
+        has_data = bool(self.named_curves())
+        menu.addAction(tr("plot.copyImage"), self.copy_image)
+        menu.addAction(tr("plot.copyData"), self.copy_data).setEnabled(has_data)
+        menu.addAction(tr("plot.saveImage"), self.save_image)
+        menu.addAction(tr("plot.exportCsv"), self.export_csv).setEnabled(has_data)
+        menu.addSeparator()
+        menu.addAction(tr("plot.resetZoom"), self.reset_zoom)
+        menu.addAction(tr("plot.fitY"), self.fit_y_visible)
+        mode = submenu(menu, tr("plot.mode"))
+        group = QActionGroup(mode)
+        for rect, key in ((False, "plot.mode.pan"), (True, "plot.mode.rect")):
+            a = QAction(tr(key), mode, checkable=True, checked=self.mouse_mode_rect() == rect)
+            a.triggered.connect(lambda _c=False, r=rect: self.set_mouse_mode(r))
+            group.addAction(a)
+            mode.addAction(a)
+        menu.addSeparator()
+        self._check(menu, tr("plot.grid"), self.grid_on, self.set_grid)
+        legend = self.legend_item()
+        if legend is not None:
+            self._check(menu, tr("plot.legend"), legend.isVisible(), self.set_legend)
+        self._check(menu, tr("plot.crosshair"), self.crosshair_on, self.set_crosshair)
+        if self.log_y_allowed:
+            self._check(menu, tr("plot.logY"), self.log_y, self.set_log_y)
+        convertible = [a for a in self.unit_axes() if a.isVisible() and a.choices()]
+        if convertible:  # every axis, also reachable by right-clicking the axis itself
+            units = submenu(menu, tr("plot.units"))
+            for a in convertible:
+                self._unit_items(submenu(units, self._axis_name(a)), a)
+            units.addSeparator()
+            units.addAction(tr("plot.units.reset"), lambda: [self.set_axis_unit(a, None) for a in convertible])
+        return menu
+
+    @staticmethod
+    def _check(menu: QMenu, text: str, checked: bool, slot) -> QAction:
+        a = QAction(text, menu, checkable=True, checked=checked)
+        a.toggled.connect(slot)
+        menu.addAction(a)
+        return a

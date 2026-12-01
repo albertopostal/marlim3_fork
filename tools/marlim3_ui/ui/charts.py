@@ -1,0 +1,114 @@
+"""Multi-axis line chart: one Y axis per unit, never mixing incompatible quantities."""
+
+from __future__ import annotations
+
+import pyqtgraph as pg
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QWidget
+
+from .plotting import PlotView, UnitAxis
+from .theme import tokens
+
+PALETTE = ("#4c9be8", "#f2b134", "#5cc489", "#e76f8a", "#a98be8", "#3fc1c9", "#e8915c", "#9aa5b1",
+           "#c47fd6", "#7dd3a8", "#f08a5d", "#6c8ebf")
+
+
+class MultiAxisPlot(PlotView):
+    def __init__(self, parent: QWidget | None = None, legend_top: bool = False, log_y: bool = False,
+                 export_name: str = "grafico", units_key: str | None = None):
+        super().__init__(parent, log_y=log_y, export_name=export_name, units_key=units_key)
+        pi = self.getPlotItem()
+        if legend_top:
+            self.legend = pi.addLegend(offset=(10, 5), colCount=4)
+        else:
+            self.legend = pi.addLegend(offset=(-10, 10))
+        self._views: dict[str, pg.ViewBox] = {}
+        self._axes: list[pg.AxisItem] = []
+        self._extra: list[pg.ViewBox] = []
+        pi.getViewBox().sigResized.connect(self._sync)
+        self.apply_theme()
+
+    def viewboxes(self) -> list[pg.ViewBox]:
+        return [self.getPlotItem().getViewBox()] + list(self._extra)
+
+    def apply_theme(self) -> None:
+        t = tokens()
+        self.setBackground(t.surface)
+        for name in ("bottom", "left"):
+            ax = self.getAxis(name)
+            ax.setPen(pg.mkPen(t.border_strong))
+            ax.setTextPen(pg.mkPen(t.muted))
+        self.legend.setLabelTextColor(t.muted)
+        self.legend.setBrush(pg.mkBrush(t.raised))
+        self.legend.setPen(pg.mkPen(t.border))
+
+    def _sync(self) -> None:
+        main = self.getPlotItem().getViewBox()
+        for vb in self._extra:
+            vb.setGeometry(main.sceneBoundingRect())
+            vb.linkedViewChanged(main, vb.XAxis)
+
+    def reset(self, x_label: str = "", x_unit: str = "") -> None:
+        pi = self.getPlotItem()
+        for vb in self._extra:
+            for item in list(vb.addedItems):
+                vb.removeItem(item)
+            pi.scene().removeItem(vb)
+            if getattr(vb, "menu", None) is not None:
+                vb.menu.deleteLater()  # pyqtgraph's menu of an extra axis: gone with the axis
+        for ax in self._axes:
+            pi.layout.removeItem(ax)
+            pi.scene().removeItem(ax)
+        pi.clear()
+        self.legend.clear()
+        self._views, self._axes, self._extra = {}, [], []
+        pi.setLabel("bottom", x_label, units=x_unit or None)
+        pi.setLabel("left", "", units=None)
+
+    def view_for(self, unit: str) -> pg.ViewBox:
+        if unit in self._views:
+            return self._views[unit]
+        pi = self.getPlotItem()
+        if not self._views:
+            self._views[unit] = pi.getViewBox()
+            pi.setLabel("left", "", units=unit or None)
+            return self._views[unit]
+        vb = pg.ViewBox()
+        if getattr(vb, "menu", None) is not None:
+            vb.menu.setParent(self, vb.menu.windowFlags())  # never shown; owned by the chart
+        ax = UnitAxis("right", "y")
+        ax.owner = self
+        ax.setLabel("", units=unit or None)
+        ax.setPen(pg.mkPen(tokens().border_strong))
+        ax.setTextPen(pg.mkPen(tokens().muted))
+        pi.layout.addItem(ax, 2, 3 + len(self._axes))  # column 2 holds the built-in right axis
+        pi.scene().addItem(vb)
+        ax.linkToView(vb)
+        vb.setXLink(pi)
+        self._axes.append(ax)
+        self._extra.append(vb)
+        self._views[unit] = vb
+        self._sync()
+        return vb
+
+    def add_curve(self, xs, ys, unit: str, name: str, color: str, dashed: bool = False,
+                  symbol: str | None = None) -> pg.PlotDataItem:
+        vb = self.view_for(unit)
+        curve = pg.PlotDataItem(list(xs), list(ys), pen=pg.mkPen(color, width=2,
+                                                                 style=Qt.DashLine if dashed else Qt.SolidLine),
+                                name=name, connect="finite", symbol=symbol, symbolSize=5,
+                                symbolBrush=color if symbol else None)
+        if vb is self.getPlotItem().getViewBox():
+            self.getPlotItem().addItem(curve)  # registers the named curve in the legend
+        else:
+            vb.addItem(curve)
+            self.legend.addItem(curve, name)
+        if self.log_y:
+            curve.setLogMode(False, True)
+        return curve
+
+    def finish(self) -> None:
+        for vb in self._extra:
+            vb.enableAutoRange()
+        self.getPlotItem().getViewBox().enableAutoRange()
+        self._sync()

@@ -1,0 +1,256 @@
+"""Application-wide state shared by every window (spec §2.3, §12.4).
+
+Settings and their draft, job history and execution, the batch list, the
+tree clipboard metadata and the single TPL/PPL conversion lock live here, so
+several windows (or several views of one document) stay consistent.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import threading
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QSettings, QStandardPaths, Signal
+
+from ..core import engines_local
+from ..core import settings as settings_mod
+from ..core import jobs as jobs_mod
+from ..core import tplppl
+from ..core.editing import TreeClipboard
+from ..core.i18n import tr
+from ..core.jobs import Job, JobService
+from ..core.settings import Engine, Settings
+from . import tasks
+
+
+def config_dir() -> Path:
+    return Path(QStandardPaths.writableLocation(QStandardPaths.AppConfigLocation))
+
+
+def data_dir() -> Path:
+    return Path(QStandardPaths.writableLocation(QStandardPaths.AppDataLocation))
+
+
+class Services(QObject):
+    settingsChanged = Signal()
+    draftChanged = Signal()
+    jobsChanged = Signal(object)  # Job
+    jobOutput = Signal(str, str, str)  # job id, channel, text
+    batchChanged = Signal()
+    toolStateChanged = Signal()  # TPL/PPL / conversions / study progress
+    progress = Signal(str, str)  # tool, message
+    notice = Signal(str)
+    error = Signal(str)
+
+    def __init__(self, prefs: QSettings | None = None, storage: Path | None = None,
+                 settings_path: Path | None = None):
+        super().__init__()
+        self.prefs = prefs or QSettings()
+        self.settings_path = settings_path or (config_dir() / "settings.json")
+        self.settings_error: str | None = None
+        try:
+            self.settings: Settings = settings_mod.load(self.settings_path)
+        except settings_mod.SettingsError as e:
+            self.settings = Settings()  # never apply a broken file partially
+            self.settings_error = str(e)
+        self.jobs = JobService(
+            storage or data_dir(),
+            on_change=lambda job: tasks.call_soon(lambda: self.jobsChanged.emit(job)),
+            on_output=lambda job, ch, text: tasks.call_soon(lambda: self.jobOutput.emit(job.id, ch, text)),
+        )
+        self.jobs.parallelism = self.settings.parallelism
+        self.clipboard = TreeClipboard()
+        self.tplppl_cancel: threading.Event | None = None
+        self.tool_cancel: dict[str, threading.Event] = {}
+
+    # ---- settings
+
+    def apply_settings(self, s: Settings) -> None:
+        problems = settings_mod.validate(s)
+        if problems:
+            raise settings_mod.SettingsError("\n".join(problems))
+        settings_mod.save(s, self.settings_path)
+        self.settings = s
+        self.settings_error = None
+        self.jobs.parallelism = s.parallelism
+        self.prefs.remove("settings/draft")
+        self.settingsChanged.emit()
+        self.draftChanged.emit()
+
+    def ensure_local_engine(self) -> Engine | None:
+        """First start: with no engine configured, the one in ``<UI folder>/engine`` becomes the default.
+
+        Engines the user already has are never touched; a broken settings
+        file is left for the user to fix.
+        """
+        if self.settings_error:
+            return None
+        cleaned = settings_mod.without_empty_engines(self.settings)
+        if cleaned is not self.settings:  # empty rows left by a previous session are dropped
+            try:
+                self.apply_settings(cleaned)
+            except settings_mod.SettingsError:
+                return None
+        if self.settings.engines:
+            return None
+        exe = engines_local.find_local_engine()
+        if exe is None:
+            return None
+        name = engines_local.suggest_engine_name(exe) or "Marlim 3"
+        engine = Engine(settings_mod.make_engine_id(name), name, str(exe), "native", True, True)
+        s = dataclasses.replace(self.settings, engines=[engine])
+        try:
+            self.apply_settings(s)
+        except settings_mod.SettingsError:
+            return None
+        return engine
+
+    def import_settings(self, path: Path) -> Settings:
+        """Validate the whole file, then apply globally (nothing applied on error)."""
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            raise settings_mod.SettingsError(f"{path}: {e}") from None
+        s = settings_mod.from_json(data)
+        self.apply_settings(s)
+        return s
+
+    @staticmethod
+    def export_settings(s: Settings, path: Path, protected: list[Path]) -> None:
+        """Save a settings JSON without applying it; never over an open model."""
+        target = Path(path).resolve()
+        for p in protected:
+            if p is not None and Path(p).resolve() == target:
+                raise settings_mod.SettingsError(tr("settings.err.overModel"))
+        problems = settings_mod.validate(s)
+        if problems:
+            raise settings_mod.SettingsError("\n".join(problems))
+        settings_mod.save(s, target)
+
+    def draft(self) -> Settings:
+        """Unapplied form state (incomplete engines included), shared by all windows."""
+        raw = self.prefs.value("settings/draft")
+        if isinstance(raw, str) and raw:
+            try:
+                data = json.loads(raw)
+                s = Settings(**{k: v for k, v in data.items() if k != "engines"})
+                s.engines = [settings_mod.Engine(**e) for e in data.get("engines", [])]
+                return s
+            except (ValueError, TypeError):
+                pass
+        return settings_mod.from_json(self.settings.to_json())
+
+    def save_draft(self, s: Settings) -> None:
+        data = s.to_json()["settings"]
+        data["engines"] = [e.__dict__ for e in s.engines]
+        self.prefs.setValue("settings/draft", json.dumps(data, ensure_ascii=False))
+        self.draftChanged.emit()
+
+    def discard_draft(self) -> None:
+        self.prefs.remove("settings/draft")
+        self.draftChanged.emit()
+
+    @property
+    def has_draft(self) -> bool:
+        return bool(self.prefs.value("settings/draft"))
+
+    # ---- batch (spec §7.1)
+
+    def batch(self) -> list[str]:
+        value = self.prefs.value("batch/files", [])
+        return [value] if isinstance(value, str) else [str(v) for v in (value or [])]
+
+    def add_to_batch(self, paths: list[str | Path]) -> int:
+        current = self.batch()
+        keys = {str(Path(p).resolve()).casefold() for p in current}
+        added = 0
+        for p in paths:
+            path = Path(p)
+            if path.suffix.lower() not in (".mr3", ".json") or not path.is_file():
+                continue
+            key = str(path.resolve()).casefold()
+            if key in keys:
+                continue
+            keys.add(key)
+            current.append(str(path.resolve()))
+            added += 1
+        self.prefs.setValue("batch/files", current)
+        self.batchChanged.emit()
+        return added
+
+    def remove_from_batch(self, path: str) -> None:
+        self.prefs.setValue("batch/files", [p for p in self.batch() if p != path])
+        self.batchChanged.emit()
+
+    def clear_batch(self) -> None:
+        self.prefs.setValue("batch/files", [])
+        self.batchChanged.emit()
+
+    # ---- TPL/PPL lock (one conversion per application)
+
+    @property
+    def tplppl_busy(self) -> bool:
+        return self.tplppl_cancel is not None
+
+    def begin_tplppl(self) -> threading.Event:
+        tplppl.begin()  # raises Busy
+        self.tplppl_cancel = threading.Event()
+        self.toolStateChanged.emit()
+        return self.tplppl_cancel
+
+    def end_tplppl(self) -> None:
+        self.tplppl_cancel = None
+        tplppl.end()
+        self.toolStateChanged.emit()
+
+    def cancel_tplppl(self) -> None:
+        if self.tplppl_cancel is not None:
+            self.tplppl_cancel.set()
+
+    # ---- other long tools ("conversion", "study")
+
+    def begin_tool(self, name: str) -> threading.Event:
+        if name in self.tool_cancel:
+            raise RuntimeError(tr("tools.busy"))
+        ev = threading.Event()
+        self.tool_cancel[name] = ev
+        self.toolStateChanged.emit()
+        return ev
+
+    def end_tool(self, name: str) -> None:
+        self.tool_cancel.pop(name, None)
+        self.toolStateChanged.emit()
+
+    def cancel_tool(self, name: str) -> None:
+        ev = self.tool_cancel.get(name)
+        if ev is not None:
+            ev.set()
+
+    def shutdown(self) -> None:
+        for ev in self.tool_cancel.values():
+            ev.set()
+        self.cancel_tplppl()
+        # Bounded wait: the grace period plus the forced kill, so no engine outlives the app.
+        self.jobs.stop_all(wait=jobs_mod.STOP_GRACE_SECONDS * 2 + 5)
+
+
+_services: Services | None = None
+
+
+def services() -> Services:
+    global _services
+    if _services is None:
+        _services = Services()
+    return _services
+
+
+def set_services(s: Services | None) -> None:
+    """Install (tests) or reset the shared instance."""
+    global _services
+    _services = s
+
+
+def job_label(job: Job) -> str:
+    return f"{Path(job.input).name} · {job.engine.get('name', job.engine.get('id', ''))}"
