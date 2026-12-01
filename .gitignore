@@ -159,6 +159,7 @@ saida_testes/
 regression_output/
 *marlim3_resultados*
 *resultados*
+!tools/marlim3_ui/resources/icons/ui/resultados.svg
 *RedeInterna*
 *marlim3_model.json*
 *marlim3_model.mr3*
