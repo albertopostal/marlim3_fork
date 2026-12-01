@@ -73,6 +73,12 @@ desktop = [
     "pyinstaller>=6.0",
     "pyside6>=6.8",
 ]
+ui = [
+    "pyside6>=6.8",
+    "pyqtgraph>=0.13.7",
+    "jsonschema>=4.0.0",
+    "pytest-qt>=4.4",
+]
 docs = [
     "mkdocs-material>=9.5",
     "mkdocs-jupyter>=0.24",

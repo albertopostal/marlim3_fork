@@ -1,0 +1,1363 @@
+"""Application shell: document tabs, detaching, single instance and session (pytest-qt, offscreen).
+
+Run: ``QT_QPA_PLATFORM=offscreen uv run --group ui --group dev pytest tools/tests/test_ui_shell.py``
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import shutil
+import uuid
+from pathlib import Path
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6")
+pytest.importorskip("pytestqt")
+pytest.importorskip("pyqtgraph")
+shiboken6 = pytest.importorskip("shiboken6")
+
+from PySide6.QtCore import QEvent, QSettings, QStandardPaths, Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+from marlim3_ui.ui import document_tab, icons, main_window, single_instance, theme  # noqa: E402
+from marlim3_ui.ui.main_window import CLOSED, WINDOWS, MainWindow  # noqa: E402
+from marlim3_ui.ui.services import Services, services, set_services  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[2]
+DEMO = REPO / "demos" / "simplifiedProduction" / "producaoSimplificado.mr3"
+
+
+@pytest.fixture
+def prefs(tmp_path):
+    QStandardPaths.setTestModeEnabled(True)
+    app = QApplication.instance()
+    app.setOrganizationName("Marlim3Test")
+    app.setApplicationName(f"shell-{tmp_path.name}")
+    theme.apply(app, theme.DARK)
+    p = QSettings(str(tmp_path / "prefs.ini"), QSettings.IniFormat)
+    set_services(Services(p, tmp_path / "storage", tmp_path / "settings.json"))
+    CLOSED.clear()
+    yield p
+    services().jobs.stop_all()
+    for w in list(WINDOWS):
+        for t in w.documents.all_tabs():
+            t.docs.doc = None
+        w.close()
+        w.deleteLater()
+    WINDOWS.clear()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)  # no widgets left for the next restyle
+    CLOSED.clear()
+    set_services(None)
+
+
+@pytest.fixture
+def window(qtbot, prefs):
+    # Not registered with qtbot: it would close the windows (and prompt for
+    # unsaved tabs) before the ``prefs`` teardown discards the documents.
+    w = MainWindow(prefs)
+    w.resize(1400, 850)
+    w.show()
+    yield w
+    if w not in WINDOWS and shiboken6.isValid(w):  # closed by the test: the prefs teardown would miss it
+        w.deleteLater()
+
+
+@pytest.fixture
+def models(tmp_path):
+    out = []
+    for name in ("a", "b", "c"):
+        dst = tmp_path / name / f"{name}.mr3"
+        dst.parent.mkdir()
+        shutil.copy(DEMO, dst)
+        out.append(dst)
+    return out
+
+
+def _answer(monkeypatch, method: str, answer, calls: list | None = None):
+    def fake(*args, **_kw):
+        if calls is not None:
+            calls.append(args)
+        return answer
+    monkeypatch.setattr(QMessageBox, method, staticmethod(fake))
+
+
+def _edit(tab, value: str = "INJETOR") -> None:
+    assert tab.docs.edit_text("/sistema", value)
+    assert tab.is_dirty_now()
+
+
+# ---------------------------------------------------------------- tabs
+
+
+def test_each_model_opens_in_its_own_tab(window, models):
+    a, b = (window.open_path(p) for p in models[:2])
+    assert window.documents.count() == 2
+    assert window.current_tab() is b
+    assert window.documents.tabText(0) == "a.mr3" and window.documents.tabToolTip(1) == str(models[1])
+    assert a.docs is not b.docs and a.runs is not b.runs
+    assert window.current_page() == "models" and window.models.currentIndex() == 1
+
+
+def test_opening_an_open_file_focuses_its_tab(window, models, qtbot):
+    first = window.open_path(models[0])
+    window.open_path(models[1])
+    assert window.open_path(models[0]) is first
+    assert window.documents.count() == 2 and window.current_tab() is first
+    other = MainWindow(window.prefs)
+    assert other.open_path(models[1]) is window.documents.tab(1)  # any window
+    assert other.documents.count() == 0
+
+
+def test_unreadable_file_opens_no_tab(window, tmp_path):
+    assert window.open_path(tmp_path / "missing.mr3") is None
+    assert window.documents.count() == 0
+    assert window.banner.isVisible()
+
+
+def test_unsaved_marker_on_tab_and_title(window, models):
+    tab = window.open_path(models[0])
+    _edit(tab)
+    assert window.documents.tabText(0).startswith("●")
+    assert window.windowTitle().startswith("•")
+    assert window.act_save_all.isEnabled()
+    assert tab.save()
+    assert window.documents.tabText(0) == "a.mr3"
+
+
+def test_active_document_follows_the_current_tab(window, models, qtbot):
+    a = window.open_path(models[0])
+    b = window.open_path(models[1])
+    assert window.docs.doc is b.docs.doc
+    with qtbot.waitSignal(window.docs.pathChanged):
+        window.documents.setCurrentWidget(a)
+    assert window.docs.doc is a.docs.doc and window.runs is a.runs
+    # Signals of the current tab reach the window-wide pages; others do not.
+    seen = []
+    window.docs.changed.connect(lambda: seen.append(1))
+    _edit(b)
+    assert not seen
+    _edit(a)
+    assert seen
+
+
+def test_closing_a_clean_tab_needs_no_prompt(window, models, monkeypatch):
+    calls = []
+    _answer(monkeypatch, "question", QMessageBox.Cancel, calls)
+    tab = window.open_path(models[0])
+    window.open_path(models[1])
+    assert window.close_tab(tab)
+    assert not calls and window.documents.count() == 1
+    assert CLOSED == [str(models[0])]
+
+
+def test_closing_an_unsaved_tab_asks(window, models, monkeypatch):
+    tab = window.open_path(models[0])
+    _edit(tab)
+    calls = []
+    _answer(monkeypatch, "question", QMessageBox.Cancel, calls)
+    assert not window.close_tab(tab)
+    assert len(calls) == 1 and window.documents.count() == 1
+    _answer(monkeypatch, "question", QMessageBox.Discard)
+    assert window.close_tab(tab)
+    assert window.documents.count() == 0 and window.models.currentIndex() == 0  # start page
+    assert window.docs.doc is None
+
+
+def test_reopen_closed_tab(window, models):
+    window.open_path(models[0])
+    window.open_path(models[1])
+    window.close_current_tab()
+    assert window.documents.count() == 1
+    window.reopen_closed()
+    assert window.documents.count() == 2 and window.current_tab().path == models[1]
+
+
+def test_close_others_and_to_the_right(window, models):
+    tabs = [window.open_path(p) for p in models]
+    window.close_right(tabs[0])
+    assert window.documents.all_tabs() == [tabs[0]]
+    tabs[1:] = [window.open_path(p) for p in models[1:]]
+    window.close_others(tabs[1])
+    assert window.documents.all_tabs() == [tabs[1]]
+
+
+def test_window_close_lists_every_unsaved_tab_once(window, models, monkeypatch):
+    a, b = (window.open_path(p) for p in models[:2])
+    _edit(a)
+    _edit(b)
+    calls = []
+    _answer(monkeypatch, "warning", QMessageBox.Cancel, calls)
+    assert not window.close()
+    assert len(calls) == 1 and "a.mr3" in calls[0][2] and "b.mr3" in calls[0][2]
+    assert window in WINDOWS
+    _answer(monkeypatch, "warning", QMessageBox.SaveAll)
+    assert window.close()
+    assert not a.docs.doc.dirty and not b.docs.doc.dirty
+
+
+def test_tab_context_menu(window, models):
+    window.open_path(models[0])
+    window.open_path(models[1])
+    menu = window.build_tab_menu(0)
+    texts = [a.text() for a in menu.actions()]
+    for key in ("doc.copyPath", "doc.reveal", "doc.openExternal", "tab.moveToWindow", "tab.close",
+                "tab.closeOthers", "tab.closeRight"):
+        assert main_window.tr(key) in texts
+
+
+def test_no_native_editor_button(window, models):
+    tab = window.open_path(models[0])
+    from PySide6.QtWidgets import QAbstractButton
+
+    texts = [b.text().lower() for b in tab.findChildren(QAbstractButton)]
+    assert texts and not any("nativo" in t or "native" in t for t in texts)
+
+
+# ---------------------------------------------------------------- detach
+
+
+def test_detach_moves_the_document_with_its_history(window, models, qtbot):
+    tab = window.open_path(models[0])
+    window.open_path(models[1])
+    _edit(tab)
+    new = window.detach_tab(tab)
+    assert window.documents.count() == 1 and new.documents.all_tabs() == [tab]
+    assert new.current_tab() is tab and new.docs.doc is tab.docs.doc
+    assert tab.window() is new
+    new.docs.undo()  # the undo history moved with the tab
+    assert tab.docs.doc.value["sistema"] == "MULTIFASICO" and not tab.is_dirty_now()
+    # The old window no longer reacts to the moved tab.
+    _edit(tab, "INJETOR")
+    assert not window.documents.tabText(0).startswith("●")
+    assert new.documents.tabText(0).startswith("●")
+    new.docs.undo()
+
+
+# ---------------------------------------------------------------- engine choice
+
+
+def test_engine_choice_applies_to_every_tab(window, models):
+    from marlim3_ui.core import settings as settings_mod
+
+    engines = [settings_mod.Engine("a", "A", "/x/a", default=True), settings_mod.Engine("b", "B", "/x/b")]
+    services().apply_settings(settings_mod.Settings(engines=engines))
+    a = window.open_path(models[0])
+    assert a.runs.engine.id == "a"
+    window.set_engine("b")
+    b = window.open_path(models[1])
+    assert a.runs.engine.id == "b" and b.runs.engine.id == "b"
+    assert "B" in window.sb_engine.text()
+    window.set_engine(None)
+    assert b.runs.engine.id == "a"
+
+
+# ---------------------------------------------------------------- session
+
+
+def test_session_restores_open_tabs(window, models, prefs, qtbot):
+    for p in models[:2]:
+        window.open_path(p)
+    window.save_session()
+    for t in window.documents.all_tabs():
+        window.close_tab(t)
+    again = MainWindow(prefs)
+    assert again.restore_session() == 2
+    assert [t.path for t in again.documents.all_tabs()] == models[:2]
+    prefs.setValue("ui/restoreSession", False)
+    for t in again.documents.all_tabs():
+        again.close_tab(t)
+    assert again.restore_session() == 0
+
+
+# ---------------------------------------------------------------- single instance
+
+
+def test_second_launch_hands_files_over(qtbot, tmp_path):
+    name = f"marlim3-test-{uuid.uuid4().hex[:8]}"
+    received = []
+    server = single_instance.InstanceServer(lambda o, b: received.append((o, b)), name)
+    assert server.listen()
+    try:
+        model = tmp_path / "m.mr3"
+        model.write_text("{}")
+        assert single_instance.hand_over([str(model)], [], name)
+        qtbot.waitUntil(lambda: bool(received), timeout=3000)
+        assert received[0] == ([str(model.resolve())], [])
+    finally:
+        server.close()
+    assert not single_instance.hand_over([], [], f"marlim3-test-{uuid.uuid4().hex[:8]}")
+
+
+def test_server_name_is_stable_per_user():
+    assert single_instance.server_name() == single_instance.server_name()
+    assert single_instance.server_name().startswith("marlim3-ui-")
+
+
+# ---------------------------------------------------------------- icons
+
+
+def test_icons_are_bundled_and_recoloured(qapp):
+    names = icons.names()
+    for required in ("inicio", "gerenciadorSimulacoes", "resultados", "ferramentas", "configuracoes", "execucao"):
+        assert required in names
+    dark = icons.pixmap("execucao", 24, "#ff0000", "#000000").toImage()
+    light = icons.pixmap("execucao", 24, "#00ff00", "#000000").toImage()
+    assert not dark.isNull() and dark.size().width() == 24
+    assert dark != light
+    assert not icons.icon("inicio").isNull()
+
+
+# ---------------------------------------------------------------- document workspace (Phase 2)
+
+
+def test_document_layout_explorer_views_inspector(window, models):
+    tab = window.open_path(models[0])
+    assert tab.current_view() == "overview"
+    assert tab.panel_visible("explorer") and tab.panel_visible("inspector")
+    assert list(tab.view_buttons) == ["overview", "table", "summary", "text", "sections"]
+    for name in tab.view_buttons:
+        tab.show_view(name)
+        assert tab.views.currentWidget() is tab.view(name) and tab.view_buttons[name].isChecked()
+        assert tab.panels_btn.isVisibleTo(tab) == (name in ("overview", "table", "text"))
+    # One Árvore / Edição / Ajuda Contextual, shown by Visão Geral and Tabela in turn.
+    tab.show_view("overview")
+    assert tab.workbench.parent() is tab.overview.slot
+    assert tab.overview.isAncestorOf(tab.tree) and tab.overview.isAncestorOf(tab.inspector)
+    assert tab.overview.isAncestorOf(tab.xy.xy) and tab.overview.isAncestorOf(tab.xy.ambient)
+    tab.show_view("table")
+    assert tab.table_view.isAncestorOf(tab.table) and not tab.overview.isAncestorOf(tab.tree)
+
+
+def test_inspector_follows_the_selection(window, models):
+    tab = window.open_path(models[0])
+    window.docs.select("/dutosProducao/0")
+    assert tab.inspector.card.values["path"].text().endswith("dutosProducao/0")
+    window.docs.set_help("/dutosProducao/0/angulo")
+    model = tab.inspector.properties.model
+    assert model.current >= 0 and model.rows[model.current].path == "dutosProducao[].angulo"
+
+
+def test_panel_toggle_follows_in_every_tab_and_new_tabs(window, models, prefs):
+    a = window.open_path(models[0])
+    b = window.open_path(models[1])
+    b.set_panel_visible("explorer", False)
+    assert not a.panel_visible("explorer")
+    assert not window.act_explorer.isChecked()
+    c = window.open_path(models[2])
+    assert not c.panel_visible("explorer")  # remembered in the preferences
+    window.act_explorer.trigger()
+    assert all(t.panel_visible("explorer") for t in (a, b, c))
+    window.act_inspector.trigger()
+    assert not any(t.panel_visible("inspector") for t in (a, b, c))
+    assert prefs.value("layout/inspector") in (False, "false")
+
+
+def test_hiding_a_panel_applies_table_drafts(window, models):
+    tab = window.open_path(models[0])
+    flushed = []
+    tab.docs.register_flusher(lambda: flushed.append(1))
+    tab.set_panel_visible("inspector", False)
+    assert flushed
+
+
+def test_parse_error_banner_offers_text_and_file_actions(window, tmp_path):
+    f = tmp_path / "bad.mr3"
+    f.write_text('{"a": 1,}')
+    tab = window.open_path(f)
+    assert tab.banner.isVisible()
+    buttons = [tab.banner.extra.itemAt(i).widget() for i in range(tab.banner.extra.count())]
+    assert buttons[0].text() == main_window.tr("doc.gotoText")
+    menu_texts = [a.text() for a in buttons[1].menu().actions()]
+    assert main_window.tr("doc.openExternal") in menu_texts and main_window.tr("doc.reveal") in menu_texts
+    buttons[0].click()
+    assert tab.current_view() == "text"
+
+
+# ---------------------------------------------------------------- bottom panel
+
+
+def test_bottom_panel_toggles_and_remembers(window, prefs):
+    assert not window.bottom.isVisible()
+    window.act_bottom.trigger()
+    assert window.bottom.isVisible() and prefs.value("layout/bottom") in (True, "true")
+    window.bottom.close_btn.click()
+    assert not window.bottom.isVisible()
+
+
+def test_problems_follow_the_current_tab(window, models, tmp_path):
+    bad = tmp_path / "p.mr3"
+    bad.write_text('{"sistema": "MULTIFASICO", "dutosProducao": [{"id": 0, "idCorte": 9}]}')
+    clean = window.open_path(models[0])
+    clean_count = window.bottom.problem_count
+    broken = window.open_path(bad)
+    assert window.bottom.problem_count > clean_count
+    assert f"({window.bottom.problem_count})" in window.bottom.tabs.tabText(0)
+    assert window.problems_btn.text() == f"⚠ {window.bottom.problem_count}"
+    window.documents.setCurrentWidget(clean)
+    assert window.bottom.problem_count == clean_count
+    window.documents.setCurrentWidget(broken)
+    window.toggle_problems()
+    assert window.bottom.isVisible() and window.bottom.tabs.currentWidget() is window.bottom.problems
+    item = window.bottom.problems.topLevelItem(0)
+    texts = [a.text() for a in window.bottom.build_problems_menu(item).actions()]
+    assert texts == [main_window.tr(k) for k in ("problems.goto", "problems.copy", "problems.copyAll")]
+    window.bottom.problems._go(item)
+    assert broken.current_view() == "text"
+    window.bottom.copy_all_problems()
+    assert QApplication.clipboard().text().count("\n") == max(0, window.bottom.problem_count - 1)
+
+
+def test_jobs_list_menu_and_log_tail(window, models, tmp_path):
+    from marlim3_ui.core.jobs import Job
+
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "run.log").write_text("linha 1\nlinha 2 ok\n")
+    job = Job("j1", str(models[0]), str(out), {"id": "a", "name": "A"}, state="completed",
+              startedAt="2026-11-29T10:00:00")
+    services().jobs.jobs[job.id] = job
+    window.bottom.jobs.refresh()
+    assert window.bottom.jobs.topLevelItemCount() == 1
+    assert window.bottom.jobs.topLevelItem(0).text(1) == models[0].name
+    texts = [a.text() for a in window.bottom.jobs.build_menu(job).actions() if a.text()]
+    assert main_window.tr("jobs.viewLog") in texts and main_window.tr("jobs.openResults") in texts
+    stop = next(a for a in window.bottom.jobs.build_menu(job).actions() if a.text() == main_window.tr("jobs.stop"))
+    assert not stop.isEnabled()  # finished jobs cannot be stopped
+    window.set_bottom_visible(True)
+    window.bottom.show_log("j1")
+    assert "linha 2 ok" in window.bottom.log.view.toPlainText()
+    del services().jobs.jobs[job.id]
+
+
+# ---------------------------------------------------------------- no VS Code leftovers
+
+
+def test_no_vs_code_wording_in_the_interface():
+    from marlim3_ui.core import i18n
+
+    for lang in i18n.LANGUAGES:
+        i18n.set_language(lang)
+        catalogue = i18n._PT if lang == "pt-BR" else i18n._EN
+        for key, text in catalogue.items():
+            low = text.lower()
+            assert "vs code" not in low and "webview" not in low and "nativo" not in low, key
+    i18n.set_language("pt-BR")
+
+
+def test_settings_form_keeps_hidden_legacy_key(window):
+    from marlim3_ui.core import settings as settings_mod
+
+    page = window.settings_page
+    assert not hasattr(page, "hide_panel")
+    page.load(settings_mod.Settings(hidePanelOnFocus=False))
+    assert page.value().hidePanelOnFocus is False  # still written back to the shared JSON
+
+
+# ---------------------------------------------------------------- plots (Phase 3)
+
+
+def _texts(menu) -> list[str]:
+    out = []
+    for a in menu.actions():
+        if a.menu() is not None:
+            out.append(a.menu().title())
+        elif a.text():
+            out.append(a.text())
+    return out
+
+
+@pytest.fixture
+def chart(qtbot, prefs):
+    from marlim3_ui.ui.charts import MultiAxisPlot
+
+    plot = MultiAxisPlot(log_y=True, export_name="teste")
+    qtbot.addWidget(plot)
+    plot.resize(600, 400)
+    plot.show()
+    plot.reset("Comprimento", "m")
+    plot.add_curve([0, 1, 2], [10, 20, 30], "bar", "Pressão", "#ff0000")
+    plot.add_curve([0, 1, 2], [1, 2, 3], "°C", "Temperatura", "#00ff00")
+    plot.finish()
+    qtbot.waitExposed(plot)
+    return plot
+
+
+def test_plot_menu_has_the_common_items(chart):
+    texts = _texts(chart.build_menu())
+    for key in ("plot.copyImage", "plot.copyData", "plot.saveImage", "plot.exportCsv", "plot.resetZoom",
+                "plot.fitY", "plot.mode", "plot.grid", "plot.legend", "plot.crosshair", "plot.logY"):
+        assert main_window.tr(key) in texts, key
+    from marlim3_ui.ui.plotting import PlotView
+
+    plain = PlotView()
+    assert main_window.tr("plot.logY") not in _texts(plain.build_menu())  # only where it makes sense
+    plain.deleteLater()
+
+
+def test_plot_copy_image_and_data(chart, tmp_path):
+    QApplication.clipboard().clear()
+    chart.copy_image()
+    assert not QApplication.clipboard().image().isNull()
+    chart.copy_data()
+    lines = QApplication.clipboard().text().splitlines()
+    assert lines[0].split("\t") == ["Pressão · x", "Pressão · y", "Temperatura · x", "Temperatura · y"]
+    assert lines[1].split("\t") == ["0", "10", "0", "1"] and len(lines) == 4
+    out = tmp_path / "c.csv"
+    chart.write_csv(str(out))
+    assert out.read_text(encoding="utf-8").splitlines()[2] == "1;20;1;2"
+
+
+def test_plot_reset_zoom_restores_auto_range(chart):
+    vb = chart.getPlotItem().getViewBox()
+    vb.setRange(xRange=(5, 6), yRange=(100, 200), padding=0)
+    assert vb.viewRange()[0][0] >= 5
+    chart.reset_zoom()
+    x0, x1 = vb.viewRange()[0]
+    assert x0 <= 0 and x1 >= 2
+
+
+def test_plot_series_hide_only_and_show_all(chart):
+    p, t = chart.named_curves()
+    chart.only_series(t)
+    assert not p.isVisible() and t.isVisible()
+    assert main_window.tr("plot.showAll") in _texts(chart.build_menu())
+    chart.show_all_series()
+    assert p.isVisible() and t.isVisible()
+    # The curve under the pointer gets its own items.
+    vb = p.getViewBox()
+    scene_pos = vb.mapViewToScene(__import__("PySide6.QtCore", fromlist=["QPointF"]).QPointF(1, 20))
+    assert chart.curve_at(scene_pos) is p
+    texts = _texts(chart.build_menu(scene_pos))
+    assert "Pressão" in texts and main_window.tr("plot.hideSeries") in texts
+
+
+def test_plot_modes_grid_crosshair_and_log(chart):
+    chart.set_mouse_mode(True)
+    assert chart.mouse_mode_rect()
+    chart.set_grid(False)
+    assert not chart.grid_on
+    chart.set_crosshair(True)
+    assert "Pressão: 20" in chart.readout(1.1)
+    chart.set_crosshair(False)
+    chart.set_log_y(True)
+    assert chart.getPlotItem().getAxis("left").logMode
+    chart.set_log_y(False)
+
+
+def test_xy_menu_offers_actions_for_the_object_under_the_pointer(window, models, qtbot):
+    tab = window.open_path(models[0])
+    tab.show_view("overview")
+    xy = tab.overview.xy
+    qtbot.waitUntil(lambda: bool(xy.icons), timeout=5000)
+    xy.relayout_icons()
+    icon = next(i for i in xy.icons if i.accessory.pointer == "/fonteGasLift/0")
+    pos = icon.sceneBoundingRect().center()
+    assert xy.pointer_at(pos) == "/fonteGasLift/0"
+    menu = xy.plot.build_menu(pos)
+    texts = _texts(menu)
+    for key in ("xy.menu.editTable", "xy.menu.reveal", "xy.menu.gotoText", "xy.menu.fit", "plot.copyImage"):
+        assert main_window.tr(key) in texts
+    assert main_window.tr("plot.hideSeries") not in texts  # ducts are not series
+    next(a for a in menu.actions() if a.text() == main_window.tr("xy.menu.editTable")).trigger()
+    assert tab.current_view() == "table" and window.docs.selection == "/fonteGasLift/0"
+
+
+def test_full_xy_menu_has_projection_and_colouring(window, models):
+    tab = window.open_path(models[0])
+    menu = tab.xy.xy.plot.build_menu()
+    subs = {a.menu().title(): a.menu() for a in menu.actions() if a.menu() is not None}
+    assert main_window.tr("xy.cells") in _texts(menu)
+    proj = next(m for t, m in subs.items() if t.startswith(main_window.tr("xy.projection").rstrip(": ")))
+    proj.actions()[1].trigger()
+    assert tab.xy.projection.currentIndex() == 1
+
+
+def test_section_drawing_menu(window, models):
+    tab = window.open_path(models[0])
+    tab.show_view("sections")
+    texts = _texts(tab.sections.drawing.build_context_menu(None))
+    assert texts == [main_window.tr("plot.copyImage"), main_window.tr("plot.saveImage")]
+
+
+# ---------------------------------------------------------------- other context menus (Phase 3)
+
+
+def test_table_menu_cell_row_default_help_and_text(window, models):
+    tab = window.open_path(models[0])
+    window.docs.select("/dutosProducao/0")
+    table = tab.table
+    row = next(r for r in range(table.model.rowCount()) if table.model.data(table.model.index(r, 0)) == "angulo")
+    pos = table.view.visualRect(table.model.index(row, 1)).center()
+    menu = table.build_context_menu(pos)
+    texts = _texts(menu)
+    for key in ("table.copyCell", "table.copyRow", "table.copy", "table.paste", "table.showHelp", "table.gotoText"):
+        assert main_window.tr(key) in texts, key
+    assert any(t.startswith(main_window.tr("table.restoreDefault")) for t in texts)
+    next(a for a in menu.actions() if a.text() == main_window.tr("table.copyRow")).trigger()
+    assert QApplication.clipboard().text().startswith("angulo\t")
+    tab.set_panel_visible("inspector", False)
+    next(a for a in menu.actions() if a.text() == main_window.tr("table.showHelp")).trigger()
+    assert tab.panel_visible("inspector") and window.docs.help_pointer == "/dutosProducao/0/angulo"
+    next(a for a in menu.actions() if a.text() == main_window.tr("table.gotoText")).trigger()
+    assert tab.current_view() == "text"
+
+
+def test_text_menu_formats_and_reveals(window, tmp_path):
+    f = tmp_path / "m.mr3"
+    f.write_text('{"sistema": "MULTIFASICO", "a": [1, 2]}')
+    tab = window.open_path(f)
+    tab.show_view("text")
+    view = tab.text
+    assert view.format_json()
+    assert view.edit.toPlainText().startswith('{\n  "sistema": "MULTIFASICO"')
+    window.docs.undo()  # an ordinary, undoable edit
+    assert window.docs.doc.text == '{"sistema": "MULTIFASICO", "a": [1, 2]}'
+    view._load()
+    cursor = view.edit.textCursor()
+    cursor.setPosition(view.edit.toPlainText().index("MULTI"))
+    pos = view.edit.cursorRect(cursor).center()
+    assert view.pointer_at(pos) == "/sistema"
+    texts = _texts(view.build_context_menu(pos))
+    assert main_window.tr("text.format") in texts and main_window.tr("text.reveal") in texts
+    tab.set_panel_visible("explorer", False)
+    tab.text_split.set_collapsed("tree", True)
+    view.reveal_in_tree("/a")  # Texto's own Árvore opens; the workbench one is left as it was
+    assert window.docs.selection == "/a" and not tab.text_split.is_collapsed("tree")
+    assert not tab.panel_visible("explorer")
+    assert tab.text_tree.view.currentIndex().data(Qt.UserRole + 1) == "/a"
+
+
+def test_batch_and_job_menus(window, models, tmp_path):
+    from marlim3_ui.core.jobs import Job
+    from marlim3_ui.ui.simulation_page import job_command
+
+    page = window.simulation
+    services().add_to_batch([str(models[0]), str(models[1])])
+    page._refresh_batch()
+    page.batch_list.item(0).setSelected(True)
+    texts = _texts(page.build_batch_menu(page.batch_list.visualItemRect(page.batch_list.item(0)).center()))
+    for key in ("batch.menu.runSelected", "batch.menu.open", "doc.reveal", "batch.remove", "batch.menu.clear"):
+        assert main_window.tr(key) in texts
+
+    job = Job("j9", str(models[0]), str(tmp_path), {"id": "a", "name": "A", "executable": "/opt/m3"},
+              state="completed", startedAt="2026-11-30T09:00:00", args=["/opt/m3", "caso com espaço.json"])
+    services().jobs.jobs[job.id] = job
+    page.filter.setCurrentIndex(page.filter.findData("all"))
+    page._refresh_jobs()
+    menu = page.build_job_menu(page.table.visualItemRect(page.table.item(0, 0)).center())
+    texts = _texts(menu)
+    for key in ("jobs.stop", "jobs.viewLog", "jobs.openResults", "jobs.copyCommand", "jobs.hide"):
+        assert main_window.tr(key) in texts
+    assert job_command(job) == "/opt/m3 'caso com espaço.json'"
+    next(a for a in menu.actions() if a.text() == main_window.tr("jobs.hide")).trigger()
+    assert job.hidden and page.table.rowCount() == 0
+    del services().jobs.jobs[job.id]
+
+
+def test_results_case_menu(window, tmp_path):
+    from marlim3_ui.ui.results_page import case_model
+
+    root = tmp_path / "res"
+    for name in ("a", "b"):
+        (root / name).mkdir(parents=True)
+        (root / name / "TENDP-1.dat").write_text("Tempo (s);Pressao (bar) F;\n0;10;\n")
+    (root / "a.mr3").write_text("{}")
+    page = window.results
+    page.add_folders([root / "a", root / "b"])
+    item = page.cases_list.item(0)
+    menu = page.build_case_menu(page.cases_list.visualItemRect(item).center())
+    texts = _texts(menu)
+    for key in ("results.menu.hide", "results.menu.only", "results.menu.all", "jobs.openModel", "doc.reveal",
+                "results.menu.remove"):
+        assert main_window.tr(key) in texts
+    page.only_case(page.results.cases[1])
+    assert [c.checked for c in page.results.cases] == [False, True]
+    page.all_cases()
+    assert all(c.checked for c in page.results.cases)
+    assert case_model(root / "a") == root / "a.mr3" and case_model(root / "b") is None
+
+
+def test_generator_column_menu(window, models):
+    window.open_path(models[0])
+    gen = window.tools.generator
+    gen.n_cols.setValue(2)
+    gen.set_cell(0, 0, "1")
+    gen.set_cell(1, 0, "2")
+    gen.columns[0]["path"] = "/sistema"
+    gen.duplicate_column(0)
+    assert len(gen.columns) == 3 and gen.n_cols.value() == 3 and gen.grid.columnCount() == 3
+    assert gen.cells(1)[:2] == ["1", "2"] and gen.columns[1]["path"] == "/sistema"
+    gen.remove_column(0)
+    assert len(gen.columns) == 2 and gen.cells(0)[:2] == ["1", "2"]
+    texts = _texts(gen.build_grid_menu(gen.grid.visualItemRect(gen.grid.item(0, 0)).center()))
+    for key in ("table.copy", "table.paste", "gen.menu.clear", "gen.menu.sequence", "gen.menu.duplicate",
+                "gen.menu.remove"):
+        assert main_window.tr(key) in texts
+
+
+# ---------------------------------------------------------------- pages (Phase 4)
+
+
+def test_simulation_page_is_one_layout(window, models, tmp_path):
+    from marlim3_ui.core.jobs import Job
+
+    page = window.simulation
+    assert not hasattr(page, "sub")  # no Simular / Lote / Logs sub-tabs any more
+    assert page.batch_panel.isAncestorOf(page.batch_list) and page.batch_panel.isAncestorOf(page.case_edit)
+    assert page.log_panel.isAncestorOf(page.log_view)
+    window.open_path(models[0])
+    window.add_current_to_batch()
+    assert window.current_page() == "simulation" and page.batch_list.count() == 1
+    # Selecting a run in the status table shows its log below.
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "simulacao.log").write_text("passo 1\npasso 2\n")
+    job = Job("j5", str(models[0]), str(out), {"id": "a", "name": "A"}, state="failed",
+              startedAt="2026-11-30T10:00:00")
+    services().jobs.jobs[job.id] = job
+    page._refresh_jobs()
+    page.table.selectRow(0)
+    assert page.log_job.currentData() == "j5" and "passo 2" in page.log_view.toPlainText()
+    del services().jobs.jobs[job.id]
+
+
+def test_results_controls_sit_beside_the_chart(window):
+    page = window.results
+    assert page.split.widget(0) is page.cases_panel  # cases (and import) on the left
+    assert page.cases_panel.isAncestorOf(page.import_files_btn) and page.cases_panel.isAncestorOf(page.folder_edit)
+    assert page.summary.split.widget(1) is page.summary.controls_panel
+    for view in (page.trends, page.profiles):
+        # Produção, Serviço and Opções: three resizable panes beside the chart
+        assert view.split.widget(1) is view.panes and list(view.panes.panes) == ["production", "service", "options"]
+        assert all(box.isAncestorOf(box.variables) and box.isAncestorOf(box.filter) for box in view.boxes.values())
+        assert view.options_panel.isAncestorOf(view.display) and view.options_panel.isAncestorOf(view.markers)
+    assert page.trends.options_panel.isAncestorOf(page.trends.x_axis)
+    assert page.profiles.chart.isAncestorOf(page.profiles.slider)  # the time slider sits above the chart
+
+
+def test_tools_master_detail_keeps_the_generator_draft(window, models):
+    window.open_path(models[0])
+    tools = window.tools
+    assert [tools.nav.item(i).text() for i in range(tools.nav.count())] == [
+        main_window.tr(k) for k in ("conv.mr2.title", "conv.flowedit.title", "tplppl.title", "tools.tab.generator")]
+    tools.show_tool("generator")
+    assert tools.stack.currentWidget() is tools.generator
+    tools.generator.set_cell(0, 0, "42")
+    tools.show_tool("tplppl")
+    assert tools.current_tool() == "tplppl" and tools.stack.currentWidget().isAncestorOf(tools.tplppl)
+    tools.show_tool("generator")
+    assert tools.generator.cells(0)[0] == "42"
+
+
+def test_preferences_open_as_a_dialog(window):
+    assert "settings" not in window._page_widgets
+    before = window.current_page()
+    window.activity.buttons["settings"].click()
+    assert window.preferences.isVisible() and window.current_page() == before
+    assert not window.activity.buttons["settings"].isCheckable()
+    page = window.settings_page
+    assert page.sections.count() == 5 and page.current_section() == "general"
+    window.preferences.close()
+    window.configure_engine()
+    assert window.preferences.isVisible() and page.current_section() == "engines"
+    assert page.pages.currentWidget().isAncestorOf(page.add_btn)
+    window.preferences.close()
+    texts = [a.text() for a in window.menuBar().actions()[0].menu().actions()]
+    assert main_window.tr("prefs.menu") in texts
+
+
+def test_menus_survive_garbage_collection_and_language_switch(window):
+    import gc
+
+    for lang in ("en", "pt-BR"):
+        window.set_language(lang)
+        gc.collect()
+        titles = []
+        for a in window.menuBar().actions():
+            menu = a.menu()
+            titles.append(menu.title())
+            for sub in (x.menu() for x in menu.actions() if x.menu() is not None):
+                assert sub in (window.recent_menu, window.demos_menu) or sub.actions()  # Recentes, Demos fill on open
+        assert len(titles) == 6
+    assert window.menuBar().actions()[0].menu().title() == main_window.tr("menu.file")
+
+
+# ---------------------------------------------------------------- finish (Phase 5)
+
+
+def test_translations_have_the_same_keys_and_placeholders():
+    import re
+
+    from marlim3_ui.core import i18n
+
+    assert set(i18n._PT) == set(i18n._EN)
+    for key in i18n._PT:
+        assert set(re.findall(r"{(\w+)}", i18n._PT[key])) == set(re.findall(r"{(\w+)}", i18n._EN[key])), key
+
+
+def test_every_interface_key_is_translated():
+    import re
+
+    from marlim3_ui.core import i18n
+
+    used = set()
+    for path in (REPO / "tools" / "marlim3_ui" / "ui").rglob("*.py"):
+        # Whole keys only: tr("a.b") or tr("a.b", ...), not prefixes joined at run time.
+        used |= set(re.findall(r'\btr\("([a-zA-Z0-9_.]+)"\s*[,)]', path.read_text(encoding="utf-8")))
+    missing = sorted(k for k in used if k not in i18n._PT)
+    assert not missing, missing
+
+
+def test_explorer_shows_domain_icons_on_top_level_keys(window, models):
+    from marlim3_ui.ui.tree_icons import ICON_FOR_KEY
+
+    tab = window.open_path(models[0])
+    model = tab.tree.model
+    root = model.index(0, 0)
+    keys = {model.index(r, 0).data(): model.index(r, 0) for r in range(model.rowCount())}
+    assert not keys["dutosProducao"].data(Qt.DecorationRole).isNull()
+    assert ICON_FOR_KEY["dutosProducao"] == "dutos" and ICON_FOR_KEY["productionPipe"] == "dutos"
+    child = model.index(0, 0, keys["dutosProducao"])
+    assert child.data(Qt.DecorationRole) is None  # only the top level gets an icon
+    assert root.isValid()
+
+
+# ---------------------------------------------------------------- window size
+
+
+MAX_MIN_WIDTH = 1280  # a 1920 px laptop at 150 % scaling; WSLg/Wayland kills a window wider than the screen
+
+
+def test_window_minimum_width_fits_a_small_screen(window, tmp_path):
+    deep = tmp_path / ("pasta_com_um_nome_muito_comprido_" * 6) / "modelo"
+    deep.mkdir(parents=True)
+    model = deep / "modelo_de_producao_com_nome_comprido.mr3"
+    shutil.copy(DEMO, model)
+    tab = window.open_path(model)
+    for view in document_tab.VIEWS:
+        tab.show_view(view)
+        QApplication.processEvents()
+    for page in ("simulation", "results", "tools", "models"):
+        window.show_page(page)
+        QApplication.processEvents()
+    window.set_bottom_visible(True)
+    QApplication.processEvents()
+    assert window.minimumSizeHint().width() <= MAX_MIN_WIDTH
+    assert window.minimumSize().width() <= MAX_MIN_WIDTH
+
+
+def test_flow_layout_wraps_instead_of_widening(qapp):
+    from PySide6.QtWidgets import QPushButton, QWidget
+
+    from marlim3_ui.ui.widgets import FlowLayout
+
+    host = QWidget()
+    lay = FlowLayout(host)
+    lay.setContentsMargins(0, 0, 0, 0)
+    buttons = [QPushButton(f"botão número {i}") for i in range(8)]
+    for b in buttons[:-1]:
+        lay.addWidget(b)
+    lay.add_trailing(buttons[-1])
+    widest = max(b.sizeHint().width() for b in buttons)
+    assert lay.minimumSize().width() <= widest + 1
+    one_line = lay.heightForWidth(10_000)
+    assert lay.heightForWidth(widest + 20) > 3 * one_line
+    host.resize(10_000, one_line)
+    lay.setGeometry(host.rect())
+    assert buttons[-1].geometry().right() == host.rect().right()
+    assert buttons[0].geometry().left() == 0
+
+
+# ---------------------------------------------------------------- round 2, phase 1: Visão Geral
+
+
+def test_every_pane_collapses_restores_and_is_remembered(window, models, prefs):
+    tab = window.open_path(models[0])
+    QApplication.processEvents()
+    panes = [(tab.xy.split, "xy"), (tab.xy.split, "ambient"), (tab.work_top, "tree"), (tab.work_top, "table"),
+             (tab.work, "help")]
+    for sp, key in panes:
+        before = sp.sizes()[sp.indexOf(sp.panes[key])]
+        sp.set_collapsed(key, True)
+        QApplication.processEvents()
+        size = sp.sizes()[sp.indexOf(sp.panes[key])]
+        assert size < 60 < before, key  # only the header (or the rail) is left
+        sp.set_collapsed(key, False)
+        QApplication.processEvents()
+        assert sp.sizes()[sp.indexOf(sp.panes[key])] > 60, key
+    tab.xy.split.set_collapsed("ambient", True)
+    tab.set_panel_visible("inspector", False)
+    tab.work_top.panes["tree"].collapse_btn.click()
+    assert not tab.panel_visible("explorer") and tab.work_top.panes["tree"].rail.isVisibleTo(tab.tree)
+    tab.work_top.panes["tree"].rail.click()
+    assert tab.panel_visible("explorer")
+    other = MainWindow(prefs)
+    try:
+        other.resize(1400, 850)
+        other.show()
+        again = other.open_path(models[1])
+        QApplication.processEvents()
+        assert again.xy.split.is_collapsed("ambient") and not again.panel_visible("inspector")
+        assert again.panel_visible("explorer")
+    finally:
+        for t in other.documents.all_tabs():
+            t.docs.doc = None
+        other.deleteLater()
+
+
+def test_xy_double_click_edits_beside_the_plot_and_menu_opens_tabela(window, models):
+    tab = window.open_path(models[0])
+    tab.work_top.set_collapsed("table", True)
+    tab.overview.xy.open_table("/fonteGasLift/0")  # what a double click calls
+    assert tab.current_view() == "overview" and window.docs.selection == "/fonteGasLift/0"
+    assert not tab.work_top.is_collapsed("table")
+    tab.overview.xy.menu_open_table("/fonteGasLift/0")
+    assert tab.current_view() == "table" and tab.table_view.isAncestorOf(tab.table)
+
+
+def test_section_click_draws_and_button_opens_tabela(window, models):
+    tab = window.open_path(models[0])
+    tab.show_view("sections")
+    sections = tab.sections
+    sections.table.cellClicked.emit(1, 2)
+    assert tab.current_view() == "sections"
+    assert sections.drawing.radii == list(sections._data[1].radii)
+    button = sections.table.cellWidget(2, 0)
+    assert button.toolTip() == main_window.tr("sections.openTable") and not button.icon().isNull()
+    button.click()
+    assert tab.current_view() == "table" and window.docs.selection == sections._data[2].pointer
+
+
+def test_contextual_help_shows_descriptions_and_dash(window, models):
+    tab = window.open_path(models[0])
+    assert tab.inspector.raw_title == "Ajuda Contextual" and tab.tree.raw_title == "Árvore"
+    assert tab.table.raw_title == "Edição"
+    props = tab.inspector.properties
+    shown = [c for c in range(props.model.columnCount()) if not props.view.isColumnHidden(c)]
+    headers = [props.model.headerData(c, Qt.Horizontal) for c in shown]
+    assert main_window.tr("help.col.description") in headers
+    hh = props.view.horizontalHeader()
+    assert hh.logicalIndex(len(shown) - 1) == 5  # description is the last, stretching column
+    window.docs.set_help("/sistema")
+    tab.inspector.card.show_help("/nao/existe", None)
+    assert tab.inspector.card.values["unit"].text() == "-"
+    assert tab.inspector.card.values["default"].text() == "-"
+
+
+# ---------------------------------------------------------------- round 2, phase 3: Preferências
+
+
+def test_first_start_uses_the_engine_beside_the_ui(window, tmp_path, monkeypatch):
+    folder = tmp_path / "engine"
+    folder.mkdir()
+    exe = folder / ("Marlim3-v3.10.3-windows-x64.exe" if os.name == "nt" else "Marlim3-v3.10.3-linux-x64")
+    exe.write_text("x")
+    monkeypatch.setenv("MARLIM3_ENGINE_DIR", str(folder))
+    svc = services()
+    assert not svc.settings.engines
+    engine = svc.ensure_local_engine()
+    assert engine is not None and engine.name == "3.10.3" and engine.default and engine.kind == "native"
+    assert svc.settings.default_engine().executable == str(exe)
+    (folder / "Marlim3-v9.9.9-linux-x64").write_text("x")
+    assert svc.ensure_local_engine() is None  # engines already configured: never touched
+    assert [e.name for e in svc.settings.engines] == ["3.10.3"]
+
+
+def test_engine_name_is_suggested_from_the_version(window):
+    page = window.settings_page
+    page.add_engine()
+    row = page.rows[-1]
+    row.exe.setText("/opt/Marlim3-v3.10.3-linux-x64/Marlim3")
+    assert row.name.text() == "3.10.3"
+    row.wsl.setChecked(True)
+    assert row.name.text() == "3.10.3_WSL"
+    row.name.setText("Produção")  # typed by the user: kept from now on
+    row.exe.setText("/opt/Marlim3-v3.11.0-linux-x64/Marlim3")
+    assert row.name.text() == "Produção"
+    page.add_engine(exe="/opt/Marlim3-v3.10.3-linux-x64/Marlim3")
+    page.add_engine(exe="/opt/Marlim3-v3.10.3-linux-x64/Marlim3")
+    assert [r.name.text() for r in page.rows[-2:]] == ["3.10.3", "3.10.3 (2)"]
+    page.discard()
+    window.preferences.close()
+
+
+def test_association_lives_in_preferences_general(window):
+    texts = [a.text() for m in window.menuBar().actions() if m.menu() for a in m.menu().actions()]
+    assert main_window.tr("menu.associate") not in texts
+    page = window.settings_page
+    page.show_section("general")
+    general = page.pages.currentWidget()
+    assert general.isAncestorOf(page.assoc_btn) and page.assoc_btn.text() == main_window.tr("menu.associate")
+    for label, key in ((page.python_note, "settings.python.note"), (page.mr2_note, "settings.mr2.note"),
+                       (page.parallelism_note, "settings.parallelism.note")):
+        assert label.text() == main_window.tr(key)
+    assert "FLOWedit" in page.python_note.text() and "Permitir execução MR2" in page.mr2_note.text()
+
+
+# ---------------------------------------------------------------- tables throughout the application
+
+
+def _tools_menu_action(tools, text):
+    menu = tools.build_menu()
+    return next(a for a in menu.actions() if a.text() == text), menu
+
+
+def test_table_columns_hide_show_and_are_remembered(window, models, prefs):
+    tab = window.open_path(models[0])
+    QApplication.processEvents()
+    problems = window.bottom.problems
+    tools = problems.tools
+    header = problems.header()
+    first = problems.headerItem().text(0)
+    action, _menu = _tools_menu_action(tools, first)
+    assert action.isCheckable() and action.isChecked()
+    action.setChecked(False)
+    assert header.isSectionHidden(0)
+    other = MainWindow(prefs)
+    try:
+        assert other.bottom.problems.header().isSectionHidden(0)  # remembered for every window
+    finally:
+        other.deleteLater()
+    for c in range(1, header.count() - 1):
+        tools.set_hidden(c, True)
+    last = header.count() - 1
+    action, _menu = _tools_menu_action(tools, problems.headerItem().text(last))
+    assert not action.isEnabled()  # the last visible column cannot be hidden
+    tools.show_all()
+    assert not any(header.isSectionHidden(c) for c in range(header.count()))
+    assert tab is window.current_tab()
+
+
+def test_tables_fit_the_width_and_wrap_long_titles(window, models):
+    tab = window.open_path(models[0])
+    tab.show_view("table")
+    QApplication.processEvents()
+    props = tab.inspector.properties
+    tools = props.tools
+    tools.set_fit(True)
+    tools.apply()
+    view = props.view
+    shown = [c for c in range(tools.header.count()) if not tools.header.isSectionHidden(c)]
+    total = sum(tools.header.sectionSize(c) for c in shown)
+    assert abs(total - view.viewport().width()) <= 2  # no horizontal scrolling
+    assert all(tools.header.sectionSize(c) >= 56 for c in shown)
+    header = tools.header
+    header.resizeSection(shown[0], 60)  # "Propriedade" fits, a longer title wraps
+    props.model.headerDataChanged.emit(Qt.Horizontal, 0, 6)
+    tall = header.sizeHint().height()
+    tools.set_wrap(False)
+    assert header.sizeHint().height() <= tall
+    tools.set_wrap(True)
+    tools.set_fit(False)
+    assert not tools.fit
+
+
+def test_read_only_tables_copy_cells_for_spreadsheets(window, models):
+    tab = window.open_path(models[0])
+    tab.show_view("sections")
+    sections = tab.sections
+    sections.refresh()
+    table = sections.table
+    table.setSelectionMode(table.SelectionMode.ExtendedSelection)
+    table.setSelectionBehavior(table.SelectionBehavior.SelectItems)
+    table.clearSelection()
+    for r in (0, 1):
+        for c in (1, 2):
+            table.item(r, c).setSelected(True)
+    sections.tools.copy_selection()
+    lines = QApplication.clipboard().text().split("\n")
+    assert len(lines) == 2 and all(len(line.split("\t")) == 2 for line in lines)
+    assert lines[0].split("\t")[1] == sections._data[0].label
+    sections.tools.copy_selection(with_headers=True)
+    assert QApplication.clipboard().text().split("\n")[0] == "id\t" + main_window.tr("sections.col.label")
+    sections.tools.copy_table()
+    assert len(QApplication.clipboard().text().split("\n")) == table.rowCount() + 1
+    from marlim3_ui.ui.table_tools import _quote
+    assert _quote("a\tb") == '"a\tb"' and _quote('x"y') == '"x""y"' and _quote("ok") == "ok"
+
+
+def test_edit_table_keeps_spreadsheet_paste_and_remembers_columns_per_path(window, models):
+    tab = window.open_path(models[0])
+    tab.show_view("table")
+    window.docs.select("/dutosProducao")
+    QApplication.processEvents()
+    table = tab.table
+    assert table.model.layout.mode == "objects"
+    tools = table.tools
+    assert tools.copy_enabled is False  # copy/paste are the panel's (JSON aware, spreadsheet compatible)
+    col = table.model.layout.columns.index("angulo")
+    tools.set_hidden(col, True)
+    assert tools.header.isSectionHidden(col)
+    window.docs.select("/dutosServico")
+    QApplication.processEvents()
+    if "angulo" in table.model.layout.columns:
+        assert not tools.header.isSectionHidden(table.model.layout.columns.index("angulo"))  # other path
+    window.docs.select("/dutosProducao")
+    QApplication.processEvents()
+    assert tools.header.isSectionHidden(table.model.layout.columns.index("angulo"))
+    tools.show_all()
+    # Cells copied from a spreadsheet (TSV) still paste into the table.
+    row = 0
+    view = table.view
+    view.setCurrentIndex(table.model.index(row, col))
+    QApplication.clipboard().setText("0.5")
+    table.paste()
+    assert window.docs.value["dutosProducao"][0]["angulo"] == 0.5
+
+
+def test_generator_header_menu_keeps_its_items_and_adds_the_table_ones(window):
+    gen = window.tools_page.generator if hasattr(window, "tools_page") else None
+    if gen is None:
+        from marlim3_ui.ui.generator import GeneratorPage
+        gen = window.findChild(GeneratorPage)
+    header = gen.grid.horizontalHeader()
+    menu = gen.grid_tools.build_menu(header.sectionViewportPosition(0) and None or header.rect().center())
+    texts = [a.text() for a in menu.actions()]
+    assert main_window.tr("gen.menu.duplicate") in texts and main_window.tr("tables.fit") in texts
+    assert main_window.tr("tables.copyTable") not in texts  # the grid keeps its own copy/paste
+
+
+def test_header_titles_break_at_word_and_camel_case_boundaries(qapp):
+    from PySide6.QtGui import QFont, QFontMetrics
+
+    from marlim3_ui.ui.table_tools import wrap_lines
+
+    font = QFont()
+    fm = QFontMetrics(font)
+    width = fm.horizontalAdvance("condicoes") + 4
+    assert wrap_lines("condicoesIniciais", font, width, 3) == ["condicoes", "Iniciais"]
+    assert wrap_lines("nCelulas_XY", font, fm.horizontalAdvance("nCelulas_") + 4, 3)[0] == "nCelulas_"
+    long = wrap_lines("Vazao volumetrica standard de oleo morto mais agua", font, width, 3)
+    assert len(long) == 3 and long[-1].endswith("…")
+    assert wrap_lines("", font, width, 3) == [""]
+
+
+# ---------------------------------------------------------------- round 3
+
+
+def test_tramo_panels_menu_lists_the_panes_of_each_view(window, models):
+    tab = window.open_path(models[0])
+    assert tab.view_buttons["overview"].text() == main_window.tr("app.tab.overview") == "Tramo"
+    assert not hasattr(tab, "explorer_btn") and not hasattr(tab, "inspector_btn")  # no toggle texts any more
+
+    def titles():
+        tab._fill_panels()
+        return [a.text() for a in tab.panels_menu.actions() if a.isCheckable()]
+
+    assert titles() == [tab.xy.xy.raw_title, tab.xy.ambient.raw_title, tab.tree.raw_title, tab.table.raw_title,
+                        tab.inspector.raw_title]
+    tab._fill_panels()
+    next(a for a in tab.panels_menu.actions() if a.text() == tab.xy.ambient.raw_title).trigger()
+    assert tab.xy.split.is_collapsed("ambient")
+    next(a for a in tab.panels_menu.actions() if a.text() == main_window.tr("panel.showAll")).trigger()
+    assert not tab.xy.split.is_collapsed("ambient")
+    tab.show_view("table")
+    assert titles() == [tab.tree.raw_title, tab.table.raw_title, tab.inspector.raw_title]
+    tab.show_view("text")
+    assert titles() == [tab.text_tree.raw_title]
+    tab.show_view("summary")
+    assert not tab.panels_btn.isVisibleTo(tab)
+
+
+def test_text_view_has_its_own_tree(window, models):
+    tab = window.open_path(models[0])
+    tab.show_view("text")
+    assert tab.view("text").isAncestorOf(tab.text_tree) and tab.view("text").isAncestorOf(tab.text)
+    assert tab.text_tree is not tab.tree and tab.text_tree.model.root is not None
+    idx = tab.text_tree.proxy.mapFromSource(tab.text_tree.model.index_for("/dutosProducao"))
+    tab.text_tree.view.setCurrentIndex(idx)  # navigating the tree moves the text
+    assert window.docs.selection == "/dutosProducao"
+    assert '"dutosProducao"' in tab.text.edit.textCursor().block().text()
+
+
+def test_finished_simulation_chip_has_a_menu(window, models, tmp_path, monkeypatch):
+    from marlim3_ui.core.jobs import Job
+
+    tab = window.open_path(models[0])
+    bar = tab.overview.top_bar
+    out = tmp_path / "out"
+    out.mkdir()
+    for state in ("completed", "failed"):
+        job = Job("jr", str(models[0]), str(out), {"id": "a", "name": "A"}, state=state,
+                  startedAt="2026-11-30T10:00:00", error="boom" if state == "failed" else None)
+        services().jobs.jobs[job.id] = job
+        monkeypatch.setattr(tab.runs, "current_job", lambda job=job: job)
+        tab.runs.state = state
+        bar.update_state()
+        assert bar.result_btn.isVisibleTo(bar)
+        texts = _texts(bar.build_result_menu(bar.result_menu))
+        for key in ("jobs.viewLog", "jobs.openResults", "jobs.openFolder", "bar.tplppl", "bar.copyResultsPath",
+                    "jobs.copyCommand", "bar.runAgain"):
+            assert main_window.tr(key) in texts
+        assert (main_window.tr("bar.copyError") in texts) == (state == "failed")
+    next(a for a in bar.result_menu.actions() if a.text() == main_window.tr("jobs.viewLog")).trigger()
+    assert window.current_page() == "simulation"
+    assert window.simulation.log_job.currentData() == "jr"
+    tab.runs.state = "running"
+    bar.update_state()
+    assert not bar.result_btn.isVisibleTo(bar)
+    del services().jobs.jobs["jr"]
+
+
+def test_generator_path_filter_works_for_every_column(window, models, qtbot):
+    """User steps: column 1, pick a key through the filter; Chaves → 2; click a cell of column 2; type."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    window.open_path(models[0])
+    window.show()
+    qtbot.waitExposed(window)
+    window.show_page("tools")
+    window.tools.show_tool("generator")
+    gen = window.tools.generator
+    grid, edit = gen.grid, gen.path.lineEdit()
+    for col in range(3):
+        if col:
+            gen.n_cols.setValue(col + 1)
+            assert grid.currentColumn() == col  # a new key becomes the one being edited
+        QTest.mouseClick(grid.viewport(), Qt.LeftButton, pos=grid.visualRect(grid.model().index(1, col)).center())
+        assert gen.path.currentText() == "" and not gen.path.list.isVisible()
+        QTest.mouseClick(edit, Qt.LeftButton)
+        QTest.keyClicks(edit, "dutosProducao angulo")  # every word must match
+        assert gen.path.list.isVisible()
+        assert gen.path.matches() and all("angulo" in m and "dutosProducao" in m for m in gen.path.matches())
+        QTest.keyClick(edit, Qt.Key_Down)
+        QTest.keyClick(edit, Qt.Key_Return)
+        assert not gen.path.list.isVisible()
+        assert gen.columns[col]["path"] == gen.path.matches()[1] or gen.columns[col]["path"].endswith("angulo")
+    gen.path.toggle.click()  # ▾ lists every path
+    assert len(gen.path.matches()) == gen._suggest.rowCount() > 0
+    gen._base_changed()  # a new suggestion list keeps the current key's path in the field
+    assert gen.path.currentText() == gen.columns[2]["path"]
+
+
+def test_demos_menu_and_engine_folder_scan(window, tmp_path, monkeypatch):
+    demo = tmp_path / "demos" / "caso"
+    demo.mkdir(parents=True)
+    (demo / "caso.mr3").write_text('{"sistema": "MULTIFASICO"}')
+    monkeypatch.setenv("MARLIM3_DEMOS_DIR", str(tmp_path / "demos"))
+    window._fill_demos()
+    sub = next(a.menu() for a in window.demos_menu.actions() if a.menu())
+    assert sub.title() == "caso" and [a.text() for a in sub.actions()] == ["caso.mr3"]
+    eng = tmp_path / "engine"
+    eng.mkdir()
+    exe = "Marlim3-v3.10.3.exe" if sys.platform.startswith("win") else "Marlim3-v3.10.3-linux-x64"
+    (eng / exe).write_text("")
+    monkeypatch.setenv("MARLIM3_ENGINE_DIR", str(eng))
+    page = window.preferences.page
+    before = len(page.rows)
+    assert page.add_folder_engines() == 1 and len(page.rows) == before + 1
+    assert page.rows[-1].name.text() == "3.10.3"
+    assert page.add_folder_engines() == 0  # already listed
+    assert not page.confirm_replace.isChecked()
+    page.discard()
+    window.preferences.close()
+
+
+def test_interface_font_size_preference(window, qapp):
+    from marlim3_ui.ui import theme as theme_mod
+
+    page = window.preferences.page
+    combo = page.font_size
+    assert combo.itemData(0) == 0 and f"{theme_mod.default_points():g} pt" in combo.itemText(0)  # default shown
+    assert theme_mod.default_points() >= 11.5  # system size (≥ 9.5) + 2
+    combo.setCurrentIndex(combo.findData(14.0))
+    assert qapp.font().pointSizeF() == 14 and float(window.prefs.value("ui/fontSize")) == 14
+    assert f"font-size: {round(26 * 14 / 9.5)}px" in qapp.styleSheet()  # titles scale with it
+    combo.setCurrentIndex(0)
+    assert float(window.prefs.value("ui/fontSize")) == 0
+    assert qapp.font().pointSizeF() == theme_mod.default_points()
+
+
+def test_empty_engines_are_removed_on_close_and_apply(window):
+    page = window.preferences.page
+    before = len(page.rows)
+    page.add_engine()  # "+ Adicionar motor", never filled in
+    page.add_engine()
+    assert len(page.rows) == before + 2
+    window.preferences.open_section("engines")
+    window.preferences.close()
+    assert len(page.rows) == before
+    page.add_engine()
+    assert page.remove_empty_engines() == 1 and len(page.rows) == before
+    page.discard()
+
+
+def test_edit_shows_reference_labels_and_edits_the_id(window, tmp_path):
+    f = tmp_path / "ref.mr3"
+    f.write_text('{"material": [{"id": 0, "rotulo": "Aço"}, {"id": 3, "rotulo": "Cimento"}],'
+                 ' "secaoTransversal": [{"id": 0, "camadas": [{"idMaterial": 3}]}]}')
+    tab = window.open_path(f)
+    window.docs.select("/secaoTransversal/0/camadas")
+    model = tab.table.model
+    col = model.layout.columns.index("idMaterial")
+    idx = model.index(0, col)
+    assert model.data(idx, Qt.DisplayRole) == "3 · Cimento"
+    assert model.data(idx, Qt.EditRole) == "3"  # copy and edit keep the id
+    assert "/material/1" in model.data(idx, Qt.ToolTipRole)
+    editor = tab.table.delegate.createEditor(tab.table.view.viewport(), None, idx)
+    assert [editor.itemText(i) for i in range(editor.count())] == ["0 · Aço", "3 · Cimento"]
+    editor.setCurrentIndex(0)
+    tab.table.delegate.setModelData(editor, model, idx)
+    assert window.docs.value["secaoTransversal"][0]["camadas"][0]["idMaterial"] == 0
+    editor.deleteLater()
+    texts = _texts(tab.table.build_context_menu(tab.table.view.visualRect(model.index(0, col)).center()))
+    assert any(t.startswith("Ir para /material/") for t in texts)  # Ir para /material/1 (Cimento)
+    assert tab.tree.model.index_for("/secaoTransversal/0/camadas/0/idMaterial").siblingAtColumn(1).data() == "0 · Aço"
+
+
+def test_plot_axis_units_change_per_chart_and_are_remembered(window):
+    from marlim3_ui.ui.charts import MultiAxisPlot
+
+    plot = MultiAxisPlot(units_key="test.units")
+    try:
+        plot.reset("Tempo", "s")
+        plot.add_curve([0, 3600, 7200], [1.0, 2.0, 3.0], "kgf/cm2", "p", "#fff")
+        plot.add_curve([0, 3600, 7200], [20.0, 30.0, 40.0], "C", "t", "#fff")
+        plot.finish()
+        left, bottom = plot.getPlotItem().getAxis("left"), plot.getPlotItem().getAxis("bottom")
+        right = plot._axes[0]
+        assert left.choices() and "bar" in left.choices() and "F" in right.choices() and "h" in bottom.choices()
+        plot.set_axis_unit(bottom, "h")
+        assert bottom.tickStrings([3600.0], 1.0, 3600.0) == ["1"]  # labels in hours, data still in seconds
+        assert plot.getPlotItem().listDataItems()[0].xData[1] == 3600
+        plot.set_axis_unit(right, "F")
+        assert right.tickStrings([100.0], 1.0, 10.0) == ["212"]
+        texts = _texts(plot.build_menu())
+        assert main_window.tr("plot.units") in texts
+        menu = plot.build_menu(left.sceneBoundingRect().center())  # right-click on the axis: its units first
+        assert menu.actions()[0].text().startswith(main_window.tr("plot.axisUnit", axis="")[:5])
+        plot.reset("Tempo", "s")  # a redraw keeps the chart's choice
+        assert plot.getPlotItem().getAxis("bottom").shown_unit() == "h"
+        other = MultiAxisPlot(units_key="test.other")
+        other.reset("Tempo", "s")
+        assert other.getPlotItem().getAxis("bottom").shown_unit() == "s"  # other charts are independent
+        other.deleteLater()
+        plot.set_axis_unit(plot.getPlotItem().getAxis("bottom"), None)
+    finally:
+        plot.deleteLater()
+
+
+def test_xy_axes_can_show_meters_instead_of_kilometers(window, models):
+    tab = window.open_path(models[0])
+    plot = tab.xy.xy.plot
+    bottom = plot.getPlotItem().getAxis("bottom")
+    assert bottom.source_unit == "m" and bottom.autoSIPrefix  # default: m → km by range
+    plot.set_axis_unit(bottom, "m")
+    assert not bottom.autoSIPrefix and bottom.shown_unit() == "m"
+    plot.set_axis_unit(bottom, "ft")
+    assert float(bottom.tickStrings([0.3048], 1.0, 0.3048)[0]) == 1.0
+    plot.set_axis_unit(bottom, None)
+    assert bottom.autoSIPrefix
+
+
+def test_batch_keeps_files_that_differ_only_by_case(window, tmp_path):
+    if sys.platform.startswith("win") or sys.platform == "darwin":
+        return  # case-insensitive file systems: the same file
+    a, b = tmp_path / "Case.mr3", tmp_path / "case.mr3"
+    a.write_text("{}")
+    b.write_text("{}")
+    assert services().add_to_batch([a, b]) == 2

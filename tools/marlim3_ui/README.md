@@ -1,0 +1,283 @@
+# Marlim 3 UI (PySide6)
+
+Desktop interface for the Marlim 3 simulator: a reimplementation of the
+functional specification `ESPECIFICACAO-FUNCIONAL-0.1.29.md` (VS Code
+extension 0.1.29) in Python/Qt. Dark theme by default, light optional; PT-BR/EN.
+
+```bash
+uv sync --group ui
+uv run --group ui python -m marlim3_ui [a.mr3 b.mr3 ...] [--theme dark|light] [--lang pt-BR|en]
+uv run --group ui python -m marlim3_ui --add-to-batch a.mr3 b.mr3
+```
+
+## Window
+
+A slim bar on the left switches between pages: **Modelos**, **Simulação**,
+**Resultados**, **Ferramentas** and, at the bottom, the **Preferências** dialog. The
+toolbar holds Abrir, Salvar, **Rodar ▾** (the arrow picks this window's engine),
+Interromper and the status of the current model.
+
+- Each model opens in its own tab under **Modelos**, on **Tramo**. The
+  switch at the top picks the view: **Tramo**, **Tabela**, **Resumo**,
+  **Texto**, **Seções transversais**.
+  - **Tramo** (formerly *Visão Geral*): the run / status / TPL/PPL / save bar
+    with the results path (when a simulation finished or failed, **▾** beside
+    the status opens Ver log, Abrir resultados, Abrir pasta, TPL/PPL, copy the
+    error / results path / command, and Rodar novamente); on the left the **XY** (projections, colouring, cell boundaries,
+    PNG/SVG) over the **Condições ambientais e paredes** chart; on the right
+    the **Árvore** (JSON tree) and the **Edição** (table) side by side, with
+    the **Ajuda Contextual** (card of the selected property and the schema
+    property list with descriptions) below them.
+  - **Tabela** shows the same Árvore, Edição and Ajuda Contextual at full
+    size (they move between the two views, so expansion and drafts carry over).
+  - Every pane resizes and collapses from the chevron in its header; a pane
+    collapsed sideways becomes a strip with its title (click to expand). The
+    **▥** button at the top right lists the panes of the current view (Tramo:
+    XY, Ambiente, Árvore, Edição, Ajuda Contextual; Tabela: Árvore, Edição,
+    Ajuda Contextual; Texto: Árvore) to show or hide them, plus *Mostrar todos
+    os painéis*. Árvore and Ajuda Contextual (Ctrl+B / Ctrl+Alt+B) apply to
+    every tab; sizes and collapsed panes are remembered.
+  - **Texto** has its own Árvore on the left for navigation: a click moves
+    the text to that node.
+  - **⋯** holds *Ordenar pelo schema*, *Abrir no editor externo*, *Mostrar na
+    pasta* and *Copiar caminho*.
+- The bottom panel (Ctrl+J, or the ⚠ counter in the status bar) shows the
+  **Problemas** of the current model, the **Execuções** (right-click: stop,
+  view log, open results / output folder / model) and the **Log** tail of a run.
+- With no model open the page shows the recent files (right-click: abrir,
+  mostrar na pasta, copiar caminho, remover) and the window starts in **Simulação**.
+- Opening a file that is already open focuses its tab, in whichever window.
+- Right-click a tab: salvar, rodar, adicionar ao lote, copiar caminho, mostrar na
+  pasta, abrir no editor externo, mover para nova janela, fechar / fechar
+  outras / fechar à direita. Middle-click closes a tab; dragging a tab off the
+  tab bar moves it to a new window with its undo history and drafts.
+- Closing a window asks once for every unsaved tab (Salvar todos / Descartar /
+  Cancelar).
+- Only one Marlim 3 runs per user: launching it again (or opening a `.mr3`
+  from the file manager) opens the files as tabs in the running window.
+  `--new-instance` opts out.
+- The tabs of the last session reopen at start (*Exibir › Reabrir as abas ao
+  iniciar*).
+- Settings, job history, the batch and the TPL/PPL lock are shared by all windows.
+
+| Shortcut | Action |
+|---|---|
+| Ctrl+O / Ctrl+S / Ctrl+Shift+S / Ctrl+Alt+S | Abrir / Salvar / Salvar como / Salvar todos |
+| Ctrl+W / Ctrl+Shift+T | Fechar aba / Reabrir aba fechada |
+| Ctrl+Tab, Ctrl+PgDown / Ctrl+Shift+Tab, Ctrl+PgUp | Next / previous tab |
+| Ctrl+1 … Ctrl+4 / Ctrl+, | Modelos, Simulação, Resultados, Ferramentas / Preferências |
+| F5 | Rodar the current model |
+| Ctrl+Z / Ctrl+Y | Desfazer / Refazer |
+| Ctrl+B / Ctrl+Alt+B / Ctrl+J | Árvore / Ajuda Contextual / bottom panel |
+| F11 | Full screen |
+
+## Right-click menus
+
+| Where | Items |
+|---|---|
+| Every chart (XY, ambient/walls, Tendências, Perfis) | Copiar imagem, Copiar dados (TSV), Salvar imagem (PNG/SVG), Exportar CSV, Redefinir zoom (also double-click and Home), Ajustar eixo Y aos dados visíveis, Modo do mouse (arrastar / zoom por retângulo), Grade, Legenda, Cursor com leitura; Escala log (Y) on Tendências and Perfis; on a curve: Ocultar / Mostrar só esta série, Copiar valores da série. |
+| XY | On a duct or equipment: Editar na tabela, Mostrar na Árvore, Ir para o Texto; Ajustar à geometria, Projeção, Coloração and Limites de células. A double click selects the object in the Edição beside the plot. |
+| Tabela | Copiar célula / linha, Copiar, Colar, Adicionar / Remover linha, Restaurar valor padrão (from the schema), Mostrar ajuda, Ir para o Texto. |
+| Texto | The standard editing items, Formatar JSON (undoable), Mostrar nó na Árvore. |
+| Seções transversais drawing | Copiar imagem, Salvar imagem. |
+| Árvore, document tabs, recent files, Problemas, Execuções | See above. |
+| Simulação › Lote | Rodar selecionados, Abrir, Mostrar na pasta, Remover, Limpar lote. |
+| Simulação › status table | Interromper, Ver log, Abrir resultados, Abrir pasta de saída, Copiar comando, Recuperar, Remover da lista. |
+| Resultados › cases | Mostrar / Ocultar, Mostrar só este caso, Mostrar todos, Abrir modelo, Mostrar na pasta, Saída TPL/PPL, Remover da lista. |
+| Gerador de casos | Grid and column headers: Copiar, Colar, Limpar células, Preencher sequência, Duplicar / Remover coluna; preview: Copiar nome do caso, Copiar prévia. |
+
+## Pages and views
+
+| Page or view | What it does |
+|---|---|
+| Tramo | Run / status / results / TPL/PPL / save bar, XY with all its controls and the ambient/wall chart, Árvore, Edição and Ajuda Contextual. |
+| Árvore | JSON tree with context menu: add object/key from the schema, activate, copy/cut/paste between files, go to object or to the Text. |
+| Tabela · Resumo · Texto · Seções | Edição at full size (paging, copy/paste blocks), summary with links to extreme ducts, JSON editor (schema hover, 350 ms consolidation), cross sections (a click draws the section, the table button opens it in Tabela; layers, U/TEC). |
+| Ajuda Contextual | Path, unit, default and description of the selected property (`-` when the schema has none); schema property list (property, type, unit, default, description; required and options in the tooltip). |
+| Problemas (bottom panel) | Syntax, schema and geometry problems of the current model; a click goes to the Text. |
+| Simulação | One screen: on the left the **Lote** (a single case with Rodar / Interromper on top, then files, folder, path, drag and drop), on the right the **status of the runs** (filter, details, open results, stop, recover, clear list) over the **Logs** of the selected run (1 s tail, filter, autoscroll). The engine checkboxes apply to both. |
+| Resultados | Left: import files/folders (accumulated, no duplicates), refresh, TPL/PPL and the case list. Centre: the charts; on the right, three resizable panes: **Produção** and **Serviço** (a filter, the variable list and, in Tendências, the position; a line is drawn when some of its variables are selected, Serviço starts empty) and **Opções** (Eixo X in Tendências, **Exibição**: *Mesmo gráfico* (Serviço dashed) or *Gráficos empilhados* (two charts, linked X; the image button exports both), *Mostrar marcadores*). In Perfis the time slider sits above the chart. Views: Tendências (positions matched by length/label, unit axes), Perfis (one time slider; real instants, nearest per case and per line, F/C axes, LRU cache, stale answers dropped), Resumo permanente (one variable per row: Variável, Valor, Unidade), CSV and PNG/SVG. |
+| Ferramentas | A list on the left, the tool on the right: Marlim2 → Marlim3 and FLOWedit → Marlim3 (configured Python + `marlim3` package), TPL/PPL single and multiple, Gerador de casos (adding a key selects it; Caminho lists every path of the base model and filters as you type; combination/grouped/mixed, names, sequences, key/value matching, preview, generation, saved configurations). |
+| Preferências (dialog) | Sections Geral (language, *Associar arquivos .mr3*), Motores (up to 10, native/WSL, GitHub releases link; the name is suggested from the executable's version, `Marlim3-v3.10.3-linux-x64` → `3.10.3`, `3.10.3_WSL` through WSL, and stays editable), Execução (output, simultaneous simulations, with an example), Python e conversores (says which tools need Python and the `marlim3` package), Marlim2 legado (says when it is used); a shared persisted draft; apply, discard, export, import. *Simulação › Configurar motor…* opens it on Motores. |
+
+## Tables
+
+Every table and multi-column list (Edição, Árvore, Ajuda Contextual, Seções
+transversais, Problemas, Execuções, Simulação status, Resultados data and
+summary, Gerador de casos) shares the same behaviour (`ui/table_tools.py`):
+
+* **Header titles wrap** over up to three lines, breaking at spaces, then at
+  camelCase / `_` boundaries (`condicoes|Iniciais`), inside a word only when
+  needed; a longer title ends with "…" and shows whole on hover.
+* **Right-click on the header**: show or hide each column (*Mostrar todas as
+  colunas* brings them back; the last visible column cannot be hidden),
+  *Ajustar colunas à largura* (columns share the visible width, each keeping
+  its longest title word whole when there is room; with too many columns the
+  table scrolls again), *Ajustar colunas ao conteúdo*, *Quebrar linha no
+  cabeçalho*. On the Gerador de casos the column items (sequence, duplicate,
+  remove) come first.
+* **Copy for spreadsheets**: read-only tables copy the selected cells with
+  Ctrl+C as TSV (cells with tabs, line breaks or quotes are quoted like Excel
+  does); the header menu also has *Copiar seleção com cabeçalhos* and *Copiar
+  tabela inteira*. Edição and Gerador de casos keep their own Ctrl+C / Ctrl+V,
+  which paste cell blocks copied from Excel/LibreOffice.
+* Choices are remembered per table (hidden columns by position, or by title
+  for tables whose columns depend on the data; in the Edição per path, so
+  hiding a column of `dutosProducao` applies to every duct but not to
+  `dutosServico`). Fit to width is on by default, except for the Resultados
+  data table, whose many columns keep their widths and scroll.
+
+## Layout
+
+| Package | Role |
+|---|---|
+| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing/structure/clipboard, schema help and initial values, geometry/thermal/ambient/equipment, DAT reader and results service, jobs (queue, staging, WSL), study planner/generator, converters, TPL/PPL, settings. |
+| `ui/` | Widgets: main window (activity bar, toolbar, menus), document tabs (`document_tab.py`, `document_tabs.py`), Ajuda Contextual (`inspector.py`), collapsible panes (`PaneSplitter` in `widgets.py`), bottom panel (`bottom_panel.py`), `PlotView` with the common chart menu (`plotting.py`), `ActiveDocument` (the current tab for window-wide pages), single instance, themed icons, shared services, launcher, one module per page. |
+| `resources/` | Equipment SVGs, interface icons (`icons/ui`, recoloured from the theme), app icon, WSL launcher (`run-wsl.sh`), converter adapter (`convert_adapter.py`). Schemas come from `docs/schemas`. |
+
+Edits are text splices over the original file, so formatting, key order and
+number spelling of untouched content survive a save. Every write declares the
+revision it was based on.
+
+## Running simulations
+
+Engines are configured in **Preferências › Motores**. A run:
+
+1. asks to save unsaved inputs open in any window (refusing cancels);
+2. checks each engine once (`-h` must list `-i -d -o -p`), the JSON, the
+   dependencies (recursively through auxiliary JSON) and path collisions;
+   schema warnings are recorded but never block;
+3. asks once before replacing existing results (moved to a private backup);
+4. queues one job per case × engine; at most *parallelism* run at a time;
+   several engines write to sibling folders `<base>_<engine id>`;
+5. stages the model and dependencies in a private folder (references are
+   rewritten only in the copies) and starts the engine without a shell;
+6. derives the outcome: failure evidence (`FALHA`, `FATAL`, …) beats exit
+   code 0, a confirmed stop is "cancelled", partial results are kept.
+
+Jobs still running when the application closed come back as *não
+reconciliado* and keep their folder locked until you confirm the old process
+ended. WSL engines (Windows only) run through `run-wsl.sh`, which records the
+process group so a stop signals only that group.
+
+## Tests
+
+```bash
+uv run --group ui --group dev pytest tools/tests/test_ui_core.py tools/tests/test_ui_full.py
+QT_QPA_PLATFORM=offscreen uv run --group ui --group dev pytest tools/tests/test_ui_qt.py tools/tests/test_ui_qt_full.py
+```
+
+Test names cite the acceptance IDs (A01…A48) of the specification.
+
+## Windows build
+
+One-folder PyInstaller bundle (`Marlim3-UI\Marlim3-UI.exe`), built natively on
+Windows (PyInstaller does not cross-compile):
+
+```bat
+uv sync --group ui --group desktop
+uv run --group ui --group desktop pyinstaller tools/marlim3_ui/packaging/marlim3-ui.spec --noconfirm
+```
+
+To ship an engine with the interface, put its executable in
+`dist\Marlim3-UI\engine\` (or build with `MARLIM3_ENGINE=<path to the
+executable>` and the spec copies it there). At first start, when no engine is
+configured, the app adds it as the default engine, named from its version;
+engines already configured are never touched. Without it, set the engine in
+*Preferências › Motores*. Schemas, icons
+(equipment and interface), the WSL launcher and the converters' adapter are
+bundled. The spec also collects the data file of `rfc3987_syntax` (imported by
+`jsonschema`); without it the bundle stops at start-up. The same spec builds a
+Linux bundle, handy as a quick check before building on Windows.
+
+## Differences from the VS Code extension
+
+Host-specific items are adapted, not copied:
+
+* Workspace trust and `hidePanelOnFocus` are VS Code concepts. The setting is
+  kept in the settings JSON for exchange with the extension but has no effect.
+* The `.mr3` association is offered once at first start (*Preferências › Geral › Associar
+  arquivos .mr3* applies it later); `.json` is never touched.
+* The TPL/PPL converter runs in-process (it is bundled) instead of through a
+  Python child process; staging in `.conversion-<id>`, confirmation before
+  publishing and the single-conversion lock are the same.
+* A file is open in one tab at a time, in any window: opening it again focuses
+  that tab. External saves reload clean tabs and ask when there are unsaved edits.
+* Navigation is reorganised for a desktop app (spec §2.1 was the extension's
+  tab layout); every behaviour is kept. See *Where each acceptance criterion
+  lives* below.
+* Changed on request from the spec's wording: a click on a cross section
+  draws it (the row's table button opens Tabela, spec §5.4 said the click
+  opens it); a double click on the Tramo XY selects the object in the
+  Edição beside it (*Editar na tabela* in its menu opens Tabela); the
+  selected-property card shows `-` instead of *Não informado*.
+* The profile indexer indexes every instant of every PERFIS file (the
+  extension took only the first instant per file).
+
+## Where each acceptance criterion lives
+
+| Criteria | Where to check them in this interface |
+|---|---|
+| A01 | Open a `.mr3`: a tab opens on Tramo with the Árvore and the Edição; nothing is fetched. |
+| A02 | First start, *Preferências › Geral › Associar arquivos .mr3*. |
+| A03–A07 | Tabela (cell drafts, save without leaving the cell, lists shown as `20,30`) and Texto. |
+| A05 | Invalid JSON: the tab banner (Ir para o Texto, ⋯) and Texto; other views suspended. |
+| A08, A12 | Ajuda Contextual (help for the selected property, always visible below the Edição). |
+| A09, A10, A17–A20 | Tramo XY: clicking a symbol reveals it in the Árvore beside it (expanded if collapsed). |
+| A11 | Every pane collapses from its header; also from the ▥ button; Árvore / Ajuda Contextual with Ctrl+B, Ctrl+Alt+B; drafts are applied first. |
+| A13 | Tabela › Subir nível. |
+| A14–A16 | Árvore right-click (add from the schema, activate, copy/paste between files). |
+| A21 | Seções transversais. |
+| A22 | Toolbar **Rodar** (engine chosen with ▾, default engine otherwise) and the Tramo bar. |
+| A23–A28 | Simulação (Lote, status of the runs, Logs), the bottom panel's Execuções, the tab banner for recovery. |
+| A29–A32 | Resultados (cases on the left, charts in the centre, controls on the right). |
+| A33–A35 | *Modelo › Marlim3 → TPL/PPL*, Resultados, Ferramentas › Marlim3 → TPL/PPL. |
+| A36–A45 | Ferramentas › Gerador de casos. |
+| A46 | Preferências › Importar configurações. |
+| A47 | Preferências › Motores (WSL). |
+| A48 | The PyInstaller bundle (Windows build above). |
+
+## Demos, engines folder and result replacement
+
+- **Arquivo › Demos** lists the `.mr3` models in `demos/` beside the executable
+  (the repository's `demos/` when running from source; `MARLIM3_DEMOS_DIR`
+  overrides it), one submenu per demo folder. The packaging spec copies each
+  demo folder's files (not their result sub-folders) into `dist/Marlim3-UI/demos`.
+- **Preferências › Motores › Incluir motores da pasta engine** adds every
+  `Marlim3*` executable of `engine/` beside the executable that is not listed
+  yet, named from its version.
+- Replacing existing results no longer asks by default (the old files still go
+  to a private backup). **Preferências › Execução › Confirmar antes de
+  substituir resultados existentes** brings the question back (`confirmReplace`
+  in the settings JSON).
+- The XY legend sits in the top-left corner.
+
+
+## Id references, font size
+
+- Keys that hold another item's id (`indiFluidoPro`, `indFluidoPro`,
+  `indFluido` → `fluidosProducao`; `idMaterial` → `material`; `idCorte`,
+  `indSecTrans` → `secaoTransversal`; `idFormacao` → formation properties) show
+  the item's label beside the id in Edição and the Árvore (`3 · Cimento`; fluids
+  without `rotulo` show `API · RGO`). Editing offers the existing items; the id
+  alone is stored and copied. An id that matches no item shows `⚠` in red;
+  right-click › *Ir para …* selects the referenced item. The table lives in
+  `core/references.py` until the schema carries the link (`x-ref`).
+- **Preferências › Geral › Tamanho da fonte**: a list whose first item is the
+  default, *Padrão (N pt)* (the system font, at least 9.5 pt, plus 2 points),
+  then 8–24 pt. It applies at once to every window; chart tick labels keep
+  their size.
+- Engine rows left empty (no name, no executable) are removed when Preferências
+  closes, on *Aplicar* and at start-up (so the bundled engine is still added).
+
+## Axis units on charts
+
+Right-click an axis (or use the chart menu › **Unidades dos eixos**) to show it
+in another unit of the same quantity: length (m, km, ft…), pressure (kgf/cm2,
+bar, psi, kPa…), temperature (C, F, K), time (s, min, h, d), flows, density,
+viscosity, gradients, power. Only the tick labels change; the data, copies,
+CSV and the readout keep the file's units. Each chart (XY, Ambiente,
+Tendências, Perfis, and the stacked Serviço chart) remembers its own choice per
+source unit; *Unidades do arquivo* goes back. Without a choice the XY keeps the
+automatic prefix (m → km). Conversions live in `core/units.py`; units of the
+model inputs are not converted (a later phase).

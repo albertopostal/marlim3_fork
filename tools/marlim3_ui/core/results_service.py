@@ -1,0 +1,243 @@
+"""Results area services (spec §8): case folders, trend positions, profile instants, cache.
+
+A *case* is a real folder that directly contains recognized DAT files.
+Adding folders keeps previous sets; refreshing a folder replaces its
+indexing without duplicating files.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import dat
+from .results import find_dat_files
+
+PROFILE_CACHE_SIZE = 8
+PROFILE_INDEX_WORKERS = 4
+
+
+def _key(p: Path) -> str:
+    s = os.path.normcase(os.path.realpath(p))
+    return s
+
+
+@dataclass
+class CaseFolder:
+    path: Path
+    files: list[Path] = field(default_factory=list)
+    checked: bool = True
+    source: Path | None = None  # imported root that led to this case
+    picked: bool = False  # made of files chosen one by one: refresh keeps to those files
+
+    def of(self, kind: str, line: str | None = None) -> list[Path]:
+        out = []
+        for f in self.files:
+            ident = dat.classify(f.name)
+            if ident and ident.kind == kind and (line is None or ident.line == line):
+                out.append(f)
+        return out
+
+
+class ResultSet:
+    """Ordered, de-duplicated set of case folders (spec §8, A29)."""
+
+    def __init__(self) -> None:
+        self.cases: list[CaseFolder] = []
+        self.errors: list[str] = []
+
+    def _find(self, path: Path) -> CaseFolder | None:
+        k = _key(path)
+        return next((c for c in self.cases if _key(c.path) == k), None)
+
+    def add_folder(self, root: Path) -> list[CaseFolder]:
+        """Discover cases under ``root`` (recursively); already known cases are re-indexed in place."""
+        root = Path(root)
+        if not root.is_dir():
+            self.errors.append(str(root))
+            return []
+        files, errors = find_dat_files(root)
+        self.errors.extend(errors)
+        by_dir: dict[str, list[Path]] = {}
+        dirs: dict[str, Path] = {}
+        for f in files:
+            k = _key(f.parent)
+            dirs.setdefault(k, f.parent)
+            if all(_key(x) != _key(f) for x in by_dir.get(k, [])):
+                by_dir.setdefault(k, []).append(f)
+        touched = []
+        for k in sorted(by_dir, key=lambda k: dat.natural_key(str(dirs[k]))):
+            found = sorted(by_dir[k], key=lambda p: dat.natural_key(p.name))
+            case = self._find(dirs[k])
+            if case:
+                case.files = found
+                case.picked = False  # the whole folder was imported now
+            else:
+                case = CaseFolder(dirs[k], found, True, root)
+                self.cases.append(case)
+            touched.append(case)
+        return touched
+
+    def add_files(self, files: list[Path]) -> list[CaseFolder]:
+        touched = []
+        for f in files:
+            f = Path(f)
+            if not f.is_file() or not dat.classify(f.name):
+                self.errors.append(str(f))
+                continue
+            case = self._find(f.parent)
+            if case is None:
+                case = CaseFolder(f.parent, [], True, f.parent, picked=True)
+                self.cases.append(case)
+            if all(_key(x) != _key(f) for x in case.files):
+                case.files.append(f)
+                case.files.sort(key=lambda p: dat.natural_key(p.name))
+            if case not in touched:
+                touched.append(case)
+        return touched
+
+    def refresh(self) -> None:
+        roots: list[Path] = []
+        for c in self.cases:
+            if c.picked:
+                continue  # individual files never pull in the rest of their folder
+            r = c.source or c.path
+            if all(_key(r) != _key(x) for x in roots):
+                roots.append(r)
+        self.errors.clear()
+        for case in list(self.cases):
+            if not case.path.is_dir():
+                self.cases.remove(case)
+                continue
+            if case.picked:
+                case.files = [f for f in case.files if f.is_file()]
+                continue
+            case.files = [f for f in sorted(case.path.iterdir(), key=lambda p: dat.natural_key(p.name))
+                          if f.is_file() and dat.classify(f.name)]
+        for r in roots:
+            if r.is_dir():
+                self.add_folder(r)
+
+    def remove(self, case: CaseFolder) -> None:
+        self.cases = [c for c in self.cases if c is not case]
+
+    def selected(self) -> list[CaseFolder]:
+        return [c for c in self.cases if c.checked]
+
+
+def case_names(cases: list[CaseFolder]) -> dict[str, str]:
+    """Short distinguishing name per case folder (folder name, parent added on clashes)."""
+    names = {}
+    for c in cases:
+        names[_key(c.path)] = c.path.name
+    counts: dict[str, int] = {}
+    for n in names.values():
+        counts[n] = counts.get(n, 0) + 1
+    for c in cases:
+        if counts[c.path.name] > 1:
+            names[_key(c.path)] = f"{c.path.parent.name}/{c.path.name}"
+    return names
+
+
+def case_key(case: CaseFolder) -> str:
+    return _key(case.path)
+
+
+# ---------------------------------------------------------------- trends
+
+
+@dataclass
+class TrendPosition:
+    file: Path
+    label: str
+    length: float | None
+    case: CaseFolder
+
+    @property
+    def match_key(self) -> tuple:
+        """Positions are compared by measured length when available, else by label."""
+        if self.length is not None:
+            return ("length", round(self.length, 6))
+        return ("label", dat.fold(self.label))
+
+
+def trend_positions(case: CaseFolder, line: str) -> list[TrendPosition]:
+    out = []
+    for f in case.of("trend", line):
+        head = dat.read_header(f)
+        out.append(TrendPosition(f, head.metadata.label or f.stem, head.metadata.length, case))
+    return out
+
+
+def match_positions(per_case: list[list[TrendPosition]], chosen: TrendPosition) -> list[TrendPosition]:
+    """The same position in each case (length, else label); never arbitrary pairing."""
+    key = chosen.match_key
+    out = []
+    for positions in per_case:
+        hit = next((p for p in positions if p.match_key == key), None)
+        if hit is not None:
+            out.append(hit)
+    return out
+
+
+# ---------------------------------------------------------------- profiles
+
+
+@dataclass
+class ProfileEntry:
+    index: dat.ProfileIndex
+    case: CaseFolder
+    mtime_ns: int
+
+
+def nearest_instant(times: list[float], wanted: float) -> float | None:
+    """Closest real instant (no interpolation); ties go to the earlier time."""
+    if not times:
+        return None
+    return min(times, key=lambda t: (abs(t - wanted), t))
+
+
+class ProfileCache:
+    """LRU of loaded profile instants (at most eight); ``clear`` on refresh."""
+
+    def __init__(self, size: int = PROFILE_CACHE_SIZE):
+        self.size = size
+        self._data: OrderedDict[tuple, dat.Dataset] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, path: Path, time: float) -> dat.Dataset:
+        try:
+            mtime = os.stat(path).st_mtime_ns
+        except OSError:
+            mtime = -1
+        key = (_key(path), mtime, time)
+        with self._lock:
+            if key in self._data:
+                self._data.move_to_end(key)
+                return self._data[key]
+        ds = dat.load_instant(path, time)
+        with self._lock:
+            self._data[key] = ds
+            self._data.move_to_end(key)
+            while len(self._data) > self.size:
+                self._data.popitem(last=False)
+        return ds
+
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+
+def index_profiles(files: list[Path]) -> dict[str, dat.ProfileIndex]:
+    """Index headers and instants with at most four parallel reads."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=PROFILE_INDEX_WORKERS) as pool:
+        results = list(pool.map(dat.index_profile_file, files))
+    return {_key(f): r for f, r in zip(files, results)}
