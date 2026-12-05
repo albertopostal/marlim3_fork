@@ -1,13 +1,19 @@
-"""Ferramentas (spec §9): converters (Marlim2, FLOWedit, TPL/PPL single and multiple) and the generator."""
+"""Ferramentas (spec §9): converters (Marlim2, FLOWedit, TPL/PPL single and multiple) and the generator.
+
+The page opens on a landing with one card per tool; the list on the left
+switches between them. A converter reads top to bottom: input → options →
+output → run, and its run button is enabled only when the paths are valid.
+"""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QListView, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QStackedWidget, QToolButton,
+    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+    QLineEdit, QSizePolicy,
+    QListView, QListWidget, QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QScrollArea, QStackedWidget, QToolButton,
     QTreeView, QVBoxLayout, QWidget,
 )
 
@@ -18,6 +24,7 @@ from ..core.i18n import tr
 from ..core.jsondoc import parse
 from ..core.schema import for_language
 from . import icons, tasks
+from .components.icon_label import IconView
 from .generator import GeneratorPage
 from .run_controller import export_tplppl
 from ..app.services import services
@@ -41,11 +48,21 @@ class ConverterBox(QGroupBox):
         super().__init__(title)
         self.page = page
         self.svc = services()
-        self.form = QFormLayout(self)
+        lay = QVBoxLayout(self)
+        lay.setSpacing(6)
+        self.input_form, self.options_form, self.output_form = QFormLayout(), QFormLayout(), QFormLayout()
+        for key, form in (("input", self.input_form), ("options", self.options_form),
+                          ("output", self.output_form)):
+            lay.addWidget(QLabel(tr("gen.section." + key), objectName="sectionTitle"))
+            lay.addLayout(form)
+        self.form = self.input_form  # subclasses add their inputs, then their options
         self.source = QLineEdit()
         self.dest = QLineEdit()
-        self.form.addRow(tr("conv.source"), _file_row(self.source, tr("common.browse"), self._pick_source))
-        self.form.addRow(tr("conv.dest"), _file_row(self.dest, tr("common.browse"), self._pick_dest))
+        self.input_form.addRow(tr("conv.source"), _file_row(self.source, tr("common.browse"), self._pick_source))
+        self.output_form.addRow(tr("conv.dest"), _file_row(self.dest, tr("common.browse"), self._pick_dest))
+        self.problem = QLabel(objectName="fieldError")  # what keeps the run button disabled
+        self.problem.setWordWrap(True)
+        self.output_form.addRow("", self.problem)
         self.buttons = QHBoxLayout()
         self.run_btn = QPushButton(icons.icon("run"), tr("conv.run"))
         self.run_btn.setProperty("role", "primary")
@@ -56,13 +73,31 @@ class ConverterBox(QGroupBox):
         self.status = QLabel(objectName="muted")
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.bar = QProgressBar(textVisible=False, maximumWidth=160, minimum=0, maximum=0)  # busy, no steps
+        self.bar.hide()
         self.buttons.addWidget(self.run_btn)
+        self.buttons.addWidget(self.bar)
         self.buttons.addWidget(self.cancel_btn)
         self.buttons.addWidget(self.status, 1)
+        lay.addSpacing(4)
+        lay.addLayout(self.buttons)
+        for edit in (self.source, self.dest):
+            edit.textChanged.connect(self._tool_state)
         self.svc.toolStateChanged.connect(self._tool_state)
 
     def finish_form(self) -> None:
-        self.form.addRow("", self.buttons)
+        if not self.options_form.rowCount():
+            self.options_form.addRow(QLabel(tr("conv.noOptions"), objectName="muted"))
+        self._tool_state()
+
+    def problem_text(self) -> str:
+        """Why the conversion cannot run yet, or ""."""
+        src, dest = self.source.text().strip(), self.dest.text().strip()
+        if src and not Path(src).is_file():
+            return tr("conv.err.source", path=src)
+        if not src or not dest:
+            return tr("conv.err.paths")
+        return ""
 
     source_filter = ""
 
@@ -80,10 +115,18 @@ class ConverterBox(QGroupBox):
         if path:
             self.dest.setText(path if path.lower().endswith(".mr3") else path + ".mr3")
 
-    def _tool_state(self) -> None:
+    def _tool_state(self, *_a) -> None:
         busy = self.svc.tool_busy(self.tool)
-        self.run_btn.setEnabled(not busy)
+        problem = self.problem_text()
+        self.run_btn.setEnabled(not busy and not problem)
+        typed = bool(self.source.text().strip() or self.dest.text().strip())
+        self.problem.setText(problem if typed else "")  # no complaint before anything is typed
+        self.problem.setVisible(bool(problem) and typed)
+        self.source.setProperty("invalid", bool(problem) and bool(self.source.text().strip())
+                                and not Path(self.source.text().strip()).is_file())
+        self.source.style().polish(self.source)
         self.cancel_btn.setVisible(busy)
+        self.bar.setVisible(busy)
 
     def request(self) -> dict | None:  # overridden
         return None
@@ -157,8 +200,8 @@ class Mr2Box(ConverterBox):
         self.pvt = QLineEdit()
         self.allow = QCheckBox(tr("conv.mr2.allowRun"))
         self.allow.setToolTip(tr("conv.mr2.allowRun.tip"))
-        self.form.addRow(tr("conv.pvt"), _file_row(self.pvt, tr("common.browse"), self._pick_pvt))
-        self.form.addRow("", self.allow)
+        self.input_form.addRow(tr("conv.pvt"), _file_row(self.pvt, tr("common.browse"), self._pick_pvt))
+        self.options_form.addRow("", self.allow)
         self.finish_form()
 
     def _pick_pvt(self) -> None:
@@ -192,10 +235,10 @@ class FloweditBox(ConverterBox):
         self.keep_xy = QCheckBox(tr("conv.flowedit.keepXY"), checked=True)
         self.template = QCheckBox(tr("conv.flowedit.template"))
         self.template.setToolTip(tr("conv.flowedit.template.tip"))
-        self.form.addRow(tr("conv.fluid"), self.model)
-        self.form.addRow(tr("conv.pvt"), _file_row(self.pvt, tr("common.browse"), self._pick_pvt))
-        self.form.addRow("", self.keep_xy)
-        self.form.addRow("", self.template)
+        self.input_form.addRow(tr("conv.pvt"), _file_row(self.pvt, tr("common.browse"), self._pick_pvt))
+        self.options_form.addRow(tr("conv.fluid"), self.model)
+        self.options_form.addRow("", self.keep_xy)
+        self.options_form.addRow("", self.template)
         self.finish_form()
 
     def _pick_pvt(self) -> None:
@@ -358,8 +401,49 @@ TOOLS = (("mr2", "conv.mr2.title"), ("flowedit", "conv.flowedit.title"), ("tplpp
          ("generator", "tools.tab.generator"))
 
 
+TOOL_ICONS = {"mr2": "file", "flowedit": "table", "tplppl": "tplppl", "generator": "copy"}
+
+
+class ToolCard(QToolButton):
+    """A landing card: icon, the tool's name and what it does (labels laid out inside the button)."""
+
+    def __init__(self, name: str):
+        super().__init__(objectName="toolCard")
+        self.name = name
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.setCursor(Qt.PointingHandCursor)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(12)
+        self.icon_view = IconView(icons.icon(TOOL_ICONS[name], "accent"), 24)
+        self.title = QLabel(objectName="cardTitle")
+        self.hint = QLabel(objectName="muted", wordWrap=True)
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        text.addWidget(self.title)
+        text.addWidget(self.hint)
+        text.addStretch(1)
+        lay.addWidget(self.icon_view, 0, Qt.AlignTop)
+        lay.addLayout(text, 1)
+        for w in (self.icon_view, self.title, self.hint):
+            w.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
+        return self.layout().sizeHint()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt API
+        return self.layout().minimumSize()
+
+    def set_texts(self, key: str) -> None:
+        title, hint = tr(key), tr("tools.desc." + self.name)
+        self.title.setText(title)
+        self.hint.setText(hint)
+        self.setAccessibleName(title)
+        self.setAccessibleDescription(hint)
+
+
 class ToolsPage(Retranslatable, QWidget):
-    """Master-detail: the tool list on the left, the selected tool on the right."""
+    """Master-detail: the tool list on the left; on the right a landing with one card per tool, or the tool."""
 
     def __init__(self, docs, window, parent: QWidget | None = None):
         super().__init__(parent)
@@ -368,9 +452,27 @@ class ToolsPage(Retranslatable, QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(12, 12, 12, 12)
         lay.setSpacing(12)
+        side = QVBoxLayout()
+        self.home_btn = QPushButton(icons.icon("home"), "", objectName="linkButton", clicked=self.show_landing)
         self.nav = QListWidget(objectName="toolsNav")
         self.nav.setFixedWidth(230)
+        side.addWidget(self.home_btn, 0, Qt.AlignLeft)
+        side.addWidget(self.nav, 1)
         self.stack = QStackedWidget()
+        self.landing = QWidget()
+        ll = QVBoxLayout(self.landing)
+        ll.setContentsMargins(0, 0, 0, 0)
+        self.landing_title = QLabel(objectName="emptyTitle")
+        ll.addWidget(self.landing_title)
+        grid = QGridLayout()
+        grid.setSpacing(12)
+        self.cards = {name: ToolCard(name) for name, _k in TOOLS}
+        for i, card in enumerate(self.cards.values()):
+            card.clicked.connect(lambda _c=False, n=card.name: self.show_tool(n))
+            grid.addWidget(card, i // 2, i % 2)
+        ll.addLayout(grid)
+        ll.addStretch(1)
+        self.stack.addWidget(self.landing)
         self.mr2 = Mr2Box(self)
         self.flowedit = FloweditBox(self)
         self.tplppl = TplPplBox(self)
@@ -383,11 +485,11 @@ class ToolsPage(Retranslatable, QWidget):
             else:
                 self.stack.addWidget(self._detail(widget, python_note=name in ("mr2", "flowedit")))
             self.nav.addItem(QListWidgetItem())
-        self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
-        lay.addWidget(self.nav)
+        self.nav.currentRowChanged.connect(lambda row: self.stack.setCurrentIndex(row + 1))
+        lay.addLayout(side)
         lay.addWidget(self.stack, 1)
         self.retranslate_nav()
-        self.nav.setCurrentRow(0)
+        self.show_landing()
 
     def _detail(self, box: QWidget, python_note: bool) -> QScrollArea:
         page = QWidget()
@@ -406,17 +508,28 @@ class ToolsPage(Retranslatable, QWidget):
         scroll.setWidget(page)
         return scroll
 
+    def show_landing(self) -> None:
+        self.nav.setCurrentRow(-1)
+        self.stack.setCurrentIndex(0)
+        self.home_btn.setEnabled(False)
+
     def show_tool(self, name: str) -> None:
         self.nav.setCurrentRow([n for n, _k in TOOLS].index(name))
+        self.home_btn.setEnabled(True)
 
     def current_tool(self) -> str:
-        return TOOLS[self.nav.currentRow()][0]
+        """The tool shown, or "" on the landing."""
+        row = self.nav.currentRow()
+        return TOOLS[row][0] if row >= 0 else ""
 
     def retranslate_nav(self) -> None:
-        for i, (_name, key) in enumerate(TOOLS):
+        for i, (name, key) in enumerate(TOOLS):
             self.nav.item(i).setText(tr(key))
+            self.cards[name].set_texts(key)
         for note in self.notes:
             note.setText(tr("conv.pythonNote"))
+        self.home_btn.setText(tr("tools.all"))
+        self.landing_title.setText(tr("app.tab.tools"))
 
     def retranslate(self) -> None:
         self.retranslate_nav()

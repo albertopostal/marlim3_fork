@@ -157,3 +157,46 @@ def test_log_files_put_the_engine_log_first(tmp_path):
     names = [p.name for p in SimulationViewModel.log_files(job)]
     assert names == ["simulacao.log", "stderr.log", "z.txt"]
     assert SimulationViewModel.log_text(tmp_path / "z.txt", "ok") == "linha OK"
+
+
+# ---------------------------------------------------------------- generator
+
+
+def test_generator_columns_resize_duplicate_and_remove():
+    from marlim3_ui.app.viewmodels.generator import GeneratorViewModel
+
+    vm = GeneratorViewModel()
+    assert vm.resize(3) and len(vm.columns) == 3
+    assert not vm.resize(2) and len(vm.columns) == 2
+    vm.columns[0]["path"] = "/a"
+    values = [["1", "2"], ["x", "y"]]
+    assert vm.duplicate(0, values)
+    assert [c["path"] for c in vm.columns] == ["/a", "/a", ""] and values[1] == ["1", "2"]
+    vm.columns[1]["path"] = "/b"
+    assert vm.columns[0]["path"] == "/a"  # a copy, not the same dict
+    assert vm.remove(0, values) and len(vm.columns) == 2 and values == [["1", "2"], ["x", "y"]]
+    vm.resize(1)
+    assert not vm.remove(0, [[]])  # the last column stays
+
+
+def test_generator_headers_paths_and_matching():
+    from marlim3_ui.app.viewmodels.generator import GeneratorViewModel, pointers
+
+    base = {"dutos": [{"nome": "A", "comprimento": 10}, {"nome": "B", "comprimento": 20}]}
+    assert pointers(base)[:2] == ["/dutos", "/dutos/0"] and len(pointers(base, limit=3)) == 3
+    vm = GeneratorViewModel()
+    vm.resize(2)
+    error, first = vm.set_path(0, "/dutos/0/comprimento", base)
+    assert error == "" and first == "10"
+    assert vm.set_path(0, "/dutos/0/comprimento", base) == ("", None)  # unchanged
+    vm.set_relation(1, grouped=True)
+    labels = vm.headers("mixed")
+    assert labels[0][0].startswith("1. ") and labels[1][1] is True
+    assert vm.headers("combination")[1][1] is False
+    error, first = vm.search(1, "nome", '"B"', base)
+    assert error == "" and vm.columns[1]["found"] == ["/dutos/1/nome"] and vm.columns[1]["path"] == "/dutos/1/nome"
+    vm.keep(1, "/dutos/1/nome", False)
+    assert vm.columns[1]["selected"] == set()
+    vm.keep_all(1)
+    assert vm.columns[1]["selected"] == {"/dutos/1/nome"}
+    assert vm.search(1, "nome", '"B"', None)[0]  # no base: an error
