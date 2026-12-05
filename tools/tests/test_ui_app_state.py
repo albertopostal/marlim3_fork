@@ -1,6 +1,7 @@
 """No mutable state at module level in ``ui/`` and ``app/``: shared state lives on ``context()``.
 
 Lookup tables (constants that are never changed) are fine; caches are listed in ``CACHES``.
+No class in ``ui/`` has more than ``MAX_METHODS`` methods.
 
 Run: ``uv run --group ui --group dev pytest tools/tests/test_ui_app_state.py``
 """
@@ -92,3 +93,19 @@ def test_the_app_layer_imports_no_widgets():
                 if "QtWidgets" in m or m.startswith("..ui") or m.startswith("marlim3_ui.ui"):
                     found.append(f"{rel}:{node.lineno}: {m}")
     assert not found, "\n".join(found)
+
+
+MAX_METHODS = 25  # MODERNIZATION_PLAN.md, Phase 4: a class that needs more is doing two jobs
+
+
+def test_no_ui_class_has_more_than_25_methods():
+    big = []
+    for rel, tree in _modules():
+        if not rel.startswith("ui/"):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                n = sum(isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) for x in node.body)
+                if n > MAX_METHODS:
+                    big.append(f"{rel}:{node.name} ({n})")
+    assert not big, big

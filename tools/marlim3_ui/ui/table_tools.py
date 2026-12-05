@@ -261,6 +261,75 @@ def _header_text(view, col: int) -> str:
 # ---------------------------------------------------------------- the tools
 
 
+class ColumnWidths:
+    """Column widths of one view: fit to the visible width, or to the contents (measured once per data state)."""
+
+    def __init__(self, view, header: WrapHeader, fixed: set[int]):
+        self.view, self.header, self.fixed = view, header, fixed
+        self.cache: dict[tuple[int, float], int] = {}
+
+    def forget(self, *_a) -> None:
+        self.cache.clear()
+
+    def title_floor(self, c: int) -> int:
+        """Width that shows the longest title word whole (camelCase parts count as words)."""
+        fm = QFontMetrics(self.header._font())
+        words = _WORDS.sub(" ", _header_text(self.view, c)).split() or [""]
+        word = max(fm.horizontalAdvance(w) for w in words) + 2 * WrapHeader.PAD_X + 4
+        return max(MIN_COLUMN, min(160, word))
+
+    def content(self, c: int) -> int:
+        key = (c, self.view.font().pointSizeF())
+        if key not in self.cache:
+            # Qt reads up to 1000 rows per column by default: sample fewer, and only when the data changed.
+            header = self.view.verticalHeader() if hasattr(self.view, "verticalHeader") else self.header
+            if header.resizeContentsPrecision() != SAMPLE_ROWS:
+                header.setResizeContentsPrecision(SAMPLE_ROWS)
+            self.cache[key] = max(self.title_floor(c), min(MAX_SHARE, self.view.sizeHintForColumn(c)))
+        return self.cache[key]
+
+    def fit_width(self) -> None:
+        """Columns share the visible width: first every title word whole, then the rest by content."""
+        cols = [c for c in visible_columns(self.view) if c not in self.fixed]
+        avail = self.view.viewport().width() - sum(self.header.sectionSize(c) for c in self.fixed
+                                                   if not self.header.isSectionHidden(c))
+        if not cols or avail < MIN_COLUMN:
+            return
+        self.header.setStretchLastSection(False)
+        if MIN_COLUMN * len(cols) > avail:  # too many columns for the width: minimum widths, scroll
+            for c in cols:
+                self.header.resizeSection(c, max(MIN_COLUMN, min(self.content(c), 160)))
+            return
+        floor = {c: self.title_floor(c) for c in cols}
+        want = {c: self.content(c) for c in cols}
+        if sum(floor.values()) > avail:  # titles must wrap inside words: share by title width
+            base = {c: MIN_COLUMN for c in cols}
+            extra = avail - MIN_COLUMN * len(cols)
+            need = {c: floor[c] - MIN_COLUMN for c in cols}
+        else:
+            base = floor
+            extra = avail - sum(floor.values())
+            need = {c: want[c] - floor[c] for c in cols}
+        total_need = sum(need.values())
+        if total_need <= extra:  # everything fits: the leftover goes by content width
+            spare = extra - total_need
+            weight = sum(want.values()) or 1
+            sizes = {c: base[c] + need[c] + int(spare * want[c] / weight) for c in cols}
+        else:
+            sizes = {c: base[c] + int(need[c] * extra / total_need) for c in cols}
+        sizes[cols[-1]] += avail - sum(sizes.values())  # rounding: the last column takes the leftover pixels
+        for c in cols:
+            if self.header.sectionSize(c) != sizes[c]:
+                self.header.resizeSection(c, sizes[c])
+
+    def fit_contents(self, fit: bool) -> None:
+        for c in visible_columns(self.view):
+            if c not in self.fixed:
+                self.header.resizeSection(c, self.content(c) if fit else
+                                          max(MIN_COLUMN, self.view.sizeHintForColumn(c),
+                                              self.header.sectionSizeHint(c)))
+
+
 class TableTools(QObject):
     """Column chooser, fit to width, wrapped header and TSV copy for one view (see the module doc)."""
 
@@ -270,7 +339,6 @@ class TableTools(QObject):
                  header_menu: Callable | None = None):
         super().__init__(view)
         self.view = view
-        self._widths: dict[tuple[int, float], int] = {}
         self.key = key
         self.dynamic = dynamic
         self.default_hidden = set(default_hidden)
@@ -279,6 +347,7 @@ class TableTools(QObject):
         self.header_menu = header_menu  # callable(pos) -> QMenu | None: the table's own header items first
         self.copy_enabled = copy
         self._install_header()
+        self.widths = ColumnWidths(view, self.header, self.fixed)
         p = _prefs()
         saved_fit, saved_wrap = p.get(pref.TABLE_FIT.of(self.key)), p.get(pref.TABLE_WRAP.of(self.key))
         self.fit = fit if saved_fit is None else saved_fit
@@ -337,10 +406,7 @@ class TableTools(QObject):
         # Content widths are measured once per data state (fitting runs on every resize).
         for sig in (model.modelReset, model.layoutChanged, model.rowsInserted, model.rowsRemoved,
                     model.columnsInserted, model.columnsRemoved, model.headerDataChanged):  # not dataChanged: highlights
-            sig.connect(self._forget_widths)
-
-    def _forget_widths(self, *_a) -> None:
-        self._widths.clear()
+            sig.connect(self.widths.forget)
 
     def _hidden_key(self):
         ctx = self.context() if self.context else ""
@@ -394,7 +460,7 @@ class TableTools(QObject):
         self.fit = on
         _prefs().set(pref.TABLE_FIT.of(self.key), on)
         if not on:
-            self.fit_contents()
+            self.widths.fit_contents(False)
         self.apply()
 
     def set_wrap(self, on: bool) -> None:
@@ -413,7 +479,7 @@ class TableTools(QObject):
             if c < self.header.count():
                 self.header.setSectionResizeMode(c, QHeaderView.Fixed)
         if self.fit:
-            self.fit_width()
+            self.widths.fit_width()
         self.header._relayout()
 
     def apply_hidden(self) -> None:
@@ -424,64 +490,6 @@ class TableTools(QObject):
             want = self._col_id(c) in hidden
             if self.header.isSectionHidden(c) != want:
                 self.header.setSectionHidden(c, want)
-
-    def _title_floor(self, c: int) -> int:
-        """Width that shows the longest title word whole (camelCase parts count as words)."""
-        fm = QFontMetrics(self.header._font())
-        words = _WORDS.sub(" ", _header_text(self.view, c)).split() or [""]
-        word = max(fm.horizontalAdvance(w) for w in words) + 2 * WrapHeader.PAD_X + 4
-        return max(MIN_COLUMN, min(160, word))
-
-    def _content_width(self, c: int) -> int:
-        key = (c, self.view.font().pointSizeF())
-        if key not in self._widths:
-            # Qt reads up to 1000 rows per column by default: sample fewer, and only when the data changed.
-            header = self.view.verticalHeader() if hasattr(self.view, "verticalHeader") else self.header
-            if header.resizeContentsPrecision() != SAMPLE_ROWS:
-                header.setResizeContentsPrecision(SAMPLE_ROWS)
-            self._widths[key] = max(self._title_floor(c), min(MAX_SHARE, self.view.sizeHintForColumn(c)))
-        return self._widths[key]
-
-    def fit_width(self) -> None:
-        """Columns share the visible width: first every title word whole, then the rest by content."""
-        cols = [c for c in visible_columns(self.view) if c not in self.fixed]
-        avail = self.view.viewport().width() - sum(self.header.sectionSize(c) for c in self.fixed
-                                                   if not self.header.isSectionHidden(c))
-        if not cols or avail < MIN_COLUMN:
-            return
-        self.header.setStretchLastSection(False)
-        if MIN_COLUMN * len(cols) > avail:  # too many columns for the width: minimum widths, scroll
-            for c in cols:
-                self.header.resizeSection(c, max(MIN_COLUMN, min(self._content_width(c), 160)))
-            return
-        floor = {c: self._title_floor(c) for c in cols}
-        want = {c: self._content_width(c) for c in cols}
-        if sum(floor.values()) > avail:  # titles must wrap inside words: share by title width
-            base = {c: MIN_COLUMN for c in cols}
-            extra = avail - MIN_COLUMN * len(cols)
-            need = {c: floor[c] - MIN_COLUMN for c in cols}
-        else:
-            base = floor
-            extra = avail - sum(floor.values())
-            need = {c: want[c] - floor[c] for c in cols}
-        total_need = sum(need.values())
-        if total_need <= extra:  # everything fits: the leftover goes by content width
-            spare = extra - total_need
-            weight = sum(want.values()) or 1
-            sizes = {c: base[c] + need[c] + int(spare * want[c] / weight) for c in cols}
-        else:
-            sizes = {c: base[c] + int(need[c] * extra / total_need) for c in cols}
-        sizes[cols[-1]] += avail - sum(sizes.values())  # rounding: the last column takes the leftover pixels
-        for c in cols:
-            if self.header.sectionSize(c) != sizes[c]:
-                self.header.resizeSection(c, sizes[c])
-
-    def fit_contents(self) -> None:
-        for c in visible_columns(self.view):
-            if c not in self.fixed:
-                self.header.resizeSection(c, self._content_width(c) if self.fit else
-                                          max(MIN_COLUMN, self.view.sizeHintForColumn(c),
-                                              self.header.sectionSizeHint(c)))
 
     # ---- copy
 
@@ -534,7 +542,7 @@ class TableTools(QObject):
         if self.fit:
             self.set_fit(False)  # widths from the contents: the table may scroll again
         else:
-            self.fit_contents()
+            self.widths.fit_contents(self.fit)
 
     def _menu(self, pos) -> None:
         self.build_menu(pos).exec(self.header.mapToGlobal(pos))

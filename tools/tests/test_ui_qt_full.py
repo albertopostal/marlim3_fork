@@ -192,6 +192,39 @@ def test_full_xy_projections_colours_and_export(window, model, tmp_path):
     assert xy.ambient.plot.listDataItems() or xy.ambient.plot.getPlotItem().items
 
 
+def test_full_xy_compact_toolbar(window, model):
+    window.open_path(model)
+    xy = window.current_tab().xy
+    assert xy.more_btn.menu() is xy.more_menu  # the rarer options live under ⋯
+    assert [a.text() for a in xy.more_menu.actions()] == [xy.mirror_cb.text(), xy.cells_cb.text(), xy.equal_cb.text()]
+    xy.equal_cb.setChecked(True)
+    assert xy.options.equal_scale and xy.xy.vb.state["aspectLocked"]
+    menu = xy.xy.plot.build_menu()  # the chart menu offers the same check
+    assert xy.cells_cb in menu.actions()
+    xy.xy.vb.setRange(xRange=(0, 1), yRange=(0, 1), padding=0)
+    xy.fit_btn.click()
+    assert xy.xy.vb.viewRange()[1][0] < -100  # fitted to the geometry again (the line goes down to about -1500 m)
+
+
+def test_table_units_in_headers_and_problems_on_cells(window, model):
+    tab = window.open_path(model)
+    tab.open_table("/dutosProducao")
+    m = tab.table.model
+    headers = [m.headerData(c, Qt.Horizontal) for c in range(m.columnCount())]
+    assert "angulo (rad)" in headers and "xCoor (m)" in headers and "id" in headers
+    col = headers.index("angulo (rad)")
+    assert m.data(m.index(0, col), Qt.DecorationRole) is None
+    text = tab.docs.doc.text
+    start = text.index('"angulo"')
+    end = text.index(",", start)
+    assert tab.docs.set_document_text(text[:start] + '"angulo": "reto"' + text[end:])
+    tab.open_table("/dutosProducao")
+    m = tab.table.model
+    assert m.problems("/dutosProducao/0/angulo")
+    assert m.data(m.index(0, col), Qt.DecorationRole) is not None
+    assert i18n.tr("table.problem") in m.data(m.index(0, col), Qt.ToolTipRole)
+
+
 def test_tree_menu_activate_only_with_boolean_ativo(window, tmp_path):  # A15
     f = tmp_path / "m.mr3"
     f.write_text(json.dumps({"sistema": "MULTIFASICO", "ipr": [{"ativo": True}], "fonteGas": [{"x": 1}]}))

@@ -11,7 +11,7 @@ window width   layout
 
 The width classes apply while the workbench is in Tramo; Tabela shows it at full width, with
 Ajuda Contextual back in place. The XY/workbench split is remembered per width class
-(``DocumentTab._size_key``).
+(``LayoutMemory.size_key``).
 """
 
 from __future__ import annotations
@@ -146,7 +146,7 @@ class TramoLayout(QObject):
         else:
             ov.full.show()
             ov.slot.show()
-        tab.layout_changed(old, mode)
+        tab.memory.layout_changed(old, mode)
 
     def _toggled(self, key: str, collapsed: bool) -> None:
         if key != HELP or not self.tab.work.is_detached(HELP):

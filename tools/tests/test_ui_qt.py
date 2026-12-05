@@ -130,7 +130,7 @@ def test_collapse_keeps_edit_and_expand_control(window, model):  # A11
     tab.set_panel_visible("inspector", False)
     assert not tab.panel_visible("inspector")
     assert tab.panels_btn.isVisible()  # the ▥ menu brings it back, as does the pane's own header
-    tab._fill_panels()
+    tab.view_bar.fill_panels()
     act = next(a for a in tab.panels_menu.actions() if a.text() == tab.inspector.raw_title)
     assert act.isCheckable() and not act.isChecked()
     act.trigger()

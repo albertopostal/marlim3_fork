@@ -7,7 +7,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ..live import Retranslatable, Themed
@@ -18,7 +18,7 @@ from ..overview.xy_view import XYOptions, XYPanel
 from ..plotting import save_image_dialog, submenu
 from ..components.icon_label import IconLabel
 from ..components.multi_select import MultiSelect
-from ..widgets import FlowLayout, LazyRefresh, Panel, PaneSplitter
+from ..widgets import FlowLayout, LazyRefresh, Panel, PaneSplitter, icon_button
 
 
 
@@ -47,7 +47,7 @@ class AmbientChart(Retranslatable, LazyRefresh, Panel):
         box_row = QWidget()
         bl = QHBoxLayout(box_row)
         bl.setContentsMargins(8, 4, 8, 0)
-        self.export_btn = QPushButton(tr("export.image"))
+        self.export_btn = icon_button("image", tr("export.image"))  # as on the XY toolbar
         self.export_btn.clicked.connect(lambda: save_image_dialog(self, self.plot.getPlotItem(), "ambiente.png"))
         bl.addWidget(self.series, 1)
         bl.addWidget(self.export_btn, 0, Qt.AlignTop)
@@ -66,7 +66,8 @@ class AmbientChart(Retranslatable, LazyRefresh, Panel):
         self.series.set_title(tr("ambient.series"))
         for key in ambient.AMBIENT_FIELDS + ambient.WALL_FIELDS:
             self.series.set_text(key, tr("ambient." + key))
-        self.export_btn.setText(tr("export.image"))
+        self.export_btn.setToolTip(tr("export.image"))
+        self.export_btn.setAccessibleName(tr("export.image"))
         self.rebuild()
 
     def _chosen(self, keys: set[str]) -> None:
@@ -113,7 +114,9 @@ class FullXYView(Themed, QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        bar = QWidget()
+        # One compact toolbar: the lines, Projeção and Cor in view; the rarer choices under ⋯ (also in the
+        # chart's right-click menu); fit and export as icons.
+        bar = QWidget(objectName="chartToolbar")
         b = FlowLayout(bar)
         b.setContentsMargins(8, 4, 8, 0)
         self.prod_cb = QCheckBox(tr("xy.production"), checked=True)
@@ -123,18 +126,35 @@ class FullXYView(Themed, QWidget):
             self.projection.addItem(tr("xy.proj." + key), key)
         self.xref = QDoubleSpinBox(minimum=-1e9, maximum=1e9, decimals=3, prefix="Xref ")
         self.yref = QDoubleSpinBox(minimum=-1e9, maximum=1e9, decimals=3, prefix="Yref ")
-        self.mirror_cb = QCheckBox(tr("xy.mirror"))
-        self.cells_cb = QCheckBox(tr("xy.cells"))
-        self.equal_cb = QCheckBox(tr("xy.equal"))
         self.color = QComboBox()
         for key in ("line", "section", "temperature", "roughness", "diameter"):
             self.color.addItem(tr("xy.color." + key), key)
-        self.export_btn = QPushButton(tr("export.image"))
+        for combo in (self.projection, self.color):  # as wide as their longest choice, so the bar stays one row
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+            combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.more_menu = QMenu(self)
+        self.mirror_cb = self.more_menu.addAction(tr("xy.mirror"))
+        self.cells_cb = self.more_menu.addAction(tr("xy.cells"))
+        self.equal_cb = self.more_menu.addAction(tr("xy.equal"))
+        for a in (self.mirror_cb, self.cells_cb, self.equal_cb):
+            a.setCheckable(True)
+        self.fit_btn = icon_button("fit", tr("xy.menu.fit"))
+        self.more_btn = icon_button("more", tr("xy.more"))
+        self.more_btn.setPopupMode(QToolButton.InstantPopup)
+        self.more_btn.setMenu(self.more_menu)
+        self.export_btn = icon_button("image", tr("export.image"))
+        tools = QWidget()
+        tl = QHBoxLayout(tools)
+        tl.setContentsMargins(0, 0, 0, 0)
+        tl.setSpacing(2)
+        for w in (self.fit_btn, self.more_btn, self.export_btn):
+            tl.addWidget(w)
         for w in (self.prod_cb, self.serv_cb, _pair(QLabel(tr("xy.projection")), self.projection), self.xref,
-                  self.yref, self.mirror_cb, self.cells_cb, self.equal_cb, _pair(QLabel(tr("xy.colorBy")), self.color)):
+                  self.yref, _pair(QLabel(tr("xy.colorBy")), self.color)):
             b.addWidget(w)
-        b.add_trailing(self.export_btn)
+        b.add_trailing(tools)
         self.xy = XYPanel(controller, options=self.options)
+        self.fit_btn.clicked.connect(self.xy.fit)
         self.xy.body_layout.insertWidget(0, bar)
         self.bar = bar
         self.ambient = AmbientChart(controller)
@@ -143,7 +163,7 @@ class FullXYView(Themed, QWidget):
         self.split.add_pane("ambient", self.ambient, 2)
         lay.addWidget(self.split, 1)
         for w in (self.prod_cb, self.serv_cb, self.mirror_cb, self.cells_cb, self.equal_cb):
-            w.toggled.connect(self._changed)
+            w.toggled.connect(self._changed)  # check boxes and the ⋯ menu's checkable actions alike
         for w in (self.projection, self.color):
             w.currentIndexChanged.connect(self._changed)
         for w in (self.xref, self.yref):
@@ -161,9 +181,7 @@ class FullXYView(Themed, QWidget):
                 a = sub.addAction(combo.itemText(i), lambda i=i, c=combo: c.setCurrentIndex(i))
                 a.setCheckable(True)
                 a.setChecked(i == combo.currentIndex())
-        cells = menu.addAction(tr("xy.cells"), lambda: self.cells_cb.toggle())
-        cells.setCheckable(True)
-        cells.setChecked(self.cells_cb.isChecked())
+        menu.addAction(self.cells_cb)
 
     def apply_theme(self) -> None:
         self.ambient.rebuild()  # the charts restyle themselves; the curves follow the new colours

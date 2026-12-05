@@ -250,12 +250,12 @@ def test_tramo_split_is_remembered_per_width_class(window, qtbot):
     window.resize(1700, 900)
     _settle(qtbot)
     tab.overview.split.setSizes([900, 600])
-    tab._save_sizes()
+    tab.memory.save()
     wide = window.prefs.get(pref.PANE_SIZES.of("overview"))
     window.resize(1366, 800)
     _settle(qtbot)
     tab.overview.split.setSizes([400, 800])
-    tab._save_sizes()
+    tab.memory.save()
     assert window.prefs.get(pref.PANE_SIZES.of("overview")) == wide  # the wide sizes are kept
     medium = window.prefs.get(pref.PANE_SIZES.of("overview.medium"))
     assert medium[0] < medium[1]

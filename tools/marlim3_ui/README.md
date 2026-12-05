@@ -133,15 +133,15 @@ the list exact and reject two commands sharing a key).
 
 | Page or view | What it does |
 |---|---|
-| Tramo | Run / status / results / TPL/PPL / save bar, XY with all its controls and the ambient/wall chart, Árvore, Edição and Ajuda Contextual. |
+| Tramo | XY with a compact toolbar (Produção, Serviço, Projeção, Cor; ⋯ for mirrored service, cell boundaries and equal scale; fit and export as icons; the same choices in the chart's right-click menu) over the ambient/wall chart, beside Árvore, Edição and Ajuda Contextual. |
 | Árvore | JSON tree with context menu: add object/key from the schema, activate, copy/cut/paste between files, go to object or to the Text. |
-| Tabela · Resumo · Texto · Seções | Edição at full size (paging, copy/paste blocks), summary with links to extreme ducts, JSON editor (schema hover, 350 ms consolidation), cross sections (a click draws the section, the table button opens it in Tabela; layers, U/TEC). |
+| Tabela · Resumo · Texto · Seções | Edição at full size (paging, copy/paste blocks; in lists of objects the header shows the unit, `angulo (rad)`; a value the schema rejects has a warning icon and the message in its tooltip). Resumo: cards for the model and for each line (length, cells, smallest and largest cell as links, an elevation sparkline). Texto: JSON editor with line numbers, folding, bracket matching, current-line highlight, find/replace (Ctrl+F, Ctrl+H, F3; replace all is one undo step), go to line (Ctrl+G), schema hover and 350 ms consolidation. Seções: a click draws the section with a legend of its layers (label, material, thickness); the table button opens it in Tabela; U/TEC. |
 | Ajuda Contextual | Path, unit, default and description of the selected property (`-` when the schema has none); schema property list (property, type, unit, default, description; required and options in the tooltip). |
 | Problemas (bottom panel) | Syntax, schema and geometry problems of the current model; a click goes to the Text. |
-| Simulação | One screen: on the left the **Lote** (a single case with Rodar / Interromper on top, then files, folder, path, drag and drop; Rodar needs a case, Interromper and Interromper lote are enabled only while their runs are active), on the right the **status of the runs** (filter, details, open results, stop, recover, clear list) over the **Logs** of the selected run (1 s tail, filter, autoscroll). The engine checkboxes apply to both. |
-| Resultados | Left: import files/folders (accumulated, no duplicates), refresh, TPL/PPL and the case list. Centre: the charts; on the right, three resizable panes: **Produção** and **Serviço** (a filter, the variable list and, in Tendências, the position; a line is drawn when some of its variables are selected, Serviço starts empty) and **Opções**, sized to show all its controls when first opened (Eixo X in Tendências, **Exibição**: *Mesmo gráfico* (Serviço dashed) or *Gráficos empilhados* (two charts, linked X; the image button exports both), *Mostrar marcadores*). In Perfis the time slider sits above the chart. A model that never ran says it has no results yet (and where they will be written) instead of reporting a missing folder. Views: Tendências (positions matched by length/label, unit axes), Perfis (one time slider; real instants, nearest per case and per line, F/C axes, LRU cache, stale answers dropped), Resumo permanente (one variable per row: Variável, Valor, Unidade), CSV and PNG/SVG. |
-| Ferramentas | A list on the left, the tool on the right: Marlim2 → Marlim3 and FLOWedit → Marlim3 (configured Python + `marlim3` package), TPL/PPL single and multiple, Gerador de casos (adding a key selects it; Caminho lists every path of the base model and filters as you type; combination/grouped/mixed, names, sequences, key/value matching, preview, generation, saved configurations). |
-| Preferências (dialog) | Sections Geral (language, *Associar arquivos .mr3*), Motores (up to 10, native/WSL, GitHub releases link; the name is suggested from the executable's version, `Marlim3-v3.10.3-linux-x64` → `3.10.3`, `3.10.3_WSL` through WSL, and stays editable), Execução (output, simultaneous simulations, with an example), Python e conversores (says which tools need Python and the `marlim3` package), Marlim2 legado (says when it is used); a shared persisted draft; apply, discard, export, import. *Simulação › Configurar motor…* opens it on Motores. |
+| Simulação | One screen: the **Lote** (path field, files, folder, drag and drop; the count hides while the batch is empty) beside the **runs** (state chips, elapsed time, a details drawer, ⋯ for recover and clear) over the **Logs** of the selected run (1 s tail, filter, autoscroll). Without an engine a banner offers *Configurar motor*. Rules in `app/viewmodels/simulation.py`. |
+| Resultados | Without a case: an empty state to import a folder or files, a drop zone and the recent result folders. With cases: the case list (each with a swatch of its chart colour), the charts, the **Produção** and **Serviço** variable panes and **Opções** in a drawer over the chart (button *Opções*). A model that never ran says it has no results yet (and where they will be written). Views: Tendências (positions matched by length/label, unit axes), Perfis (one time slider; real instants, nearest per case and per line, F/C axes, LRU cache, stale answers dropped), Resumo permanente (Variável, Valor, Unidade), CSV and PNG/SVG. |
+| Ferramentas | A landing page with one card per tool (*Todas as ferramentas* goes back). The converters (Marlim2 → Marlim3, FLOWedit → Marlim3, through the configured Python and `marlim3` package) are laid out as input → options → output → run, checked as you type, with a busy bar; TPL/PPL single and multiple keep their own form. Gerador de casos: Entrada, Opções and Saída sections, a toolbar (Modo, Chaves, Linhas; add, duplicate, remove, sequence), the value grid, a column inspector, a preview and a run row with progress; rules in `app/viewmodels/generator.py`. |
+| Preferências (dialog) | Sections with icons (Geral, Motores, Execução, Python e conversores, Marlim2 legado), content in cards. Motores: up to 10 engine cards, native/WSL, the executable checked as it is typed and a *Testar motor* button; the name is suggested from the executable's version (`Marlim3-v3.10.3-linux-x64` → `3.10.3`). Footer: ⋯ (export, import JSON), Cancelar, Aplicar, OK. Rules in `app/viewmodels/preferences.py`. *Simulação › Configurar motor…* opens it on Motores. |
 
 ## Tables
 
@@ -242,7 +242,8 @@ QT_QPA_PLATFORM=offscreen uv run --group ui --group dev pytest tools/tests/test_
     tools/tests/test_ui_icons.py tools/tests/test_ui_charts.py tools/tests/test_ui_components.py \
     tools/tests/test_ui_i18n.py tools/tests/test_ui_preferences.py tools/tests/test_ui_tasks.py \
     tools/tests/test_ui_live.py tools/tests/test_ui_commands.py tools/tests/test_ui_app_state.py \
-    tools/tests/test_ui_layout.py tools/tests/test_ui_palette.py
+    tools/tests/test_ui_layout.py tools/tests/test_ui_palette.py tools/tests/test_ui_viewmodels.py \
+    tools/tests/test_ui_text_editor.py
 uvx ruff@0.17.6 check   # lint; the configuration in pyproject.toml covers this package and its tests
 ```
 
@@ -254,7 +255,9 @@ chart palette for contrast and for the three common colour-vision
 deficiencies; `test_ui_icons.py` fails on a text glyph used as an icon;
 `test_ui_shell.py` fails on a control class without a stylesheet rule;
 `test_ui_app_state.py` fails on a `global` statement or mutable module state in
-`ui/` or `app/`; `test_ui_live.py` fails on a hand-written retranslate or
+`ui/` or `app/`, and on a class in `ui/` with more than 25 methods;
+`test_ui_viewmodels.py` tests the page view-models without widgets;
+`test_ui_text_editor.py` tests brackets, folding and find/replace of Texto; `test_ui_live.py` fails on a hand-written retranslate or
 apply_theme chain; `test_ui_preferences.py` fails on a preference key spelled
 outside `app/preferences.py`; `test_ui_layout.py` checks where Tramo content
 starts at 900 px, that the window fits 1366×768 and 1280×720, the width classes,

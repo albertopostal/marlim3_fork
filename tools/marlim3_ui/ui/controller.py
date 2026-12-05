@@ -27,6 +27,68 @@ from ..core.schema import PropertyHelp, SchemaIndex
 
 Confirm = Callable[[str, str], bool]
 log = logging.getLogger(__name__)
+WATCH_DELAY_MS = 250  # changes on disk settle (editors write in steps) before the file is compared
+SAVE_QUIET_MS = 300  # our own save does not count as a change on disk
+
+
+def _command(name: str):
+    """A controller method that applies the drafts, then runs ``Editor.<name>(*args, revision)``."""
+
+    def run(self, *args) -> bool:
+        self.flush()
+        return self._guard(lambda: getattr(self.editor, name)(*args, self.doc.revision))
+
+    run.__name__ = run.__qualname__ = name
+    run.__doc__ = f"``Editor.{name}`` at the current revision, after the drafts are applied; False if rejected."
+    return run
+
+
+class FileWatch(QObject):
+    """Watches the document's file: reloads a clean document changed elsewhere, asks when it is dirty."""
+
+    def __init__(self, docs: DocumentController):
+        super().__init__(docs)
+        self.docs = docs
+        self.watcher = QFileSystemWatcher(self)
+        self.watcher.fileChanged.connect(self._changed)
+        self.timer = QTimer(self, singleShot=True, interval=WATCH_DELAY_MS)
+        self.timer.timeout.connect(self.check)
+        self.quiet = False  # while saving
+
+    def watch(self, path: Path | None) -> None:
+        if self.watcher.files():
+            self.watcher.removePaths(self.watcher.files())
+        if path:
+            self.watcher.addPath(str(path))
+
+    def hush(self) -> None:
+        """Our own save is under way: ignore the change it makes (until ``settle``)."""
+        self.quiet = True
+
+    def settle(self) -> None:
+        """The save is over: changes on disk count again once its own have been seen."""
+        QTimer.singleShot(SAVE_QUIET_MS, self._end_quiet)
+
+    def _end_quiet(self) -> None:
+        self.quiet = False
+
+    def _changed(self, _path: str) -> None:
+        self.timer.start()
+
+    def check(self) -> None:
+        doc = self.docs.doc
+        if not doc or not doc.path:
+            return
+        # Editors that save by replacing the file drop the watch; re-arm it.
+        if doc.path.exists() and str(doc.path) not in self.watcher.files():
+            self.watcher.addPath(str(doc.path))
+        if self.quiet or not doc.disk_changed():
+            return
+        if not doc.dirty:
+            self.docs.reload()
+            self.docs.notice.emit(tr("notice.reloaded"))
+        else:
+            self.docs.externalChange.emit()
 
 
 class DocumentController(QObject):
@@ -49,11 +111,7 @@ class DocumentController(QObject):
         self.help_pointer = ""
         self._flushers: list[Callable[[], None]] = []
         self.confirm: Confirm = lambda title, text: False
-        self._watcher = QFileSystemWatcher(self)
-        self._watcher.fileChanged.connect(self._on_file_changed)
-        self._watch_timer = QTimer(self, singleShot=True, interval=250)
-        self._watch_timer.timeout.connect(self._check_disk)
-        self._suppress_watch = False
+        self.file_watch = FileWatch(self)
         from ..app.context import context
 
         context().workspace.add_controller(self)  # unsaved inputs are found across windows before a run
@@ -88,13 +146,10 @@ class DocumentController(QObject):
         return True
 
     def _set_document(self, doc: Document) -> None:
-        if self._watcher.files():
-            self._watcher.removePaths(self._watcher.files())
         self.doc = doc
         self._refresh_schema()
         self.editor = Editor(doc, self.schema)
-        if doc.path:
-            self._watcher.addPath(str(doc.path))
+        self.file_watch.watch(doc.path)
         self.selection = ""
         self.help_pointer = ""
         self.pathChanged.emit()
@@ -118,7 +173,7 @@ class DocumentController(QObject):
         target = Path(path) if path else self.doc.path
         if target is None:
             return False
-        self._suppress_watch = True
+        self.file_watch.hush()
         try:
             try:
                 self.doc.save(target)
@@ -133,17 +188,12 @@ class DocumentController(QObject):
             self.error.emit(str(e))
             return False
         finally:
-            QTimer.singleShot(300, self._end_suppress)
-        if self._watcher.files():
-            self._watcher.removePaths(self._watcher.files())
-        self._watcher.addPath(str(self.doc.path))
+            self.file_watch.settle()
+        self.file_watch.watch(self.doc.path)
         self.pathChanged.emit()
         self.changed.emit()
         self.notice.emit(tr("notice.saved", path=self.doc.path))
         return True
-
-    def _end_suppress(self) -> None:
-        self._suppress_watch = False
 
     def reload(self) -> None:
         if not self.doc or not self.doc.path:
@@ -154,25 +204,6 @@ class DocumentController(QObject):
             self.error.emit(str(e))
             return
         self._after_edit()
-
-    # ---- external changes
-
-    def _on_file_changed(self, _path: str) -> None:
-        self._watch_timer.start()
-
-    def _check_disk(self) -> None:
-        if not self.doc or not self.doc.path:
-            return
-        # Editors that save by replacing the file drop the watch; re-arm it.
-        if self.doc.path.exists() and str(self.doc.path) not in self._watcher.files():
-            self._watcher.addPath(str(self.doc.path))
-        if self._suppress_watch or not self.doc.disk_changed():
-            return
-        if not self.doc.dirty:
-            self.reload()
-            self.notice.emit(tr("notice.reloaded"))
-        else:
-            self.externalChange.emit()
 
     # ---- editing
 
@@ -203,33 +234,13 @@ class DocumentController(QObject):
     def edit_block(self, cells: list[tuple[str, str]]) -> bool:
         return self._guard(lambda: self.editor.set_texts(cells, self.doc.revision))
 
-    def add_row(self, array_pointer: str) -> bool:
-        self.flush()
-        return self._guard(lambda: self.editor.add_row(array_pointer, self.doc.revision))
-
-    def remove_row(self, array_pointer: str, index: int) -> bool:
-        self.flush()
-        return self._guard(lambda: self.editor.remove_row(array_pointer, index, self.doc.revision))
-
-    def insert(self, parent: str, key: str | None, value: Any) -> bool:
-        self.flush()
-        return self._guard(lambda: self.editor.insert(parent, key, value, self.doc.revision))
-
-    def replace(self, pointer: str, value: Any) -> bool:
-        self.flush()
-        return self._guard(lambda: self.editor.replace(pointer, value, self.doc.revision))
-
-    def remove(self, pointer: str) -> bool:
-        self.flush()
-        return self._guard(lambda: self.editor.remove(pointer, self.doc.revision))
-
-    def toggle_active(self, pointer: str) -> bool:
-        self.flush()
-        return self._guard(lambda: self.editor.toggle_active(pointer, self.doc.revision))
-
-    def sort_by_schema(self) -> bool:
-        self.flush()
-        return self._guard(lambda: self.editor.sort_by_schema(self.doc.revision))
+    add_row = _command("add_row")  # (array pointer)
+    remove_row = _command("remove_row")  # (array pointer, index)
+    insert = _command("insert")  # (parent pointer, key or None, value)
+    replace = _command("replace")  # (pointer, value)
+    remove = _command("remove")  # (pointer)
+    toggle_active = _command("toggle_active")  # (pointer)
+    sort_by_schema = _command("sort_by_schema")  # ()
 
     def set_document_text(self, text: str, expected_revision: int | None = None) -> bool:
         """Whole-text edit from the Text view (allowed even when the JSON is invalid)."""
