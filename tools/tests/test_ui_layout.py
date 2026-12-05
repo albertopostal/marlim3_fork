@@ -327,3 +327,35 @@ def test_drop_overlay_shows_while_dragging(window, qtbot):
     overlay.cover()
     assert overlay.isVisible() and overlay.geometry() == overlay.parentWidget().rect()
     overlay.hide()
+
+
+# ---- the window module stays small (phase 3: behaviour lives in ui/shell and app/workspace)
+
+
+def test_main_window_and_shell_modules_stay_under_300_lines():
+    ui = Path(__file__).resolve().parents[1] / "marlim3_ui" / "ui"
+    for f in [ui / "main_window.py", *sorted((ui / "shell").glob("*.py"))]:
+        n = len(f.read_text(encoding="utf-8").splitlines())
+        assert n < 300, f"{f.name}: {n} lines"
+
+
+def test_workspace_keeps_recent_and_pinned_files(tmp_path):
+    from marlim3_ui.app import preferences as pref
+    from marlim3_ui.app.preferences import Preferences
+    from marlim3_ui.app.workspace import Workspace
+
+    prefs = Preferences.of(QSettings(str(tmp_path / "p.ini"), QSettings.IniFormat))
+    ws = Workspace()
+    seen = []
+    ws.recentChanged.connect(lambda: seen.append(1))
+    for i in range(pref.MAX_RECENT + 2):
+        ws.remember(prefs, f"/m/{i}.mr3")
+    ws.remember(prefs, "/m/3.mr3")
+    recent = ws.recent(prefs)
+    assert recent[0] == "/m/3.mr3" and len(recent) == pref.MAX_RECENT and recent.count("/m/3.mr3") == 1
+    ws.toggle_pin(prefs, "/m/5.mr3")
+    assert prefs.get(pref.PINNED_FILES) == ["/m/5.mr3"]
+    ws.forget(prefs, "/m/5.mr3")
+    assert "/m/5.mr3" not in ws.recent(prefs) and prefs.get(pref.PINNED_FILES) == []
+    assert len(seen) == pref.MAX_RECENT + 5
+    assert ws.find_tab("/nowhere.mr3") is None and ws.session_paths() == []
