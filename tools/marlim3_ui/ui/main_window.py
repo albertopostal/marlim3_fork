@@ -44,6 +44,7 @@ from .active_document import ActiveDocument
 from .bottom_panel import BottomPanel
 from .command_actions import CommandActions
 from .shell.command_bar import CommandBar
+from .shell.palette import CommandPalette
 from .shell.status_bar import StatusItems
 from .document_tab import DocumentTab, reveal_in_folder
 from .document_tabs import DocumentTabWidget
@@ -867,6 +868,11 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
         self.commands.retranslate()  # menus and actions relabel in place
         self._retranslate_chrome()
         self._update_all()
+
+    def show_palette(self, query: str = "") -> None:
+        if getattr(self, "command_palette", None) is None:
+            self.command_palette = CommandPalette(self)
+        self.command_palette.open(query)
 
     def copy_diagnostics(self) -> None:
         """Versions, platform, engines and the log file, for a bug report."""
