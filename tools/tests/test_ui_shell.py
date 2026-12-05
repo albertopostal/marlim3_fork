@@ -784,15 +784,21 @@ def test_results_controls_sit_beside_the_chart(window):
     assert page.profiles.chart.isAncestorOf(page.profiles.slider)  # the time slider sits above the chart
 
 
-def test_results_options_pane_shows_all_its_controls(window, qtbot):
+def test_results_options_pane_shows_all_its_controls(window, qtbot, tmp_path):
     from PySide6.QtWidgets import QScrollArea
 
     window.resize(1480, 900)
     window.show_page("results")
     page = window.results
+    case = tmp_path / "caso"
+    case.mkdir()
+    (case / "TENDP-1.dat").write_text("# Rotulo = PDG\nTempo (s);Pressao (bar) F;\n0;10;\n60;11;\n")
+    page.add_folders([case])  # the charts show once there is a case
     for view in (page.trends, page.profiles):
         page.tabs.setCurrentWidget(view)
-        qtbot.wait(50)  # Opções is fitted once the panes have their height
+        view.options_drawer.open()  # Opções slides in over the chart
+        qtbot.wait(200)
+        assert view.options_drawer.drawer.isVisible() and view.options_drawer.button.isChecked()
         scroll = view.options_panel.findChild(QScrollArea)
         assert scroll.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff
         assert scroll.widget().minimumSizeHint().width() <= scroll.viewport().width()  # nothing cut on the right
@@ -805,6 +811,37 @@ def test_results_options_pane_shows_all_its_controls(window, qtbot):
     window.set_language("en")
     assert [label.text() for label, _key in page.trends.option_labels] == ["X axis", "Display"]
     window.set_language("pt-BR")
+    for view in (page.trends, page.profiles):
+        view.options_drawer.panes.set_collapsed("options", True)  # the pane's own toggle closes it
+        assert view.options_drawer.drawer.isHidden() and not view.options_drawer.button.isChecked()
+
+
+def test_results_empty_state_recent_folders_and_swatches(window, tmp_path, prefs):
+    from marlim3_ui.app import preferences as pref
+    from marlim3_ui.ui.results_parts import swatch
+
+    page = window.results
+    for case in list(page.results.cases):
+        page.results.remove(case)
+    page._render_cases()
+    assert page.views.currentWidget() is page.empty and page.empty.acceptDrops()
+    folders = []
+    for name in ("a", "b"):
+        f = tmp_path / name
+        f.mkdir()
+        (f / "TENDP-1.dat").write_text("# Rotulo = PDG\nTempo (s);Pressao (bar) F;\n0;10;\n60;11;\n")
+        folders.append(f)
+    services().prefs.set(pref.RESULTS_RECENT, [])
+    page.empty.foldersChosen.emit(folders)
+    assert page.views.currentWidget() is page.tabs and page.cases_list.count() == 2
+    assert services().prefs.get(pref.RESULTS_RECENT)[:2] == [str(folders[1]), str(folders[0])]
+    first = page.cases_list.item(0).icon().pixmap(12, 12).toImage()
+    assert first == swatch(0).pixmap(12, 12).toImage()  # the first chart colour
+    for case in list(page.results.cases):
+        page.results.remove(case)
+    page._render_cases()
+    assert page.views.currentWidget() is page.empty and not page.empty.recent_title.isHidden()
+    assert page.empty.recent.count() == 2
 
 
 def test_results_line_hint_is_short_and_explained(window, qtbot):
