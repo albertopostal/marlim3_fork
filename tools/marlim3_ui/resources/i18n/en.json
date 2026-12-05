@@ -722,6 +722,7 @@
   "timeline.summary": "{changes} change(s) in {objects} object(s) · final time {final}",
   "timeline.tip.count": "{count} change(s)",
   "timeline.tip.event": "Launched at {time}",
+  "timeline.tip.more": "…and {count} more object(s)",
   "timeline.tip.ramp": "From {start} to {end}",
   "timeline.tip.step": "At {time}",
   "timeline.tip.time": "Time (s)",
