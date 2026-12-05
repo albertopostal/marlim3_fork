@@ -22,6 +22,7 @@ from ...core.jsondoc import Node, parse
 from ..theme import mono_font, tokens
 from ..components.icon_label import IconLabel
 from ..widgets import context_menu, help_tooltip
+from .code_editor import CodeEditor, FindBar
 
 CONSOLIDATE_MS = 350
 
@@ -59,7 +60,7 @@ class JsonHighlighter(QSyntaxHighlighter):
                 self.setFormat(m.capturedStart(), m.capturedLength(), f)
 
 
-class _Editor(QPlainTextEdit):
+class _Editor(CodeEditor):
     def __init__(self, view: TextView):
         super().__init__()
         self.view = view
@@ -127,6 +128,8 @@ class TextView(Themed, QWidget):
         self.edit.setTabChangesFocus(False)
         self.edit.setAccessibleName(tr("edit.tab.text"))
         self.highlighter = JsonHighlighter(self.edit.document())
+        self.find_bar = FindBar(self.edit, self)  # Ctrl+F, Ctrl+H, Ctrl+G
+        lay.addWidget(self.find_bar)
         lay.addWidget(self.edit, 1)
         self.reveal_in_tree = None  # callable(pointer), set by the document tab
         context_menu(self.edit, self.build_context_menu)
@@ -262,7 +265,7 @@ class TextView(Themed, QWidget):
         selections = []
         if doc is None:
             self.status.setText("")
-            self.edit.setExtraSelections([])
+            self.edit.set_layer("issues", [])
             return
         parsed = doc.parsed if doc.text == self.edit.toPlainText() else parse(self.edit.toPlainText())
         issues = [i for i in parsed.issues if i.offset is not None]
@@ -278,7 +281,7 @@ class TextView(Themed, QWidget):
                           QTextCursor.KeepAnchor)
             sel.cursor = c
             selections.append(sel)
-        self.edit.setExtraSelections(selections)
+        self.edit.set_layer("issues", selections)
         if self._conflict:
             return
         if not parsed.ok or not parsed.visual_ok:
