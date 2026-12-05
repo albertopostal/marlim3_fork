@@ -1,0 +1,336 @@
+"""Parts of a ``DocumentTab`` that need no state of their own beyond the tab's:
+
+* ``ViewBar``: the view switcher, ▥ (panes of the current view) and ⋯ (sort, file items);
+* ``LayoutMemory``: splitter sizes and collapsed panes, saved and restored through the preferences;
+* ``TabMessages``: the banner (parse problems, a run to recover) and the dialogs about the file;
+* ``FileActions``: open in the system application, show in the folder, copy the path.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QApplication, QButtonGroup, QHBoxLayout, QMenu, QMessageBox, QPushButton, QToolButton, QWidget,
+)
+
+from ..app import preferences as pref
+from ..core.i18n import tr
+from . import icons
+from .overview.responsive import MEDIUM, NARROW, WIDE
+from .widgets import PaneSplitter, ghost_button, icon_button
+
+VIEWS = ("overview", "table", "summary", "text", "sections")
+VIEW_KEYS = {"overview": "app.tab.overview", "table": "edit.tab.table", "summary": "edit.tab.summary",
+             "text": "edit.tab.text", "sections": "edit.tab.sections"}
+PANEL_KEYS = {"explorer": ("work_top", "tree"), "inspector": ("work", "help")}  # toggle name -> splitter, pane
+DEFAULT_SIZES = {"overview": [620, 820], "xy": [520, 320], "work": [560, 260], "work_top": [300, 480],
+                 "text": [280, 900]}
+# Panes the ▥ button offers per view: (splitter attribute, pane key)
+VIEW_PANES = {
+    "overview": (("xy_split", "xy"), ("xy_split", "ambient"), ("work_top", "tree"), ("work_top", "table"),
+                 ("work", "help")),
+    "table": (("work_top", "tree"), ("work_top", "table"), ("work", "help")),
+    "text": (("text_split", "tree"),),
+}
+
+
+def reveal_in_folder(path: Path) -> None:
+    """Open the folder that holds ``path`` in the system file manager."""
+    QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
+
+
+class ViewBar(QWidget):
+    """Tramo · Tabela · Resumo · Texto · Seções, ▥ and ⋯; shown in the window's tab strip."""
+
+    def __init__(self, tab):
+        super().__init__(tab, objectName="viewBar")
+        self.tab = tab
+        bl = QHBoxLayout(self)
+        bl.setContentsMargins(12, 2, 8, 2)
+        bl.setSpacing(0)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        self.buttons: dict[str, QToolButton] = {}
+        for i, name in enumerate(VIEWS):
+            b = QToolButton(objectName="segment", checkable=True)
+            b.setProperty("position", "first" if i == 0 else ("last" if i == len(VIEWS) - 1 else "middle"))
+            self.group.addButton(b, i)
+            self.buttons[name] = b
+            bl.addWidget(b)
+        bl.addSpacing(8)
+        self.panels_btn = ghost_button("", "")
+        self.panels_btn.setObjectName("panelsButton")
+        self.panels_btn.setPopupMode(QToolButton.InstantPopup)
+        self.panels_btn.setIconSize(icons.icon_size(18))
+        self.panels_menu = QMenu(self.panels_btn)
+        self.panels_menu.aboutToShow.connect(self.fill_panels)
+        self.panels_btn.setMenu(self.panels_menu)
+        self.panels_btn.setIcon(icons.icon("panes", "muted", active="text"))
+        bl.addWidget(self.panels_btn)
+        bl.addSpacing(4)
+        self.more_btn = icon_button("more", tr("doc.more"))
+        self.more_btn.setPopupMode(QToolButton.InstantPopup)
+        self.more_menu = QMenu(self.more_btn)
+        self.more_menu.aboutToShow.connect(self.fill_more)
+        self.more_btn.setMenu(self.more_menu)
+        bl.addWidget(self.more_btn)
+
+    def panes(self, view: str | None = None) -> list[tuple[PaneSplitter, str]]:
+        """The (splitter, pane key) pairs ▥ offers in ``view`` (the current one by default)."""
+        return [(getattr(self.tab, sp), key) for sp, key in VIEW_PANES.get(view or self.tab.current_view(), ())]
+
+    def fill_panels(self) -> None:
+        menu = self.panels_menu
+        menu.clear()
+        panes = self.panes()
+        for sp, key in panes:
+            act = menu.addAction(sp.panes[key].raw_title)
+            act.setCheckable(True)
+            act.setChecked(not sp.is_collapsed(key))
+            act.toggled.connect(lambda on, sp=sp, key=key: self.set_pane_visible(sp, key, on))
+        if panes:
+            menu.addSeparator()
+            menu.addAction(tr("panel.showAll"), self.show_all_panes)
+
+    def set_pane_visible(self, sp: PaneSplitter, key: str, visible: bool) -> None:
+        if not visible:
+            self.tab.docs.flush()  # drafts are applied before Edição hides (spec §4.1)
+        sp.set_collapsed(key, not visible)
+
+    def show_all_panes(self) -> None:
+        for sp, key in self.panes():
+            sp.set_collapsed(key, False)
+
+    def fill_more(self) -> None:
+        self.more_menu.clear()
+        docs = self.tab.docs
+        doc = docs.doc
+        self.more_menu.addAction(tr("edit.sort"), docs.sort_by_schema).setEnabled(
+            bool(doc and doc.visual_ok and docs.schema))
+        self.more_menu.addSeparator()
+        self.tab.files.menu(self.more_menu)
+
+    def set_texts(self) -> None:
+        for name, b in self.buttons.items():
+            b.setText(tr(VIEW_KEYS[name]))
+        self.panels_btn.setToolTip(tr("panel.choose"))
+        self.panels_btn.setAccessibleName(tr("panel.choose"))
+        self.more_btn.setToolTip(tr("doc.more"))
+        self.more_btn.setAccessibleName(tr("doc.more"))
+
+
+class LayoutMemory(QObject):
+    """Sizes and collapsed panes of the tab's splitters, kept in the preferences.
+
+    Collapsed panes are restored at once; sizes when the tab is first shown (they need its real size).
+    The XY/workbench split is remembered per width class (``overview/responsive.py``).
+    """
+
+    def __init__(self, tab, splitters: dict):
+        super().__init__(tab)
+        self.tab, self.prefs, self.splitters = tab, tab.prefs, splitters
+        self.pending: dict = {}
+        self.restoring = True
+        for name, sp in splitters.items():
+            sp.splitterMoved.connect(self.save)
+            if isinstance(sp, PaneSplitter):
+                sp.collapsedChanged.connect(lambda key, on, name=name: self.collapsed(key, on, name))
+
+    def restore(self) -> None:
+        p = self.prefs
+        self.pending = {}
+        for name, sp in self.splitters.items():
+            sizes = p.get(pref.PANE_SIZES.of(name)) if p is not None else None
+            collapsed = list(p.get(pref.PANE_COLLAPSED.of(name)) if p is not None else [])
+            if isinstance(sp, PaneSplitter):
+                for panel_name, (s_name, key) in PANEL_KEYS.items():  # the View menu toggles win
+                    if s_name == name:
+                        visible = p.get(pref.PANEL_VISIBLE.of(panel_name)) if p is not None else True
+                        collapsed = [k for k in collapsed if k != key] + ([] if visible else [key])
+            self.pending[name] = (sizes or DEFAULT_SIZES[name], collapsed)
+        self.restoring = True
+        for name, (_sizes, collapsed) in self.pending.items():
+            sp = self.splitters[name]
+            if isinstance(sp, PaneSplitter):
+                for key in sp.panes:
+                    sp.set_collapsed(key, key in collapsed)
+        self.restoring = False
+
+    def apply_sizes(self) -> None:
+        """The sizes put aside by ``restore``: called when the tab is shown."""
+        if not self.pending:
+            return
+        pending, self.pending = self.pending, {}
+        self.restoring = True
+        for name, (sizes, collapsed) in pending.items():
+            sp = self.splitters[name]
+            if isinstance(sp, PaneSplitter):
+                sp.restore(sizes, collapsed)
+                continue
+            try:
+                sizes = [int(v) for v in sizes]
+            except (TypeError, ValueError):
+                sizes = DEFAULT_SIZES[name]
+            if len(sizes) == sp.count():
+                sp.setSizes(sizes)
+        self.restoring = False
+
+    def _tramo(self):
+        return getattr(self.tab, "tramo", None)
+
+    def save(self, *_a) -> None:
+        tramo = self._tramo()
+        if self.prefs is None or self.restoring or self.pending or (tramo is not None and tramo.applying):
+            return
+        for name, sp in self.splitters.items():
+            if isinstance(sp, PaneSplitter):
+                state = sp.state()
+                self.prefs.set(pref.PANE_SIZES.of(name), state["sizes"])
+                self.prefs.set(pref.PANE_COLLAPSED.of(name), state["collapsed"])
+            elif name == "overview" and tramo is not None and tramo.mode == NARROW:
+                continue  # one column shown: nothing to remember
+            else:
+                self.prefs.set(pref.PANE_SIZES.of(self.size_key(name)), sp.sizes())
+
+    def size_key(self, name: str, mode: str | None = None) -> str:
+        tramo = self._tramo()
+        mode = mode or (tramo.mode if tramo is not None else WIDE)
+        return f"{name}.{mode}" if name == "overview" and mode == MEDIUM else name
+
+    def layout_changed(self, old: str, new: str) -> None:
+        """Tramo changed width class: the split takes the sizes remembered for the new one."""
+        if self.prefs is None or new == NARROW:
+            return
+        sizes = self.prefs.get(pref.PANE_SIZES.of(self.size_key("overview", new)))
+        if sizes and len(sizes) == 2 and sum(sizes) > 0:
+            self.tab.overview.split.setSizes([int(x) for x in sizes])
+
+    def collapsed(self, key: str, collapsed: bool, splitter: str = "") -> None:
+        name = next((n for n, (sp, k) in PANEL_KEYS.items() if k == key and sp == splitter), None)
+        if collapsed and key == "table":
+            self.tab.docs.flush()
+        if name is not None:
+            if self.prefs is not None and not self.splitters[splitter].is_detached(key):  # a drawer: not saved
+                self.prefs.set(pref.PANEL_VISIBLE.of(name), not collapsed)
+            self.tab.panelToggled.emit(name, not collapsed)
+        self.save()
+
+
+class FileActions(QObject):
+    """What can be done with the file itself (⋯ menu, tab menu, parse-error banner)."""
+
+    def __init__(self, tab):
+        super().__init__(tab)
+        self.tab = tab
+
+    def open_external(self) -> None:
+        """Open the saved file in the system's default application for it."""
+        path = self.tab.path
+        if path is None:
+            return
+        if self.tab.dirty:
+            self.tab.docs.notice.emit(tr("doc.openExternal.unsaved"))
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def reveal(self) -> None:
+        if self.tab.path is not None:
+            reveal_in_folder(self.tab.path)
+
+    def copy_path(self) -> None:
+        if self.tab.path is not None:
+            QApplication.clipboard().setText(str(self.tab.path))
+
+    def menu(self, menu: QMenu) -> QMenu:
+        has = self.tab.path is not None
+        menu.addAction(tr("doc.openExternal"), self.open_external).setEnabled(has)
+        menu.addAction(tr("doc.reveal"), self.reveal).setEnabled(has)
+        menu.addAction(tr("doc.copyPath"), self.copy_path).setEnabled(has)
+        return menu
+
+
+class TabMessages(QObject):
+    """The tab's banner and its questions: parse problems, a run to recover, a file changed on disk."""
+
+    def __init__(self, tab):
+        super().__init__(tab)
+        self.tab, self.docs, self.banner = tab, tab.docs, tab.banner
+        self.docs.confirm = self.confirm
+        self.docs.changed.connect(self.changed)
+        self.docs.error.connect(self.error)
+        self.docs.notice.connect(self.notice)
+        self.docs.externalChange.connect(self.external_change)
+        tab.runs.jobsChanged.connect(self.check_unreconciled)
+
+    def confirm(self, title: str, text: str) -> bool:
+        return QMessageBox.question(self.tab, title, text) == QMessageBox.Yes
+
+    def error(self, message: str) -> None:
+        self.banner.show_message("error", message)
+
+    def changed(self) -> None:
+        self.tab.titleChanged.emit()
+        doc = self.docs.doc
+        if doc is not None and not doc.visual_ok and doc.parsed.issues:
+            self.show_parse_issues()
+
+    def notice(self, message: str) -> None:
+        win = self.tab.window()
+        if hasattr(win, "notify"):
+            win.notify(message)  # a toast: the status bar holds state, not messages
+        if self.banner.isVisible() and self.banner.property("kind") == "info":
+            self.banner.hide()
+
+    def open_text(self) -> None:
+        """Texto at the first parse problem."""
+        doc = self.docs.doc
+        issue = doc.parsed.issues[0] if doc and doc.parsed.issues else None
+        self.tab.goto_issue(issue.pointer if issue else "", issue.offset if issue else None)
+
+    def show_parse_issues(self) -> None:
+        doc = self.docs.doc
+        lines = []
+        for issue in doc.parsed.issues[:5]:
+            where = ""
+            if issue.offset is not None:
+                line = doc.text.count("\n", 0, issue.offset) + 1
+                col = issue.offset - (doc.text.rfind("\n", 0, issue.offset) + 1) + 1
+                where = f" ({line}:{col})"
+            lines.append(f"{issue.pointer or '/'}{where}: {issue.message}")
+        text_btn = QPushButton(tr("doc.gotoText"))
+        text_btn.clicked.connect(self.open_text)
+        more = icon_button("more", tr("doc.more"))
+        more.setPopupMode(QToolButton.InstantPopup)
+        more.setMenu(self.tab.files.menu(QMenu(more)))
+        self.banner.show_message("error", tr("table.invalidDoc") + "\n" + "\n".join(lines), [text_btn, more])
+
+    def check_unreconciled(self) -> None:
+        runs = self.tab.runs
+        job = runs.current_job()
+        if job is None or not job.unreconciled:
+            return
+        btn = QPushButton(tr("run.recover.button"))
+
+        def confirm() -> None:
+            answer = QMessageBox.warning(self.tab, tr("run.recover.button"),
+                                         tr("run.recover.confirm", input=job.input, output=job.output),
+                                         QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
+            if answer == QMessageBox.Yes:
+                runs.recover(job)
+                self.banner.hide()
+
+        btn.clicked.connect(confirm)
+        self.banner.show_message("warning", tr("run.recover.text", input=job.input, output=job.output), [btn])
+
+    def external_change(self) -> None:
+        box = QMessageBox(self.tab)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle(tr("dialog.external.title"))
+        box.setText(tr("dialog.external.text", name=self.tab.title()))
+        reload_btn = box.addButton(tr("dialog.external.reload"), QMessageBox.DestructiveRole)
+        box.addButton(tr("dialog.external.keep"), QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is reload_btn:
+            self.docs.reload()

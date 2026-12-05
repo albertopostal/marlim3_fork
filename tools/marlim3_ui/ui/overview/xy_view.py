@@ -170,6 +170,69 @@ BLUE_RED = ((60, 110, 230), (220, 50, 47))
 RED_GREEN = ((220, 50, 47), (60, 180, 75))
 
 
+def project(o: XYOptions, line: str, x: float, y: float, s: float) -> tuple[float, float]:
+    """Where a point of ``line`` (plan x, y and measured depth s) is drawn under the options' projection."""
+    if line == geometry.SERVICE and o.mirror_service and o.projection != "md":
+        x = -x
+    if o.projection == "md":
+        return s, y
+    if o.projection == "tvd":
+        return x - o.xref, y - o.yref
+    return x, y
+
+
+def project_segment(o: XYOptions, line: geometry.Line, seg: geometry.Segment) -> tuple[float, float, float, float]:
+    ax, ay = project(o, line.line, seg.start.x, seg.start.y, seg.s_start)
+    bx, by = project(o, line.line, seg.end.x, seg.end.y, seg.s_end)
+    return ax, ay, bx, by
+
+
+def color_stats(lines: list[geometry.Line]) -> dict:
+    """What the colour modes scale by: the section ids, roughness and diameter ranges, mean outer temperatures."""
+    segs = [s for line in lines for s in line.segments]
+    stats: dict = {"sections": [], "temp": {}}
+    for sg in segs:
+        if sg.section_id is not None and sg.section_id not in stats["sections"]:
+            stats["sections"].append(sg.section_id)
+    for key, attr in (("roughness", "roughness"), ("diameter", "inner_diameter")):
+        vals = [getattr(sg, attr) for sg in segs if getattr(sg, attr) is not None]
+        stats[key] = (min(vals), max(vals)) if vals else (None, None)
+    for line in lines:
+        series = ambient.ambient_series(line, "tempExterna")
+        for sg in line.segments:
+            vals = [v for x, v in zip(series.s, series.values)
+                    if sg.s_start <= x <= sg.s_end and not math.isnan(v)]
+            if vals:
+                stats["temp"][id(sg)] = sum(vals) / len(vals)
+    temps = list(stats["temp"].values())
+    stats["temperature"] = (min(temps), max(temps)) if temps else (None, None)
+    return stats
+
+
+def segment_color(mode: str, seg: geometry.Segment, line: geometry.Line, stats: dict) -> QColor:
+    """The colour of ``seg`` in colour ``mode`` (line, section, temperature, roughness or diameter)."""
+    t = tokens()
+    if mode == "section":
+        ids = stats["sections"]
+        return QColor(series_color(ids.index(seg.section_id))) if seg.section_id in ids else QColor(t.muted)
+    if mode in ("roughness", "diameter", "temperature"):
+        if mode == "temperature":
+            v, ramp = stats["temp"].get(id(seg)), BLUE_RED
+        else:
+            v, ramp = (seg.roughness if mode == "roughness" else seg.inner_diameter), RED_GREEN
+        lo, hi = stats[mode]
+        if v is None or lo is None:
+            return QColor(t.muted)
+        return _gradient(0.5 if hi == lo else (v - lo) / (hi - lo), *ramp)
+    return QColor(t.production if line.line == geometry.PRODUCTION else t.service)
+
+
+def segments(*lines: geometry.Line | None):
+    for line in lines:
+        if line is not None:
+            yield from line.segments
+
+
 class XYPanel(Retranslatable, Themed, Panel):
     def __init__(self, controller, parent: QWidget | None = None, options: XYOptions | None = None,
                  title: str | None = None):
@@ -189,7 +252,7 @@ class XYPanel(Retranslatable, Themed, Panel):
         self._stale = True
 
         self.plot = PlotView(series_menu=False, export_name="xy")
-        self.plot.double_click_resets = lambda: False  # handled here: fit to the geometry
+        self.plot.reset_on_double_click = False  # handled here: fit to the geometry
         self.plot.reset_zoom = self.fit
         self.plot.add_menu_extender(self._extend_menu)
         self.menu_open_table = None  # callable(pointer): Editar na tabela
@@ -253,21 +316,6 @@ class XYPanel(Retranslatable, Themed, Panel):
 
     # ---- projection
 
-    def _view(self, line: str, x: float, y: float, s: float) -> tuple[float, float]:
-        o = self.options
-        if line == geometry.SERVICE and o.mirror_service and o.projection != "md":
-            x = -x
-        if o.projection == "md":
-            return s, y
-        if o.projection == "tvd":
-            return x - o.xref, y - o.yref
-        return x, y
-
-    def _seg_view(self, line: geometry.Line, seg: geometry.Segment) -> tuple[float, float, float, float]:
-        ax, ay = self._view(line.line, seg.start.x, seg.start.y, seg.s_start)
-        bx, by = self._view(line.line, seg.end.x, seg.end.y, seg.s_end)
-        return ax, ay, bx, by
-
     def _axis_labels(self) -> None:
         o = self.options
         if o.projection == "md":
@@ -280,46 +328,6 @@ class XYPanel(Retranslatable, Themed, Panel):
             self.plot.setLabel("bottom", "X", units="m")
             self.plot.setLabel("left", "Y", units="m")
         self.vb.setAspectLocked(o.equal_scale)
-
-    def _segment_color(self, seg: geometry.Segment, line: geometry.Line, stats: dict) -> QColor:
-        o, t = self.options, tokens()
-        if o.color == "section":
-            ids = stats["sections"]
-            return QColor(series_color(ids.index(seg.section_id))) \
-                if seg.section_id in ids else QColor(t.muted)
-        if o.color in ("roughness", "diameter"):
-            v = seg.roughness if o.color == "roughness" else seg.inner_diameter
-            lo, hi = stats[o.color]
-            if v is None or lo is None:
-                return QColor(t.muted)
-            return _gradient(0.5 if hi == lo else (v - lo) / (hi - lo), *RED_GREEN)
-        if o.color == "temperature":
-            v = stats["temp"].get(id(seg))
-            lo, hi = stats["temperature"]
-            if v is None or lo is None:
-                return QColor(t.muted)
-            return _gradient(0.5 if hi == lo else (v - lo) / (hi - lo), *BLUE_RED)
-        return QColor(t.production if line.line == geometry.PRODUCTION else t.service)
-
-    def _color_stats(self, lines: list[geometry.Line]) -> dict:
-        segs = [s for line in lines for s in line.segments]
-        stats: dict = {"sections": [], "temp": {}}
-        for sg in segs:
-            if sg.section_id is not None and sg.section_id not in stats["sections"]:
-                stats["sections"].append(sg.section_id)
-        for key, attr in (("roughness", "roughness"), ("diameter", "inner_diameter")):
-            vals = [getattr(sg, attr) for sg in segs if getattr(sg, attr) is not None]
-            stats[key] = (min(vals), max(vals)) if vals else (None, None)
-        for line in lines:
-            series = ambient.ambient_series(line, "tempExterna")
-            for sg in line.segments:
-                vals = [v for x, v in zip(series.s, series.values)
-                        if sg.s_start <= x <= sg.s_end and not math.isnan(v)]
-                if vals:
-                    stats["temp"][id(sg)] = sum(vals) / len(vals)
-        temps = list(stats["temp"].values())
-        stats["temperature"] = (min(temps), max(temps)) if temps else (None, None)
-        return stats
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -388,7 +396,7 @@ class XYPanel(Retranslatable, Themed, Panel):
         self._axis_labels()
         self._ends = {}
         drawn = [ln for ln in (self.production, self.service) if ln is not None and ln.usable]
-        stats = self._color_stats(drawn) if o.color != "line" else {}
+        stats = color_stats(drawn) if o.color != "line" else {}
         # Service is dashed and drawn above production: in many models the two
         # lines share their route, and both must stay visible.
         for line in drawn:
@@ -397,7 +405,7 @@ class XYPanel(Retranslatable, Themed, Panel):
             style = Qt.SolidLine if is_prod else Qt.DashLine
             name = tr("xy.production") if is_prod else tr("xy.service")
             for seg in line.segments:
-                self._ends[id(seg)] = self._seg_view(line, seg)
+                self._ends[id(seg)] = project_segment(self.options, line, seg)
             if o.color == "line":
                 xs, ys = [], []
                 for seg in line.segments:
@@ -419,7 +427,7 @@ class XYPanel(Retranslatable, Themed, Panel):
                 for i, seg in enumerate(line.segments):
                     ax, ay, bx, by = self._ends[id(seg)]
                     curve = pg.PlotDataItem([ax, bx], [ay, by], pen=pg.mkPen(
-                        self._segment_color(seg, line, stats), width=width, style=style),
+                        segment_color(o.color, seg, line, stats), width=width, style=style),
                         name=name if i == 0 else None)
                     curve.setZValue(z)
                     self.plot.addItem(curve)
@@ -454,7 +462,7 @@ class XYPanel(Retranslatable, Themed, Panel):
         for s in bounds:
             at = line.position_at(s)
             if at is not None:
-                vx, vy = self._view(line.line, at[0], at[1], s)
+                vx, vy = project(self.options, line.line, at[0], at[1], s)
                 xs.append(vx)
                 ys.append(vy)
         marks = pg.ScatterPlotItem(xs, ys, size=5, symbol="o", pen=pg.mkPen(tokens().muted),
@@ -474,7 +482,7 @@ class XYPanel(Retranslatable, Themed, Panel):
 
     def _screen_xy(self, a: equipment.Accessory) -> tuple[float, float]:
         x, y = equipment.screen_position(a, self._origins)
-        return self._view(a.line, x, y, a.s)
+        return project(self.options, a.line, x, y, a.s)
 
     def relayout_icons(self) -> None:
         if not self.icons:
@@ -510,13 +518,8 @@ class XYPanel(Retranslatable, Themed, Panel):
             self._highlight.setZValue(6)
             self.plot.addItem(self._highlight)
 
-    def _segments(self):
-        for line in (self.production, self.service):
-            if line is not None:
-                yield from line.segments
-
     def _segment_for(self, pointer: str):
-        for seg in self._segments():
+        for seg in segments(self.production, self.service):
             if pointer == seg.pointer or jp.is_ancestor(seg.pointer, pointer):
                 return seg
         return None
@@ -526,7 +529,7 @@ class XYPanel(Retranslatable, Themed, Panel):
     def _nearest_segment(self, scene_pos: QPointF):
         best, best_d = None, HIT_PX
         p = (scene_pos.x(), scene_pos.y())
-        for seg in self._segments():
+        for seg in segments(self.production, self.service):
             if id(seg) not in self._ends:
                 continue
             ax, ay, bx, by = self._ends[id(seg)]

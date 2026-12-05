@@ -25,6 +25,8 @@ from ..components.breadcrumb import Breadcrumb
 from ..widgets import HelpCard, Panel, ghost_button, help_tooltip
 
 PAGE_SIZE = 200
+MAX_CELL_PROBLEMS = 3  # schema messages in a cell's tooltip
+MAX_PROBLEM_CHARS = 240  # oneOf/anyOf messages quote the whole value
 POINTER_ROLE = Qt.UserRole + 1
 
 
@@ -103,6 +105,8 @@ class TableModel(QAbstractTableModel):
         self.controller = controller
         self.layout = Layout()
         self.page = 0
+        self._problems: dict[str, list[str]] = {}
+        self._problems_of: tuple | None = None  # (document, revision) the problems were found for
 
     # ---- layout
 
@@ -143,6 +147,19 @@ class TableModel(QAbstractTableModel):
         if lay.mode == "scalar":
             return lay.base
         return None
+
+    def problems(self, pointer: str | None) -> list[str]:
+        """What the schema says is wrong with the value at ``pointer``, found once per document revision."""
+        docs = self.controller
+        doc = docs.doc
+        if pointer is None or doc is None or not doc.visual_ok or docs.schema is None:
+            return []
+        if self._problems_of != (id(doc), doc.revision):
+            self._problems_of = (id(doc), doc.revision)
+            self._problems = {}
+            for issue in docs.schema.validate(doc.value):
+                self._problems.setdefault(issue.pointer, []).append(issue.message)
+        return self._problems.get(pointer, [])
 
     def node_at(self, row: int, col: int) -> Node | None:
         lay = self.layout
@@ -185,7 +202,14 @@ class TableModel(QAbstractTableModel):
                 return help_tooltip(self.controller.help_for(ptr), ptr)
             return None
         if orientation == Qt.Horizontal:
-            return self.layout.columns[section] if section < len(self.layout.columns) else None
+            if section >= len(self.layout.columns):
+                return None
+            key = self.layout.columns[section]
+            if self.layout.mode == "objects":  # the unit in the header, so the cells hold only numbers
+                info = self.controller.help_for(jp.child(jp.child(self.layout.base, 0), key))
+                if info is not None and info.unit:
+                    return f"{key} ({info.unit})"
+            return key
         if self.layout.mode in ("objects", "scalars"):
             return str(self.absolute_row(section) + 1)  # visual index starts at 1
         return None
@@ -213,8 +237,8 @@ class TableModel(QAbstractTableModel):
             return self.pointer_at(r, c)
         if role == Qt.DecorationRole and not (self.layout.mode == "object" and c == 0):
             ref = self.reference_at(r, c)
-            if ref is not None and ref.dangling:
-                return icons.status_icon("warning")
+            if (ref is not None and ref.dangling) or self.problems(self.pointer_at(r, c)):
+                return icons.status_icon("warning")  # the message is in the tooltip
             return None
         if role == Qt.ToolTipRole:
             ptr = self.pointer_at(r, c)
@@ -224,6 +248,9 @@ class TableModel(QAbstractTableModel):
             ref = self.reference_at(r, c)
             if ref is not None:
                 tip += "<br><br>" + html.escape(reference_note(ref))
+            for message in self.problems(ptr)[:MAX_CELL_PROBLEMS]:
+                short = message if len(message) <= MAX_PROBLEM_CHARS else message[:MAX_PROBLEM_CHARS - 1] + "…"
+                tip += f"<br><br><b>{html.escape(tr('table.problem'))}</b> {html.escape(short)}"
             return tip
         if role == Qt.ForegroundRole:
             ref = self.reference_at(r, c) if not (self.layout.mode == "object" and c == 0) else None

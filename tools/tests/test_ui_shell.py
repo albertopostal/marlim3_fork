@@ -509,7 +509,9 @@ def test_plot_copy_image_and_data(chart, tmp_path):
     assert lines[0].split("\t") == ["Pressão · x", "Pressão · y", "Temperatura · x", "Temperatura · y"]
     assert lines[1].split("\t") == ["0", "10", "0", "1"] and len(lines) == 4
     out = tmp_path / "c.csv"
-    chart.write_csv(str(out))
+    from marlim3_ui.ui import plot_menu
+
+    plot_menu.write_csv(str(out), chart.table())
     assert out.read_text(encoding="utf-8").splitlines()[2] == "1;20;1;2"
 
 
@@ -543,7 +545,7 @@ def test_plot_modes_grid_crosshair_and_log(chart):
     chart.set_grid(False)
     assert not chart.grid_on
     chart.set_crosshair(True)
-    assert "Pressão: 20" in chart.readout(1.1)
+    assert "Pressão: 20" in chart.crosshair.readout(1.1)
     chart.set_crosshair(False)
     chart.set_log_y(True)
     assert chart.getPlotItem().getAxis("left").logMode
@@ -1375,12 +1377,12 @@ def test_tramo_panels_menu_lists_the_panes_of_each_view(window, models):
     assert not hasattr(tab, "explorer_btn") and not hasattr(tab, "inspector_btn")  # no toggle texts any more
 
     def titles():
-        tab._fill_panels()
+        tab.view_bar.fill_panels()
         return [a.text() for a in tab.panels_menu.actions() if a.isCheckable()]
 
     assert titles() == [tab.xy.xy.raw_title, tab.xy.ambient.raw_title, tab.tree.raw_title, tab.table.raw_title,
                         tab.inspector.raw_title]
-    tab._fill_panels()
+    tab.view_bar.fill_panels()
     next(a for a in tab.panels_menu.actions() if a.text() == tab.xy.ambient.raw_title).trigger()
     assert tab.xy.split.is_collapsed("ambient")
     next(a for a in tab.panels_menu.actions() if a.text() == main_window.tr("panel.showAll")).trigger()

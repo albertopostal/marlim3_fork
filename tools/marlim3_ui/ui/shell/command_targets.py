@@ -1,6 +1,7 @@
 """What the commands run: the methods ``app/commands.py`` names, and ``state()`` they are enabled by.
 
-``CommandTargets`` is a mixin of ``MainWindow``: every menu item, shortcut and toolbar button
+``CommandTargets`` (``FileTargets``, ``RunTargets`` and ``AppTargets``) is a mixin of
+``MainWindow``: every menu item, shortcut and toolbar button
 calls one of these methods on the window (see ``ui/command_actions.py``).
 """
 
@@ -23,77 +24,8 @@ from ..live import broadcast_theme
 from .palette import CommandPalette
 
 
-class CommandTargets:
-    def state(self, tab: DocumentTab | None = None) -> AppState:
-        """What the commands' enabled and checked states depend on, for ``tab`` (default: the current one)."""
-        tab = tab if tab is not None else self.current_tab()
-        doc = tab.docs.doc if tab is not None else None
-        runs = tab.runs if tab is not None else self.runs
-        job = runs.current_job() if tab is not None else None
-        bottom = getattr(self, "bottom", None)
-        return AppState(
-            has_tab=tab is not None, has_doc=doc is not None, has_path=bool(tab is not None and tab.path),
-            dirty=bool(tab is not None and tab.is_dirty_now()),
-            any_dirty=any(t.is_dirty_now() for t in self.documents.all_tabs()),
-            can_undo=bool(doc and doc.can_undo), can_redo=bool(doc and doc.can_redo),
-            can_sort=bool(doc and doc.visual_ok and tab.docs.schema), can_run=bool(runs.can_run()[0]),
-            running=bool(job and results_mod.is_active(job.state) and job.state != "stopping"),
-            has_results=bool(tab is not None and tab.runs.result_folder()), has_closed=bool(self.workspace.closed),
-            tab_count=self.documents.count(), tab_index=self.documents.indexOf(tab) if tab is not None else -1,
-            explorer=bool(tab is not None and tab.panel_visible("explorer")),
-            inspector=bool(tab is not None and tab.panel_visible("inspector")),
-            bottom=bool(bottom is not None and bottom.isVisibleTo(self)), theme=theme.mode(),
-            language=i18n.language(), restore_session=self.restore_enabled(), full_screen=self.isFullScreen())
-
-    def undo(self) -> None:
-        self.docs.undo()
-
-    def redo(self) -> None:
-        self.docs.redo()
-
-    def sort_by_schema(self) -> None:
-        self.docs.sort_by_schema()
-
-    def reload_current(self) -> None:
-        self.docs.reload()
-
-    def set_restore_enabled(self, on: bool) -> None:
-        self.prefs.set(pref.RESTORE_SESSION, bool(on))
-
-    def toggle_full_screen(self) -> None:
-        self.showNormal() if self.isFullScreen() else self.showFullScreen()
-
-    def stop_current(self) -> None:
-        self.runs.stop()
-
-    def stop_all(self) -> None:
-        self.svc.jobs.stop_all()
-
-    def export_tplppl_current(self) -> None:
-        self.runs.export_tplppl(self)
-
-    def open_current_external(self) -> None:
-        if self.current_tab() is not None:
-            self.current_tab().open_external()
-
-    def reveal_current(self) -> None:
-        if self.current_tab() is not None:
-            self.current_tab().reveal()
-
-    def open_logs(self) -> None:
-        errors.open_log_folder()
-
-    def save_tab(self, tab: DocumentTab) -> None:
-        tab.save()
-
-    def copy_tab_path(self, tab: DocumentTab) -> None:
-        QApplication.clipboard().setText(str(tab.path))
-
-    def reveal_tab(self, tab: DocumentTab) -> None:
-        tab.reveal()
-
-    def open_tab_external(self, tab: DocumentTab) -> None:
-        tab.open_external()
+class FileTargets:
+    """Open, save and the file of a tab."""
 
     def open_dialog(self) -> None:
         recent = self.recent_files()
@@ -127,13 +59,8 @@ class CommandTargets:
         tab.docs.error.disconnect(collect)
         self._remember(tab.path)
         self.add_tab(tab, focus=focus)
-        tab.check_unreconciled()
+        tab.messages.check_unreconciled()
         return tab
-
-    def add_results_dialog(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self, tr("start.addResults"), str(Path.home()))
-        if folder:
-            self.show_results([Path(folder)])
 
     def new_window(self, path: str | Path | None = None) -> QMainWindow:
         w = type(self)(self.prefs)
@@ -157,6 +84,42 @@ class CommandTargets:
                 return False
         return True
 
+    def save_tab(self, tab: DocumentTab) -> None:
+        tab.save()
+
+    def copy_tab_path(self, tab: DocumentTab) -> None:
+        QApplication.clipboard().setText(str(tab.path))
+
+    def reveal_tab(self, tab: DocumentTab) -> None:
+        tab.files.reveal()
+
+    def open_tab_external(self, tab: DocumentTab) -> None:
+        tab.files.open_external()
+
+    def open_current_external(self) -> None:
+        if self.current_tab() is not None:
+            self.current_tab().files.open_external()
+
+    def reveal_current(self) -> None:
+        if self.current_tab() is not None:
+            self.current_tab().files.reveal()
+
+    def reload_current(self) -> None:
+        self.docs.reload()
+
+    def undo(self) -> None:
+        self.docs.undo()
+
+    def redo(self) -> None:
+        self.docs.redo()
+
+    def sort_by_schema(self) -> None:
+        self.docs.sort_by_schema()
+
+
+class RunTargets:
+    """Running, the batch, results and the engine."""
+
     def run_current(self) -> None:
         tab = self.current_tab()
         if tab is not None:
@@ -168,6 +131,15 @@ class CommandTargets:
             tab.banner.show_message("error", why)
             return
         tab.runs.run(tab)
+
+    def stop_current(self) -> None:
+        self.runs.stop()
+
+    def stop_all(self) -> None:
+        self.svc.jobs.stop_all()
+
+    def export_tplppl_current(self) -> None:
+        self.runs.export_tplppl(self)
 
     def add_tab_to_batch(self, tab: DocumentTab) -> None:
         if tab.path is None:
@@ -194,8 +166,55 @@ class CommandTargets:
         self.show_page("results")
         self.results.show_folders(folders)
 
+    def add_results_dialog(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, tr("start.addResults"), str(Path.home()))
+        if folder:
+            self.show_results([Path(folder)])
+
     def configure_engine(self) -> None:
         self.open_preferences("engines")
+
+    def set_engine(self, engine_id: str | None) -> None:
+        self.engine_id = engine_id
+        for t in self.documents.all_tabs():
+            t.runs.set_engine(engine_id)
+        self._idle_runs.set_engine(engine_id)
+        self._update_toolbar()
+        self._update_status_bar()
+
+
+class AppTargets:
+    """The state commands are enabled by, appearance, language and help."""
+
+    def state(self, tab: DocumentTab | None = None) -> AppState:
+        """What the commands' enabled and checked states depend on, for ``tab`` (default: the current one)."""
+        tab = tab if tab is not None else self.current_tab()
+        doc = tab.docs.doc if tab is not None else None
+        runs = tab.runs if tab is not None else self.runs
+        job = runs.current_job() if tab is not None else None
+        bottom = getattr(self, "bottom", None)
+        return AppState(
+            has_tab=tab is not None, has_doc=doc is not None, has_path=bool(tab is not None and tab.path),
+            dirty=bool(tab is not None and tab.is_dirty_now()),
+            any_dirty=any(t.is_dirty_now() for t in self.documents.all_tabs()),
+            can_undo=bool(doc and doc.can_undo), can_redo=bool(doc and doc.can_redo),
+            can_sort=bool(doc and doc.visual_ok and tab.docs.schema), can_run=bool(runs.can_run()[0]),
+            running=bool(job and results_mod.is_active(job.state) and job.state != "stopping"),
+            has_results=bool(tab is not None and tab.runs.result_folder()), has_closed=bool(self.workspace.closed),
+            tab_count=self.documents.count(), tab_index=self.documents.indexOf(tab) if tab is not None else -1,
+            explorer=bool(tab is not None and tab.panel_visible("explorer")),
+            inspector=bool(tab is not None and tab.panel_visible("inspector")),
+            bottom=bool(bottom is not None and bottom.isVisibleTo(self)), theme=theme.mode(),
+            language=i18n.language(), restore_session=self.restore_enabled(), full_screen=self.isFullScreen())
+
+    def set_restore_enabled(self, on: bool) -> None:
+        self.prefs.set(pref.RESTORE_SESSION, bool(on))
+
+    def toggle_full_screen(self) -> None:
+        self.showNormal() if self.isFullScreen() else self.showFullScreen()
+
+    def open_logs(self) -> None:
+        errors.open_log_folder()
 
     def open_preferences(self, section: str | None = None) -> None:
         self.docs.flush()
@@ -241,10 +260,6 @@ class CommandTargets:
     def about(self) -> None:
         QMessageBox.about(self, tr("menu.about"), f"<b>Marlim 3</b> · {__version__}<br>{tr('about.text')}")
 
-    def set_engine(self, engine_id: str | None) -> None:
-        self.engine_id = engine_id
-        for t in self.documents.all_tabs():
-            t.runs.set_engine(engine_id)
-        self._idle_runs.set_engine(engine_id)
-        self._update_toolbar()
-        self._update_status_bar()
+
+class CommandTargets(FileTargets, RunTargets, AppTargets):
+    """Every method a command names."""
