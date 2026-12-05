@@ -344,22 +344,21 @@ read it. The application is *Marlim 3* (organization *Marlim3*, desktop file
 `settings.json` and the data folder of the earlier name *Marlim3 UI* are copied once
 (the old copies stay, for an older version still installed).
 
-**Installer.** `packaging/marlim3-ui.iss` (Inno Setup 6) wraps the bundle:
-Start-menu entry, optional desktop icon, the `.mr3` association (the in-app offer
-stays for portable copies) and an uninstaller; per-user by default, all users on
-request.
+**Portable version.** The *Desktop UI portable* workflow
+(`.github/workflows/ui-installer.yml`; on version tags, weekly, by hand, and on
+pushes and pull requests that touch `packaging/` or the workflow) builds the
+bundle, smoke-starts it and uploads it as a zip (artifact
+`Marlim3-UI-windows-portable`, file `Marlim3-UI-<version>-windows-portable.zip`).
+Unzip anywhere and run `Marlim3-UI\Marlim3-UI.exe`; nothing is installed, and the
+`.mr3` association is offered from inside the app. Settings still go to the user
+profile, not beside the executable. The executable is signed when the repository
+has the secrets `WINDOWS_CERT_PFX` (a base64 `.pfx`) and `WINDOWS_CERT_PASSWORD`;
+without them it is unsigned (SmartScreen asks once: *More info › Run anyway*) and
+the run says so in a warning.
 
-```bat
-iscc /DAppVersion=3.10.3 tools\marlim3_ui\packaging\marlim3-ui.iss
-```
-
-The *Desktop UI installer* workflow (`.github/workflows/ui-installer.yml`; on
-version tags, weekly, by hand, and on pull requests that touch `packaging/`)
-builds the bundle, smoke-starts it, builds the installer and uploads it
-(artifact `Marlim3-UI-windows-installer`). It signs the executable, the
-uninstaller and the installer when the repository has the secrets
-`WINDOWS_CERT_PFX` (a base64 `.pfx`) and `WINDOWS_CERT_PASSWORD`; without them it
-builds an unsigned installer and says so in a warning.
+`packaging/marlim3-ui.iss` (Inno Setup 6) can still wrap the bundle into an
+installer by hand (`iscc /DAppVersion=3.10.3 tools\marlim3_ui\packaging\marlim3-ui.iss`);
+CI no longer builds it.
 
 **Update check.** *Ajuda › Procurar atualizações ao iniciar* is off by default.
 When on, each start makes one request to the GitHub releases API of

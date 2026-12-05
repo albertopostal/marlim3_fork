@@ -1,9 +1,9 @@
-name: Desktop UI installer
+name: Desktop UI portable
 
-# Windows build of the desktop interface: PyInstaller folder, a smoke start, the Inno Setup installer,
-# and signing of the executable, the uninstaller and the installer when a code-signing certificate is
-# configured (repository secrets WINDOWS_CERT_PFX, base64 of a .pfx, and WINDOWS_CERT_PASSWORD).
-# Without them the installer is built unsigned and the run says so.
+# Windows portable build of the desktop interface: the PyInstaller folder, a smoke start, and a zip of the
+# folder to unpack and run (no installer). The executable is signed when a code-signing certificate is
+# configured (repository secrets WINDOWS_CERT_PFX, base64 of a .pfx, and WINDOWS_CERT_PASSWORD); without
+# them it is unsigned (Windows SmartScreen asks once: More info, Run anyway) and the run says so.
 
 on:
   pull_request:
@@ -12,9 +12,14 @@ on:
     paths:
       - "tools/marlim3_ui/packaging/**"
       - ".github/workflows/ui-installer.yml"
-  push:
+  push:  # any branch that changes the packaging; every v* tag (GitHub does not path-filter tags)
+    branches:
+      - "**"
     tags:
       - "v*"
+    paths:
+      - "tools/marlim3_ui/packaging/**"
+      - ".github/workflows/ui-installer.yml"
   schedule:
     - cron: "41 4 * * 1"  # weekly
   workflow_dispatch:
@@ -33,8 +38,8 @@ env:
   MARLIM3_SKIP_EXECUTABLE_RESOLUTION: "1"
 
 jobs:
-  installer:
-    name: Windows installer
+  portable:
+    name: Windows portable
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -94,43 +99,25 @@ jobs:
           & $env:SIGNTOOL sign /f "$env:RUNNER_TEMP\cert.pfx" /p $env:CERT_PASSWORD /fd SHA256
           /tr http://timestamp.digicert.com /td SHA256 dist\Marlim3-UI\Marlim3-UI.exe
 
-      - name: Install Inno Setup
+      - name: Portable zip
         run: |
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
-
-      - name: Installer
-        env:
-          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
-        run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          $isccArgs = @("/DAppVersion=${{ steps.version.outputs.value }}")
-          if ($env:HAS_CERT -eq 'true') {
-            $isccArgs += "/DSign"
-            $isccArgs += "/Ssigntool=`"$env:SIGNTOOL`" sign /f `"$env:RUNNER_TEMP\cert.pfx`" /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `$f"
-          }
-          & $iscc @isccArgs tools\marlim3_ui\packaging\marlim3-ui.iss
-          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
-
-      - name: Sign the installer
-        if: env.HAS_CERT == 'true'
-        env:
-          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
-        run: >
-          & $env:SIGNTOOL sign /f "$env:RUNNER_TEMP\cert.pfx" /p $env:CERT_PASSWORD /fd SHA256
-          /tr http://timestamp.digicert.com /td SHA256 dist\Marlim3-UI-${{ steps.version.outputs.value }}-setup.exe
+          $zip = "dist\Marlim3-UI-${{ steps.version.outputs.value }}-windows-portable.zip"
+          Compress-Archive -Path dist\Marlim3-UI -DestinationPath $zip -CompressionLevel Optimal
+          Write-Host "$zip $([math]::Round((Get-Item $zip).Length / 1MB, 1)) MB"
 
       - name: Unsigned build notice
         if: env.HAS_CERT != 'true'
-        run: Write-Host "::warning::No code-signing certificate configured (WINDOWS_CERT_PFX); the installer is unsigned."
+        run: Write-Host "::warning::No code-signing certificate configured (WINDOWS_CERT_PFX); the portable executable is unsigned."
 
       - name: Remove the certificate
         if: always()
         run: Remove-Item -ErrorAction SilentlyContinue "$env:RUNNER_TEMP\cert.pfx"
 
-      - name: Upload installer
+      - name: Upload portable zip
         uses: actions/upload-artifact@v6
         with:
-          name: Marlim3-UI-windows-installer
-          path: dist/Marlim3-UI-*-setup.exe
+          name: Marlim3-UI-windows-portable
+          path: dist/Marlim3-UI-*-windows-portable.zip
           retention-days: 30
           if-no-files-found: error
+          compression-level: 0  # already a zip
