@@ -2,11 +2,12 @@
 
 Layout (Tramo)::
 
+    timeline (every change over simulated time on one line, and the run's progress)
     banner (parse errors, run messages; only while there is one)
     ┌XY (controls + plot)──┐┌Árvore──┐┌Edição───┐
     │                      ││        ││         │
     ├Ambiente──────────────┤├────────┴┴─────────┤
-    ├Linha do tempo────────┤│ Ajuda Contextual  │
+    │                      ││ Ajuda Contextual  │
     └──────────────────────┘└───────────────────┘
 
 The view switcher (Tramo · Tabela · Resumo · Texto · Seções, ▥ and ⋯) is ``view_bar``: the
@@ -43,6 +44,7 @@ from .document_parts import (  # noqa: F401 - VIEW_KEYS, DEFAULT_SIZES and revea
     reveal_in_folder,
 )
 from .edit.text_view import TextView
+from .edit.timeline import TimelineBar
 from .edit.views import SectionsView, SummaryView
 from .edit.xy_full import FullXYView
 from .inspector import InspectorPanel
@@ -59,14 +61,14 @@ WORKBENCH_VIEWS = ("overview", "table")  # views that show Árvore, Edição and
 
 
 class OverviewView(Retranslatable, QWidget):
-    """Tramo: XY + Ambiente + Linha do tempo on the left and the workbench slot on the right."""
+    """Tramo: XY + Ambiente on the left and the workbench slot on the right."""
 
     def __init__(self, docs, runs, tab: QWidget, parent: QWidget | None = None):
         super().__init__(parent)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        self.full = FullXYView(docs, runs)
+        self.full = FullXYView(docs)
         self.xy = self.full.xy
         self.slot = _Slot()
         self.split = QSplitter(Qt.Orientation.Horizontal)
@@ -138,6 +140,13 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.panels_btn, self.panels_menu = self.view_bar.panels_btn, self.view_bar.panels_menu
         self.more_btn, self.more_menu = self.view_bar.more_btn, self.view_bar.more_menu
 
+        # the timeline: the whole width of the tab, above every view
+        self.timeline = TimelineBar(self.docs, self.runs)
+        strip = QWidget()
+        sl = QVBoxLayout(strip)
+        sl.setContentsMargins(12, 2, 12, 0)
+        sl.addWidget(self.timeline)
+        lay.addWidget(strip)
         self.banner = Banner()
         lay.addWidget(BannerSlot(self.banner, (12, 8, 12, 0)))
 
@@ -185,7 +194,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
 
         body = QWidget()
         bl = QVBoxLayout(body)
-        bl.setContentsMargins(12, 8, 12, 12)
+        bl.setContentsMargins(12, 4, 12, 12)
         bl.addWidget(self.views)
         lay.addWidget(body, 1)
 

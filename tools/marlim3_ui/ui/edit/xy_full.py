@@ -1,4 +1,4 @@
-"""Tramo › XY (spec §6.2, §6.4, §6.5): controls, projections, colouring, ambient chart, PNG/SVG, timeline."""
+"""Tramo › XY (spec §6.2, §6.4, §6.5): controls, projections, colouring, ambient chart, PNG/SVG."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from ...core import ambient, geometry
 from ...core.i18n import tr
 from ..charts import MultiAxisPlot, series_color
 from ..overview.xy_view import XYOptions, XYPanel
-from .timeline import TimelinePanel
 from ..plotting import save_image_dialog, submenu
 from ..components.icon_label import IconLabel
 from ..components.multi_select import MultiSelect
@@ -106,11 +105,9 @@ class AmbientChart(Retranslatable, LazyRefresh, Panel):
 
 
 class FullXYView(Retranslatable, Themed, QWidget):
-    """XY with its controls above the plot, the ambient chart and the timeline below; each pane collapses.
+    """XY with its controls above the plot, and the ambient chart below; both panes collapse."""
 
-    ``runs`` (the tab's ``RunController``) lets the timeline follow the run of the case."""
-
-    def __init__(self, controller, runs=None, parent: QWidget | None = None):
+    def __init__(self, controller, parent: QWidget | None = None):
         super().__init__(parent)
         self.controller = controller
         self.options = XYOptions()
@@ -165,8 +162,6 @@ class FullXYView(Retranslatable, Themed, QWidget):
         self.split = PaneSplitter(Qt.Orientation.Vertical)
         self.split.add_pane("xy", self.xy, 3)
         self.split.add_pane("ambient", self.ambient, 2)
-        self.timeline = TimelinePanel(controller, runs)
-        self.split.add_pane("timeline", self.timeline, 1)
         lay.addWidget(self.split, 1)
         for w in (self.prod_cb, self.serv_cb, self.mirror_cb, self.cells_cb, self.equal_cb):
             w.toggled.connect(self._changed)  # check boxes and the ⋯ menu's checkable actions alike

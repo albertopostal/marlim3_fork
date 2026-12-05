@@ -1,4 +1,4 @@
-"""Tramo › Linha do tempo: the changes of a model over time and the progress of a run.
+"""The timeline strip at the top of a model tab: the changes over time and the progress of a run.
 
 Run: ``QT_QPA_PLATFORM=offscreen pytest tools/tests/test_ui_timeline.py``
 """
@@ -145,7 +145,8 @@ def window(qtbot, prefs):
     w = MainWindow(prefs)
     w.resize(1700, 1000)
     w.show()
-    return w
+    yield w
+    w.hide()  # its deletion waits for the event loop: out of the way of the next test's mouse
 
 
 @pytest.fixture
@@ -160,65 +161,93 @@ def _timeline(window, model, qtbot):
 
     tab = window.open_path(model)
     QApplication.processEvents()
-    panel = tab.xy.timeline
-    tab.xy.split.setSizes([200, 100, 500])
-    qtbot.waitUntil(lambda: bool(panel.canvas.markers), timeout=5000)
-    return tab, panel
+    bar = tab.timeline
+    qtbot.waitUntil(lambda: bool(bar.canvas.markers), timeout=5000)
+    return tab, bar
 
 
-def test_pane_shows_one_row_per_object_with_merged_symbols(window, model, qtbot):
-    tab, panel = _timeline(window, model, qtbot)
-    canvas = panel.canvas
-    assert tab.xy.split.panes["timeline"] is panel and panel.isVisible()
+def _marker_of(canvas, key):
+    """The first symbol holding a change of the object ``key``, and that object's index."""
+    k = next(i for i, t in enumerate(canvas.timeline.tracks) if t.key == key)
+    return next(m for m in canvas.markers if k in m.tracks()), k
+
+
+def test_one_line_the_width_of_the_tab_at_its_top(window, model, qtbot):
+    from marlim3_ui.ui.edit import timeline as tw
+
+    tab, bar = _timeline(window, model, qtbot)
+    canvas = bar.canvas
+    assert bar.isVisible() and bar.height() == tw.HEIGHT  # a thin strip
+    assert bar.width() > 0.9 * tab.width()  # as wide as the tab
+    assert bar.mapTo(tab, bar.rect().topLeft()).y() < tab.views.mapTo(tab, tab.views.rect().topLeft()).y()
+    for view in ("table", "text"):  # above every view, not only Tramo
+        tab.show_view(view)
+        assert bar.isVisible()
+    tab.show_view("overview")
+    assert "timeline" not in tab.xy.split.panes
     assert len(canvas.timeline.tracks) == 8
-    assert "18" in panel.summary.text() and "8" in panel.summary.text()
-    # every change is drawn, alone or merged with the ones close to it
-    assert sum(len(m.changes) for m in canvas.markers) == canvas.timeline.change_count
-    choke = next(r for r, k in enumerate(canvas.timeline.tracks) if k.key == "chokeSup")
-    merged = [m for m in canvas.markers if m.row == choke and len(m.changes) > 1]
-    assert merged  # 7000 → 7065 and 8000 → 8065 are closer than a symbol at the full view
-    # zooming in on them separates them
-    canvas.view = (6900.0, 8200.0)
+    assert "18" in canvas.summary and "8" in canvas.summary
+    # every change is drawn once, alone or merged with the ones close to it, whatever its object
+    assert sum(len(m.items) for m in canvas.markers) == canvas.timeline.change_count
+    together = max(canvas.markers, key=lambda m: len(m.tracks()))
+    assert len(together.tracks()) == 5  # gasInj, bcs, master1, master2 and chokeSup all start at 7000 s
+    assert {c.start for _k, c in together.items} == {7000.0}
+    # changes merged only because they are close apart when zoomed in
+    near = next(m for m in canvas.markers if len({c.start for _k, c in m.items}) > 1)
+    starts = sorted({c.start for _k, c in near.items})
+    canvas.view = (starts[0] - 1, starts[-1] + 1)
     canvas._layout()
-    assert all(len(m.changes) == 1 for m in canvas.markers if m.row == choke)
+    assert len([m for m in canvas.markers if starts[0] - 1 <= canvas.t_at(m.x) <= starts[-1] + 1]) == len(starts)
     canvas.fit()
     assert canvas.view[0] < 0 < 50001 < canvas.view[1]
 
 
-def test_hover_shows_the_whole_schedule_at_once_and_click_selects(window, model, qtbot):
+def test_hover_shows_the_whole_schedules_at_once_and_click_selects(window, model, qtbot):
     from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
     from PySide6.QtGui import QMouseEvent
     from PySide6.QtWidgets import QApplication, QToolTip
 
-    tab, panel = _timeline(window, model, qtbot)
-    canvas = panel.canvas
-    row = next(r for r, k in enumerate(canvas.timeline.tracks) if k.key == "master1")
-    marker = next(m for m in canvas.markers if m.row == row)
-    tip = canvas.tooltip_at(QPointF(marker.x, canvas.row_y(row)))
-    assert "master1" in tip and "abertura" in tip and "35060" in tip  # every row of the schedule
-    assert "7000" in tip and "7065" in tip and "background" in tip  # the hovered change is marked
-    assert "abertura" in canvas.tooltip_at(QPointF(40, canvas.row_y(row)))  # the row label too
-    assert canvas.tooltip_at(QPointF(marker.x, 2)) == ""  # the axis: nothing
-    pos = QPoint(int(marker.x), int(canvas.row_y(row)))
+    from marlim3_ui.ui.edit import timeline as tw
+
+    tab, bar = _timeline(window, model, qtbot)
+    canvas = bar.canvas
+    canvas.view = (400.0, 700.0)  # the separator closes at 500 s, alone
+    canvas._layout()
+    marker, _k = _marker_of(canvas, "separador")
+    assert len(marker.items) == 1
+    at = QPointF(marker.x, tw.LINE_Y)
+    tip = canvas.tooltip_at(at)
+    assert "separador" in tip and "pressao" in tip and "4060" in tip  # every row of the schedule
+    assert "500" in tip and "560" in tip and "background" in tip  # the hovered change is marked
+    assert canvas.tooltip_at(QPointF(marker.x, 2)) == canvas.summary  # off the symbols: the summary
+    pos = at.toPoint()
     qtbot.mouseMove(canvas, pos)
-    qtbot.waitUntil(lambda: QToolTip.isVisible() and "master1" in QToolTip.text(), timeout=2000)
+    qtbot.waitUntil(lambda: QToolTip.isVisible() and "separador" in QToolTip.text(), timeout=2000)
     # the hovered symbol is highlighted (sent to the canvas: offscreen, the tooltip opens under the pointer)
     move = QMouseEvent(QEvent.Type.MouseMove, QPointF(pos), canvas.mapToGlobal(QPointF(pos)), Qt.MouseButton.NoButton,
                        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
     QApplication.sendEvent(canvas, move)
-    assert canvas.hover == (row, canvas.markers.index(marker))
+    assert canvas.hover == canvas.markers.index(marker)
     qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=pos)
-    assert tab.docs.selection == "/master1"
-    pig = next(r for r, k in enumerate(canvas.timeline.tracks) if k.key == "pig")
-    m = next(m for m in canvas.markers if m.row == pig)
-    assert "20000" in canvas.tooltip_at(QPointF(m.x, canvas.row_y(pig)))
+    assert tab.docs.selection == "/separador"
+    # a merged symbol lists the schedules of each of its objects
+    canvas.fit()
+    merged = max(canvas.markers, key=lambda m: len(m.tracks()))
+    tip = canvas.tooltip_at(QPointF(merged.x, tw.LINE_Y))
+    shown = min(len(merged.tracks()), tw.MAX_TIP_OBJECTS)
+    assert tip.count("<hr>") >= shown - 1
+    assert all(canvas.timeline.tracks[k].label in tip for k in merged.tracks()[:shown])
+    assert ("1" in tip and ("more" in tip or "mais" in tip)) == (len(merged.tracks()) > tw.MAX_TIP_OBJECTS)
+    pig, _k = _marker_of(canvas, "pig")
+    assert "20000" in canvas.tooltip_at(QPointF(pig.x, tw.LINE_Y))
+    assert canvas.tooltip_at(QPointF(pig.x, QPoint(0, 0).y())) == canvas.summary
 
 
 def test_wheel_and_keys_zoom_and_pan(window, model, qtbot):
     from PySide6.QtCore import Qt
 
-    _tab, panel = _timeline(window, model, qtbot)
-    canvas = panel.canvas
+    _tab, bar = _timeline(window, model, qtbot)
+    canvas = bar.canvas
     width = canvas.view[1] - canvas.view[0]
     canvas.zoom(0.5, canvas.x_at(10000))
     assert canvas.view[1] - canvas.view[0] == pytest.approx(width / 2)
@@ -229,23 +258,25 @@ def test_wheel_and_keys_zoom_and_pan(window, model, qtbot):
     assert canvas.view[0] > before[0]
     qtbot.keyClick(canvas, Qt.Key.Key_0)
     assert canvas.view[1] - canvas.view[0] == pytest.approx(width)
-    panel.fit_btn.click()
+    canvas.zoom(0.5)
+    bar.fit_btn.click()
     assert canvas.view[1] - canvas.view[0] == pytest.approx(width)
 
 
 def test_edits_update_and_english_keys_explain(window, model, qtbot):
     from marlim3_ui.core import jsonpointer as jp
 
-    tab, panel = _timeline(window, model, qtbot)
-    before = panel.canvas.timeline.change_count
+    tab, bar = _timeline(window, model, qtbot)
+    before = bar.canvas.timeline.change_count
     tab.docs.replace(jp.join(["master1", "abertura"]), [1, 1, 1, 1, 1])  # no longer closes
-    qtbot.waitUntil(lambda: panel.canvas.timeline.change_count == before - 2, timeout=5000)
-    assert "master1" not in [k.key for k in panel.canvas.timeline.tracks]
+    qtbot.waitUntil(lambda: bar.canvas.timeline.change_count == before - 2, timeout=5000)
+    assert "master1" not in [k.key for k in bar.canvas.timeline.tracks]
     english = model.with_name("en.mr3")
     english.write_text(json.dumps({"system": "MULTIFASICO", "time": {"finalTime": 10}}), encoding="utf-8")
     tab2 = window.open_path(english)
-    qtbot.waitUntil(lambda: tab2.xy.timeline.summary.kind() == "info", timeout=5000)
-    assert not tab2.xy.timeline.canvas.timeline.tracks
+    qtbot.waitUntil(lambda: "português" in tab2.timeline.canvas.message
+                    or "Portuguese" in tab2.timeline.canvas.message, timeout=5000)
+    assert not tab2.timeline.canvas.timeline.tracks and not tab2.timeline.fit_btn.isVisible()
 
 
 FAKE = """#!{python}
@@ -277,13 +308,13 @@ def test_run_progress_follows_the_engine_output(window, model, qtbot, tmp_path):
     exe.write_text(FAKE.format(python=sys.executable))
     exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
     services().apply_settings(settings_mod.Settings(engines=[settings_mod.Engine("a", "A", str(exe), default=True)]))
-    tab, panel = _timeline(window, model, qtbot)
-    assert panel.canvas.run is None
+    tab, bar = _timeline(window, model, qtbot)
+    assert bar.canvas.run is None and not bar.progress.isVisible()
     tab.runs.run(window)
-    qtbot.waitUntil(lambda: panel.canvas.run is not None and panel.canvas.run.time == 25000.0, timeout=20000)
-    assert panel.canvas.run.state == "running"
-    assert "50%" in panel.progress.text() and panel.progress.kind() == "info"
+    qtbot.waitUntil(lambda: bar.canvas.run is not None and bar.canvas.run.time == 25000.0, timeout=20000)
+    assert bar.canvas.run.state == "running"
+    assert "50%" in bar.progress.text() and bar.progress.kind() == "info"
     job = tab.runs.current_job()
     qtbot.waitUntil(lambda: services().jobs.jobs[job.id].state == "completed", timeout=20000)
-    qtbot.waitUntil(lambda: panel.canvas.run is not None and panel.canvas.run.state == "completed", timeout=5000)
-    assert panel.canvas.run.time == 25000.0 and panel.progress.kind() == "success"
+    qtbot.waitUntil(lambda: bar.canvas.run is not None and bar.canvas.run.state == "completed", timeout=5000)
+    assert bar.canvas.run.time == 25000.0 and bar.progress.kind() == "success"

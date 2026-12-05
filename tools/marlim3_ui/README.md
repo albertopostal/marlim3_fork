@@ -45,27 +45,28 @@ files, commands and the current model's JSON paths; Ctrl+Shift+P opens it on
 commands (`>`), and `/` or `@` searches paths. Matching is fuzzy and ignores case
 and accents.
 
-- Each model opens in its own tab under **Modelos**, on **Tramo**. The views
+- Each model opens in its own tab under **Modelos**, on **Tramo**.
+  - The **linha do tempo** runs along the top of the tab, above every view: one thin line as
+    wide as the tab, with every change of the model over simulated time on it (valves, chokes,
+    ESPs, sources, the separator, the time step, the pig launch). Each change is its object's
+    XY symbol where the change begins, over a bar for the ramp to the next row of its `tempo`
+    table; symbols closer than their size (or at the same instant) merge into one with a
+    count. Hovering a symbol shows at once the whole schedule of each object in it, the rows
+    of that change marked; a click selects the object. The wheel zooms the time axis
+    (Shift+wheel pans), dragging pans, a double click or the fit button shows the whole
+    simulation; the dashed tick is `tempoFinal`. While the case runs, the line fills up to the
+    time the engine has reached (the `Tempo=` lines on its output), with the time and
+    percentage at the right; after the run the mark stays where it stopped, coloured by the
+    outcome. Models with Portuguese keys only, as for the XY. The views
   (**Tramo**, **Tabela**, **Resumo**, **Texto**, **Seções transversais**, then
   **▥** and **⋯**) sit in the tab strip beside the tabs, so they take no row of
   their own.
   - **Tramo** (formerly *Visão Geral*): on the left the **XY** (projections, colouring, cell boundaries,
     PNG/SVG) over the **Condições ambientais e paredes** chart (its **Séries ▾**
-    menu chooses the curves, shown as removable chips) and the **Linha do tempo**; on the right
+    menu chooses the curves, shown as removable chips); on the right
     the **Árvore** (JSON tree) and the **Edição** (table) side by side, with
     the **Ajuda Contextual** (card of the selected property and the schema
     property list with descriptions) below them.
-  - **Linha do tempo**: one row for each object whose schedule changes over simulated time
-    (valves, chokes, ESPs, sources, the separator, the time step, the pig launch), with
-    its XY symbol at each change and a bar for the ramp between two rows of its `tempo`
-    table. Hovering a symbol shows the object's whole schedule at once, with the rows of
-    that change marked; a click selects the object. Changes closer together than a symbol
-    merge into one with a count. The wheel zooms the time axis (Shift+wheel pans), dragging
-    pans, a double click or the fit button shows the whole simulation; the dashed line is
-    `tempoFinal`. While the case runs, the rows fill up to the time the engine has reached
-    (the `Tempo=` lines on its output), with the time and percentage in the pane's header;
-    after the run the line stays where it stopped, coloured by the outcome. Models with
-    Portuguese keys only, as for the XY.
   - Tramo follows the window's width: three columns from 1600 px; from 1200 px
     Ajuda Contextual becomes a drawer over the right edge, opened from the rail on
     that edge, the ▥ menu or Ctrl+Alt+B (Esc closes it); below 1200 px the two
@@ -76,7 +77,7 @@ and accents.
   - Every pane resizes and collapses from the chevron in its header; a pane
     collapsed sideways becomes a strip with its title (click to expand). The
     **▥** button at the top right lists the panes of the current view (Tramo:
-    XY, Ambiente, Linha do tempo, Árvore, Edição, Ajuda Contextual; Tabela: Árvore, Edição,
+    XY, Ambiente, Árvore, Edição, Ajuda Contextual; Tabela: Árvore, Edição,
     Ajuda Contextual; Texto: Árvore) to show or hide them, plus *Mostrar todos
     os painéis*. Árvore and Ajuda Contextual (Ctrl+B / Ctrl+Alt+B) apply to
     every tab; sizes and collapsed panes are remembered.

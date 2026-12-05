@@ -722,6 +722,7 @@
   "timeline.summary": "{changes} mudança(s) em {objects} objeto(s) · tempo final {final}",
   "timeline.tip.count": "{count} mudança(s)",
   "timeline.tip.event": "Lançado em {time}",
+  "timeline.tip.more": "…e mais {count} objeto(s)",
   "timeline.tip.ramp": "De {start} a {end}",
   "timeline.tip.step": "Em {time}",
   "timeline.tip.time": "Tempo (s)",
