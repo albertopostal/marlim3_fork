@@ -9,7 +9,16 @@ preference), or a fixed theme chosen in *Exibir › Tema*; PT-BR/EN.
 uv sync --group ui
 uv run --group ui python -m marlim3_ui [a.mr3 b.mr3 ...] [--theme system|dark|light] [--lang pt-BR|en]
 uv run --group ui python -m marlim3_ui --add-to-batch a.mr3 b.mr3
+uv run --group ui python -m marlim3_ui --smoke-test   # start, show the window, quit (checks a build)
 ```
+
+| | |
+|---|---|
+| ![Start page, dark theme](docs/screenshots/dark-start.png) | ![Tramo of a model, dark theme](docs/screenshots/dark-tramo.png) |
+| ![Simulação, light theme](docs/screenshots/light-simulation-model.png) | ![Resultados, light theme](docs/screenshots/light-results-model.png) |
+
+*Start page and a model's Tramo (dark); Simulação and Resultados (light). Made off-screen by
+`python -m marlim3_ui.devtools.screenshots` (see Tests), with no engine configured.*
 
 ## Window
 
@@ -113,6 +122,13 @@ Without a shortcut, on purpose: the theme and language choices, *Reabrir as abas
 ao iniciar*, *Saída TPL/PPL*, *Abrir no editor externo*, *Mostrar na pasta*,
 *Motor de simulação* and the *Ajuda* entries (`WITHOUT_SHORTCUT`; the tests keep
 the list exact and reject two commands sharing a key).
+
+**Keyboard and accessibility.** F6 and Shift+F6 move the focus between the window's
+regions (side bar, command bar, the model's tree, view and inspector, bottom panel,
+status bar); Esc closes the palette, drawers and the find bar; every focusable control
+shows a focus ring, and every icon-only button has an accessible name and a tooltip.
+When the operating system asks for more contrast, a high-contrast set of the theme is
+used (text at least 7:1, edges 4.5:1).
 
 ## Right-click menus
 
@@ -243,8 +259,12 @@ QT_QPA_PLATFORM=offscreen uv run --group ui --group dev pytest tools/tests/test_
     tools/tests/test_ui_i18n.py tools/tests/test_ui_preferences.py tools/tests/test_ui_tasks.py \
     tools/tests/test_ui_live.py tools/tests/test_ui_commands.py tools/tests/test_ui_app_state.py \
     tools/tests/test_ui_layout.py tools/tests/test_ui_palette.py tools/tests/test_ui_viewmodels.py \
-    tools/tests/test_ui_text_editor.py
+    tools/tests/test_ui_text_editor.py tools/tests/test_ui_identity.py tools/tests/test_ui_accessibility.py
 uvx ruff@0.17.6 check   # lint; the configuration in pyproject.toml covers this package and its tests
+# Types and layers (from the repository root; configuration in pyproject.toml):
+PYTHONPATH=tools uv run --with mypy==2.4.1 mypy --strict -p marlim3_ui.core -p marlim3_ui.app
+PYTHONPATH=tools uv run --with mypy==2.4.1 python -m marlim3_ui.devtools.mypy_ratchet
+PYTHONPATH=tools uv run --with import-linter==2.17 lint-imports
 ```
 
 Test names cite the acceptance IDs (A01…A48) of the specification. On Linux
@@ -261,10 +281,24 @@ deficiencies; `test_ui_icons.py` fails on a text glyph used as an icon;
 apply_theme chain; `test_ui_preferences.py` fails on a preference key spelled
 outside `app/preferences.py`; `test_ui_layout.py` checks where Tramo content
 starts at 900 px, that the window fits 1366×768 and 1280×720, the width classes,
-and that `main_window.py` and every `ui/shell` module stay under 300 lines.
+and that `main_window.py` and every `ui/shell` module stay under 300 lines;
+`test_ui_accessibility.py` fails on a visible icon-only button without an accessible
+name and a tooltip (on every page and view of a model), checks that F6 / Shift+F6
+move the focus through the regions (activity bar, command bar, tree, view, inspector,
+bottom panel, status bar), that Esc closes the palette and that every focusable
+control class has a focus ring; `test_ui_identity.py` checks the single version
+source, the one-time migration of the settings of the earlier name, and the update
+check.
 
-The *Desktop UI* workflow (`.github/workflows/ui.yml`) runs ruff and all the
-UI tests off-screen on Linux for every pull request that touches the
+`core/` and `app/` pass `mypy --strict`. `ui/`, the gallery and the dev tools are
+checked in the default mode, without the keyword-property errors PySide6's stubs
+cause, and with a ratchet (`devtools/mypy_ratchet.py`): CI fails when their
+remaining errors (352, most of them mixins reaching into their host widget) grow.
+import-linter checks the layers: `core` imports no Qt, `app` and `ui`; `app`
+imports no `ui` (and, a test, no `QtWidgets`); `ui` > `app` > `core`.
+
+The *Desktop UI* workflow (`.github/workflows/ui.yml`) runs ruff, the type and
+layer checks and all the UI tests off-screen on Linux for every pull request that touches the
 interface, and on Windows every night. It also uploads reference screenshots
 (artifact `ui-screenshots`) so a change to the interface can be reviewed by
 eye. To take them locally:
@@ -298,7 +332,38 @@ engines already configured are never touched. Without it, set the engine in
 (equipment and interface), the WSL launcher and the converters' adapter are
 bundled. The spec also collects the data file of `rfc3987_syntax` (imported by
 `jsonschema`); without it the bundle stops at start-up. The same spec builds a
-Linux bundle, handy as a quick check before building on Windows.
+Linux bundle, handy as a quick check before building on Windows
+(`Marlim3-UI --smoke-test` starts it, shows the window and quits with code 0).
+
+**Version and identity.** The version is the product's, from `_version.py` at the
+repository root: the About box (which says *versão de desenvolvimento* when run
+from source), the diagnostics and the Windows version resource of the executable
+read it. The application is *Marlim 3* (organization *Marlim3*, desktop file
+`marlim3-ui`, `app/identity.py`); on the first start under this name the settings,
+`settings.json` and the data folder of the earlier name *Marlim3 UI* are copied once
+(the old copies stay, for an older version still installed).
+
+**Installer.** `packaging/marlim3-ui.iss` (Inno Setup 6) wraps the bundle:
+Start-menu entry, optional desktop icon, the `.mr3` association (the in-app offer
+stays for portable copies) and an uninstaller; per-user by default, all users on
+request.
+
+```bat
+iscc /DAppVersion=3.10.3 tools\marlim3_ui\packaging\marlim3-ui.iss
+```
+
+The *Desktop UI installer* workflow (`.github/workflows/ui-installer.yml`; on
+version tags, weekly, by hand, and on pull requests that touch `packaging/`)
+builds the bundle, smoke-starts it, builds the installer and uploads it
+(artifact `Marlim3-UI-windows-installer`). It signs the executable, the
+uninstaller and the installer when the repository has the secrets
+`WINDOWS_CERT_PFX` (a base64 `.pfx`) and `WINDOWS_CERT_PASSWORD`; without them it
+builds an unsigned installer and says so in a warning.
+
+**Update check.** *Ajuda › Procurar atualizações ao iniciar* is off by default.
+When on, each start makes one request to the GitHub releases API of
+`petrobras/marlim3`; a newer version shows a notice with its link. Nothing is
+downloaded or installed.
 
 ## Differences from the VS Code extension
 

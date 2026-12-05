@@ -648,3 +648,45 @@ Known gaps:
 
 - The full XY toolbar's labels are set once; switching language live does not relabel them
   (this was already so before the phase).
+
+### Phase 5: done, except signing, which needs a certificate
+
+| Item | Where |
+|---|---|
+| `jobs/` and `study/` packages | `core/jobs/` (`common`, `process`, `plan`, `staging`, `history`, `service`) and `core/study/` (`config`, `naming`, `planner`, `generator`); each `__init__` re-exports the old names, so callers did not change. |
+| mypy | `core/` and `app/` pass `mypy --strict` (they had 149 and 143 errors in the default mode). PySide6 short enum names were rewritten to their qualified form (`Qt.ItemDataRole.UserRole`), which the stubs declare. `ui/`, the gallery and the dev tools: default mode, keyword Qt properties exempted, and a ratchet (`devtools/mypy_ratchet.py`) on the 352 remaining errors (1,272 at the start). Configuration in `pyproject.toml`. |
+| import-linter | Three contracts in `pyproject.toml`: `core` imports no Qt, `app` or `ui`; `app` imports no `ui` or pyqtgraph; layers `ui` > `app` > `core`. That `app` imports no `QtWidgets` stays a test (`test_ui_app_state.py`): import-linter cannot name a module inside an external package. |
+| CI | *Types and layers* job in `ui.yml`; `ui-installer.yml` for the Windows installer. |
+| Single version source | `__version__` reads `_version.py` (the product version, 3.10.3), no longer a separate `0.1.0`: About box (marked *versão de desenvolvimento* from source), diagnostics, the Windows version resource written by the spec, the installer. |
+| Identity and migration | `app/identity.py`: organization *Marlim3*, application *Marlim 3* (was *Marlim3 UI*), desktop file `marlim3-ui`, version. On the first start under the new name, QSettings, `settings.json` and the data folder are copied once (`test_ui_identity.py`). |
+| Installer | `packaging/marlim3-ui.iss` (Inno Setup 6): Start menu, optional desktop icon, `.mr3` association (same ProgID as the in-app offer), uninstaller; per-user by default. |
+| Signing | In `ui-installer.yml`, with `signtool`: executable, uninstaller and installer, when the secrets `WINDOWS_CERT_PFX` and `WINDOWS_CERT_PASSWORD` exist; otherwise an unsigned installer and a warning. |
+| Update check | *Ajuda › Procurar atualizações ao iniciar*, off by default; `core/updates.py` (one request to the GitHub releases API, version comparison), a notice when newer. |
+| `--smoke-test` | Starts, shows the window, quits with 0; CI runs it on the bundle. |
+| Accessibility | `test_ui_accessibility.py`: no visible icon-only button without a name and tooltip on any page or model view (it found the search fields' clear and search-icon buttons, now named); F6 / Shift+F6 regions (`ui/shell/regions.py`, registered commands); Esc closes the palette; focus-ring rules. High-contrast token sets (`design/tokens.py`, AAA text) chosen when the OS asks (`QStyleHints.accessibility().contrastPreference()`, Qt 6.10+), followed live. |
+| README screenshots | `docs/screenshots/` (start page and Tramo dark, Simulação and Resultados light), from the screenshot tool. |
+
+The "done when" criteria:
+
+- *Type and layer checks green*: **met**, as described above: strict on `core`/`app`, a ratchet,
+  not zero, on `ui`. Run locally (mypy 2.4.1, import-linter 2.17); the CI job has not run yet
+  because it runs on pull requests to `main`.
+- *CI builds a signed installer*: **not met yet**. The workflow builds, smoke-starts, packages
+  and signs, but the signing steps run only with a code-signing certificate in the repository
+  secrets, which this work cannot provide. Neither the Windows workflow nor the Inno Setup
+  script has been run here (no Windows machine). What was checked: the spec builds a Linux bundle
+  with the version resource, and that bundle passes `--smoke-test`.
+
+Known gaps:
+
+- The ratchet allows 352 mypy errors in `ui/`. The typed host for the command mixins
+  (`ui/shell/host.py`) removed 61 of them; the same treatment for `WindowRules`, `TabHost` and
+  `Panel` would remove most of the rest.
+- High contrast is chosen only from the OS preference; there is no switch in Preferências, and on
+  platforms where Qt reports no preference it is never used. It has been tested by simulating
+  the preference, not on a real high-contrast desktop.
+- The accessibility test covers buttons, regions, Esc on the palette and focus-ring rules; it
+  does not check reading order with a screen reader, or Esc on every drawer.
+- The new application name moves the settings files. The old ones are kept; a user who goes back
+  to an older version sees their settings as they were before the migration.
+

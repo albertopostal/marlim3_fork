@@ -79,6 +79,7 @@ class Tokens:
     info: str
     neutral: str
     grid: str
+    high_contrast: bool = False  # the set used when the operating system asks for more contrast
 
     def status(self, role: str) -> str:
         return {
@@ -111,13 +112,49 @@ LIGHT_TOKENS = Tokens(
     grid=_L["170"],
 )
 
+# High contrast (plan §2.9), when the operating system asks for it: text reaches 7:1 (WCAG AAA) and edges
+# 4.5:1 on every background; the same names, so everything that reads the tokens follows.
+HIGH_CONTRAST = {  # primitives of the high-contrast sets, named by their hex value
+    "000000": "#000000", "003c88": "#003c88", "0040a8": "#0040a8", "0a5a1c": "#0a5a1c", "121212": "#121212",
+    "141414": "#141414", "1f4f8f": "#1f4f8f", "262626": "#262626", "333333": "#333333", "4a4a4a": "#4a4a4a",
+    "595959": "#595959", "6b6b6b": "#6b6b6b", "6e4500": "#6e4500", "6ee69a": "#6ee69a", "7cc0ff": "#7cc0ff",
+    "9a9a9a": "#9a9a9a", "9fd0ff": "#9fd0ff", "a1000b": "#a1000b", "b8d4ff": "#b8d4ff", "c8c8c8": "#c8c8c8",
+    "d0d0d0": "#d0d0d0", "d6d6d6": "#d6d6d6", "e6e6e6": "#e6e6e6", "ebebeb": "#ebebeb", "f2f2f2": "#f2f2f2",
+    "ff8a80": "#ff8a80", "ffd84d": "#ffd84d", "ffffff": "#ffffff",
+}
+_H = HIGH_CONTRAST
+
+DARK_HC_TOKENS = Tokens(
+    name=DARK,
+    bg=_H["000000"], surface=_H["000000"], raised=_H["121212"], sunken=_H["000000"],
+    separator=_H["9a9a9a"], border_strong=_H["d0d0d0"], control_border=_H["ffffff"],
+    text=_H["ffffff"], muted=_H["f2f2f2"], text_subtle=_H["e6e6e6"], disabled=_H["9a9a9a"],
+    accent=_H["7cc0ff"], accent_text=_H["000000"], selection=_H["1f4f8f"],
+    production=_H["7cc0ff"], service=_H["ffd84d"],
+    success=_H["6ee69a"], warning=_H["ffd84d"], error=_H["ff8a80"], info=_H["9fd0ff"], neutral=_H["d6d6d6"],
+    grid=_H["4a4a4a"], high_contrast=True,
+)
+
+LIGHT_HC_TOKENS = Tokens(
+    name=LIGHT,
+    bg=_H["ffffff"], surface=_H["ffffff"], raised=_H["f2f2f2"], sunken=_H["ebebeb"],
+    separator=_H["595959"], border_strong=_H["333333"], control_border=_H["000000"],
+    text=_H["000000"], muted=_H["141414"], text_subtle=_H["262626"], disabled=_H["6b6b6b"],
+    accent=_H["0040a8"], accent_text=_H["ffffff"], selection=_H["b8d4ff"],
+    production=_H["0040a8"], service=_H["6e4500"],
+    success=_H["0a5a1c"], warning=_H["6e4500"], error=_H["a1000b"], info=_H["003c88"], neutral=_H["333333"],
+    grid=_H["c8c8c8"], high_contrast=True,
+)
+
 BACKGROUNDS = ("bg", "surface", "raised", "sunken")
 TEXT_ROLES = ("text", "muted", "text_subtle")  # at least 4.5:1 on every background
 EDGE_ROLES = ("control_border", "accent", "success", "warning", "error", "info")  # at least 3:1
 
 
-def tokens_for(name: str) -> Tokens:
-    """The tokens of theme ``name`` (dark for an unknown name)."""
+def tokens_for(name: str, high_contrast: bool = False) -> Tokens:
+    """The tokens of theme ``name`` (dark for an unknown name), the high-contrast set if asked."""
+    if high_contrast:
+        return LIGHT_HC_TOKENS if name == LIGHT else DARK_HC_TOKENS
     return LIGHT_TOKENS if name == LIGHT else DARK_TOKENS
 
 

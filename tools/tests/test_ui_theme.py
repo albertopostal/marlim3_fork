@@ -188,10 +188,10 @@ def test_the_stylesheet_survives_an_unwritable_folder(app, tmp_path, monkeypatch
 
 def test_every_role_of_both_themes_is_a_colour_from_the_primitives():
     primitives = {v for ramp in (design.NEUTRAL_DARK, design.NEUTRAL_LIGHT, design.BLUE, design.GREEN,
-                                 design.AMBER, design.RED) for v in ramp.values()}
-    for t in (design.DARK_TOKENS, design.LIGHT_TOKENS):
+                                 design.AMBER, design.RED, design.HIGH_CONTRAST) for v in ramp.values()}
+    for t in (design.DARK_TOKENS, design.LIGHT_TOKENS, design.DARK_HC_TOKENS, design.LIGHT_HC_TOKENS):
         for field, value in vars(t).items():
-            if field != "name":
+            if field not in ("name", "high_contrast"):
                 assert value in primitives, f"{t.name}.{field} = {value} is not a primitive"
 
 
@@ -297,3 +297,22 @@ def test_tables_and_trees_get_tabular_digits_and_follow_the_font_size(app, qtbot
         for w in (table, tree, table.horizontalHeader()):
             assert w.font().featureValue(tnum) == 1 and w.font().pointSizeF() == points
         assert own.font().featureValue(tnum) != 1  # a view with its own font keeps it
+
+
+@pytest.mark.parametrize("hc", [design.DARK_HC_TOKENS, design.LIGHT_HC_TOKENS], ids=["dark-hc", "light-hc"])
+def test_high_contrast_sets_reach_7_to_1_for_text_and_4_5_for_edges(hc):
+    for fg in design.TEXT_ROLES:
+        for bg in BACKGROUNDS:
+            assert contrast(getattr(hc, fg), getattr(hc, bg)) >= 7.0, f"{hc.name} hc: {fg} on {bg}"
+    for fg in design.EDGE_ROLES:
+        for bg in BACKGROUNDS:
+            assert contrast(getattr(hc, fg), getattr(hc, bg)) >= 4.5, f"{hc.name} hc: {fg} on {bg}"
+    assert contrast(hc.accent_text, hc.accent) >= 7.0 and contrast(hc.text, hc.selection) >= 7.0
+
+
+def test_high_contrast_tokens_are_used_when_the_system_asks(app, monkeypatch):
+    monkeypatch.setattr(theme, "system_high_contrast", lambda: True)
+    assert theme.apply(app, theme.LIGHT) is design.LIGHT_HC_TOKENS
+    assert theme.apply(app, theme.DARK) is design.DARK_HC_TOKENS
+    monkeypatch.setattr(theme, "system_high_contrast", lambda: False)
+    assert theme.apply(app, theme.DARK) is design.DARK_TOKENS
