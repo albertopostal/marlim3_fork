@@ -1,0 +1,443 @@
+# Marlim 3 UI: modernization plan (visual design and architecture)
+
+Scope: `tools/marlim3_ui` at commit `754221e`, about 20,000 lines (`core/` 7,700, `ui/` 12,300).
+Paths below are relative to `tools/marlim3_ui/`.
+
+How this was reviewed: the code was read; the app was run off-screen (PySide6 6.12, pyqtgraph 0.14)
+on the demo `demos/MultiESP/MultiBCS.mr3`, with every page and view captured in both themes at
+1480×900 and at 1280×720; the minimum window size was measured with `minimumSizeHint()`; contrast
+was computed from the token values with the WCAG formula; the five UI test files were run
+(252 passed, 10 skipped, about 3 minutes).
+
+## Summary
+
+The foundations are better than the screens suggest. `core/` has no Qt imports, colours come from
+tokens, edits are revisioned text splices, the run pipeline is careful and the acceptance tests pass.
+Three things hold the app back:
+
+1. **The shell.** Five bars are stacked above the content, and several controls appear twice. Content
+   is squeezed, and the window cannot be made small enough for a laptop screen.
+2. **The design system.** It styles only part of the widgets. Controls have low contrast, and text
+   glyphs stand in for icons.
+3. **The UI layer.** It grew around a 900-line `MainWindow`, global state, and hand-written chains
+   for commands, language and theme.
+
+The plan keeps Qt Widgets, pyqtgraph and every behaviour of the specification (A01–A48). It has
+six phases, and the app can ship after each one: safety net → design system → application layer →
+shell → pages → core split and distribution. Rough size: about 13 weeks for one developer who knows
+the code, about 9 with two.
+
+## 1. Current state
+
+### 1.1 What to keep
+
+| Strength | Where |
+|---|---|
+| Pure-Python domain layer, no Qt imports | `core/` |
+| Theme tokens, dark and light; status always shown as symbol + colour + text | `ui/theme.py` |
+| Revisioned document model: text splices keep formatting, undo, external-change detection | `core/jsondoc.py`, `ui/controller.py` |
+| Careful run pipeline: pre-checks, staging, backups, WSL, reconciliation of orphaned jobs | `core/jobs.py` |
+| Multi-window, tab detach with undo history, session restore, single instance | `ui/main_window.py`, `ui/single_instance.py` |
+| Tests named after the acceptance criteria, all green off-screen | `tools/tests/test_ui_*.py` |
+
+### 1.2 Visual problems
+
+| # | Problem | Evidence |
+|---|---|---|
+| V1 | Five bars are stacked above any content: menu, toolbar, document tabs, view switcher, Tramo run bar. | About 260 px of a 900 px window. At 1280×720 the Ambiente chart keeps about 30 px of plot and the Árvore shows 5 rows. |
+| V2 | The window cannot be made smaller than 1007×836. | Measured with `minimumSizeHint()`: asking for 1280×720 gives 1280×836. It does not fit a 1366×768 laptop or a 1920×1080 screen at 150 % scaling (1280×720 logical). |
+| V3 | Some controls are duplicated or enabled when they do nothing. | Rodar and the status chip appear in the toolbar and again in the Tramo bar, and Salvar appears twice. Simulação adds a single-case Rodar/Interromper pair beside the batch pair. Interromper and Interromper lote are enabled when nothing runs. |
+| V4 | Many controls have no style rule, so they get Qt's default Fusion look. | The stylesheet has no rule for `QComboBox` (13 uses), `QCheckBox` (16), `QRadioButton`, `QSpinBox`, `QDoubleSpinBox`, `QSlider`, `QGroupBox` or `QPlainTextEdit`. Combo boxes are lighter than text fields, and unchecked checkboxes are nearly invisible in the dark theme. |
+| V5 | Contrast is below WCAG 2.2 AA. | Control edges (`border` on `surface`) are 1.28:1 in dark and 1.38:1 in light, against a minimum of 3:1. `faint` text is 3.26:1 in dark and 3.13:1 in light, and is used for placeholders and idle panel toggles; the minimum for text is 4.5:1 (`ui/theme.py:59-60, 70-71`). |
+| V6 | Text glyphs are used as icons. | ▶ ■ ⚠ ✕ ⌃ ⋯ ▥ ↗ ▾ ✓ ℹ and others are typed into labels (`"▶ " + tr("batch.run")`) and translations (`"bar.run": "▶ Rodar"`), then stripped again by `_plain()` (`ui/main_window.py:68`). How they look depends on the system font. Toolbar actions have no icons. |
+| V7 | Layout bugs. | Simulação: the empty-batch label wraps one word per line between the footer buttons. Resultados: "Nenhuma variável: linha nã…" is cut off, and the Opções pane is clipped. |
+| V8 | Empty and first-run screens are not designed. | Resultados shows a blank 0–1 chart, and for a model that was never run it shows "Pasta inexistente: …". Simulação shows empty tables, blank combo boxes and a plain-text engine warning with no button. The start page is a title and two buttons. |
+| V9 | No type scale and no bundled fonts. | Font sizes are ad hoc (`_px(18)`, `_px(26)`). Every panel title is bold uppercase with letter spacing. The look changes with each operating system's font. |
+| V10 | Some colours are defined outside the theme. | There are four hard-coded chart palettes (`ui/charts.py`, `ui/edit/views.py`, `ui/edit/xy_full.py`, `ui/overview/xy_view.py`), and inline `setStyleSheet` calls in `StatusChip`, `Banner`, Resultados and XY. |
+| V11 | The JSON editor lacks basic features. | No line numbers, folding, current-line highlight, find/replace or go-to-line. There is no Ctrl+F anywhere in the app. |
+| V12 | No progress display. | There is no progress bar anywhere. TPL/PPL conversion, profile indexing and case generation report only through status-bar messages that last 6 seconds (`ui/main_window.py:291`). |
+
+### 1.3 Architecture problems
+
+| # | Problem | Evidence |
+|---|---|---|
+| A1 | Very large classes and constructors. | `MainWindow` has 79 methods in 908 lines and handles menus, toolbar, status bar, tabs, detach, session, recent files, drag and drop, theme, language and quitting. Others: `GeneratorPage` 45 methods / 713 lines, `DocumentTab` 45/478, `SimulationPage` 38/539, `PlotView` 38/337. `SettingsPage.__init__` is 178 lines and `GeneratorPage.__init__` 120. |
+| A2 | Global mutable state. | `WINDOWS`, `CLOSED` and `QUITTING` (`ui/main_window.py:53-55`), `OPEN_CONTROLLERS` (`ui/launcher.py:26`), the `services()` and task-bridge singletons, and theme and language state held in module globals. Windows are coupled through these globals, and tests can depend on the order they run in. |
+| A3 | No command layer. | Menus are rebuilt in code on every language switch (`_build_menus`). The toolbar, tab menu and page buttons each wire the same commands separately. `_update_actions` re-checks everything, behind `hasattr` guards. This blocks a command palette, consistent shortcuts and shortcut hints. |
+| A4 | Language and theme changes are passed along by hand. | 23 `retranslate()` and 12 `apply_theme()` methods are called in chains. A widget left out of the chain keeps its old text or colours. |
+| A5 | Implicit interfaces and calls back into the window. | `ActiveDocument.__getattr__` forwards any attribute to the current controller, so nothing is type-checked. Pages call back into the window (`self.window_.open_path`, `show_results`, `set_font_size`, `set_language`). |
+| A6 | Preferences live in two stores, under string keys. | `settings.json` holds engines and execution options. QSettings holds theme, font, language, recent files, session, pane sizes, the settings draft and the batch list (which is user data). The keys are spread across 7 modules. |
+| A7 | Three separate ways to run background work. | `tasks.run` (a thread pool with callbacks), raw threads with `Popen` in jobs and converters, and per-tool cancel events plus a special TPL/PPL lock in `Services`. There is no common task object with progress, cancel and error. |
+| A8 | No diagnostics. | No `logging`, and no `sys.excepthook` or `threading.excepthook`. The windowed Windows build replaces stdout and stderr with `StringIO` (`packaging/launch.py:9`), so an error inside an event handler leaves no trace. |
+| A9 | Translations are Python dicts. | 708 keys per language, split between `core/i18n.py` and `core/i18n_full.py` and merged at import. Some values contain glyphs. |
+| A10 | Quality checks are missing. | CI runs `uv run pytest tools/tests/` without `--group ui`, so the three Qt test files are skipped (`importorskip`). There is no lint, format or type check for the package, and the marlim3-ui bundle is not built in CI. `__version__ = "0.1.0"` is set separately from `_version.py`. |
+
+## 2. Target visual design
+
+**Direction:** a calm, dense engineering workbench. Content comes first; each action has one place;
+one component library; WCAG 2.2 AA in both themes; the same look on Windows, Linux and macOS.
+
+**Toolkit:** stay on Qt Widgets and pyqtgraph. Dense editable trees and tables, the 250+ existing
+tests and pyqtgraph's speed all favour widgets. The modern look comes from the design system, not
+from moving to QML or a web view. Ready-made theme libraries (qdarktheme, qt-material, Fluent-style
+widget sets) are not recommended: the app already has tokens, a library would clash with its
+stylesheet, and some of these libraries are GPL-licensed.
+
+### 2.1 Tokens v2 (`ui/design/tokens.py`)
+
+- Three layers of tokens: primitives (colour ramps), semantic roles, and component values (control
+  height 28/32 px, table row 24/28 px, radius 4/6/8, panel header 32 px, spacing 4/8/12/16/24).
+- Split today's `border` into `separator` (decorative lines, which can stay subtle) and
+  `control_border` (at least 3:1). Split `faint` into `text_subtle` (at least 4.5:1) and `disabled`.
+- Proposed values, checked with the WCAG formula:
+
+  | Token | Dark | Light |
+  |---|---|---|
+  | `control_border` | `#626b7c` (3.2:1 on surface) | `#858e9e` (3.3:1 on white) |
+  | `text_subtle` | `#7c8595` (4.6:1) | `#666e7d` (5.1:1) |
+  | `disabled` | `#646c7b` (today's `faint`) | `#8a92a1` (today's `faint`) |
+
+- A test computes the contrast of every text/background and control/background pair in both themes,
+  and fails below AA.
+- Theme choice: Dark, Light, or **Follow system** (`QStyleHints.colorScheme`, Qt ≥ 6.5).
+  `QStyleHints.setColorScheme` (Qt ≥ 6.8) makes native parts such as the Windows 11 title bar follow
+  the app's theme.
+- Density setting: Comfortable or Compact (rows of 28 or 24 px), in Preferências › Geral.
+
+### 2.2 Typography
+
+- Bundle Inter for the interface and JetBrains Mono for the editor and logs (both SIL OFL 1.1).
+  Register them with `QFontDatabase` at start-up and fall back to system fonts. The existing font-size
+  preference scales the whole type scale.
+- Type scale: caption 11 · body 13 · strong 13/600 · title 15/600 · heading 18/600 · display 24/600.
+- Panel titles in sentence case (13/600, muted) instead of bold uppercase with letter spacing.
+- Fixed-width (tabular) digits in tables and chart readouts, with
+  `QFont.setFeature(QFont.Tag("tnum"), 1)` (Qt ≥ 6.7). Numbers right-aligned, units in the column
+  header.
+
+### 2.3 Icons
+
+- One open-licensed line icon set on a 20 px grid, Lucide (ISC) or Tabler (MIT), recoloured by the
+  existing pipeline in `ui/icons.py` (extended to handle `currentColor` strokes). The equipment SVGs
+  (`resources/icons/_*.svg`) stay. The page icons are redrawn at the same stroke weight.
+- Replace every glyph: ▶ run, ■ stop, ⚠ warning, ✕ close, ⌃/⌄ collapse, ⋯ more, ▥ panes,
+  ↗ open folder, ▾ menu. Translations hold text only.
+- A custom `QIconEngine` renders each SVG at the requested size × the screen's pixel ratio, so icons
+  stay sharp at 125–200 % scaling.
+
+### 2.4 Component library (`ui/components/`)
+
+Each component owns its stylesheet fragment, built from tokens. All of them appear in a developer
+gallery window (`python -m marlim3_ui.gallery`), which the screenshot tests also use.
+
+| Component | Replaces or adds |
+|---|---|
+| Button (primary, secondary, ghost, danger; 2 sizes); icon button with tooltip and shortcut | one-off `QPushButton` and `ghost_button` styles |
+| Split button | Rodar ▾ |
+| Segmented control | view switcher |
+| Search field (icon, clear button, Ctrl+F focus) | filter text fields |
+| Select, checkbox, radio, switch, number field with unit suffix | unstyled Fusion controls |
+| Panel card and header (collapse, actions) | `Panel` and the `PaneSplitter` headers |
+| Banner, for blocking or lasting problems only | `Banner`, used today for everything |
+| Toast (saved, reloaded, added to batch…) | status-bar messages |
+| Empty state (icon, title, hint, main action) | blank charts and tables |
+| Status chip with a spinner while running | `StatusChip` with inline stylesheet |
+| Activity indicator and popover (tasks with progress and cancel) | nothing today |
+| Clickable breadcrumb for JSON paths | "Subir nível" and the path label |
+
+### 2.5 Shell
+
+Before (Tramo, window 900 px tall):
+
+```
+menu bar                                                         ~30 px
+toolbar   Abrir Salvar Desfazer Refazer | ▶ Rodar ▾ | ○ status    ~40 px
+document tabs                                                    ~40 px
+view switcher  Tramo Tabela Resumo Texto Seções          ▥ ⋯     ~45 px
+Tramo bar  ▶ Rodar  ○ status  Saída TPL/PPL  Salvar  path        ~80 px
+content                                                          the rest
+```
+
+After:
+
+```
+menu bar (native; the global menu bar on macOS)                  ~28 px
+command bar  open save undo redo | model › path | engine ▾ | Run ▾ Stop | status ▾ | search   ~40 px
+document tabs ……………………………… Tramo Tabela Resumo Texto Seções   panes  more    ~36 px
+content                                                          the rest
+status bar  problems · tasks · engine · line/column              ~24 px
+```
+
+- About 130 px goes back to the content. The items only the Tramo bar has (results path, open
+  folder, log, TPL/PPL, copy command, run again) move into the status chip's menu, which already holds
+  most of them.
+- The activity bar stays; its tooltips show the shortcuts (Ctrl+1…4).
+- **Command palette** (Ctrl+Shift+P and Ctrl+K): searches every command, open tabs, recent files
+  and JSON paths of the current model ("ir para /dutosProducao/3").
+
+### 2.6 Responsive layout
+
+- Minimum window 1024×640. Each pane's minimum becomes its header height, charts shrink, and rows of
+  controls wrap (`FlowLayout` already does this).
+- Tramo adapts to the window width:
+  - 1600 px and wider: three columns, as today.
+  - 1200–1600 px: XY beside the workbench, with Ajuda Contextual in a slide-out drawer.
+  - Narrower than 1200 px: the panes become tabs (XY, Ambiente, Árvore, Edição).
+
+  Pane sizes are remembered for each width range.
+- Ambiente: the nine series checkboxes become one "Séries ▾" multi-select with chips, so the chart
+  gets its height back.
+
+### 2.7 Pages
+
+| Page | Changes |
+|---|---|
+| Start | Recent files with folder, date and pin; demos as cards, one per folder; an engine card ("Motor 3.10.3" or "Nenhum motor — Configurar"); a highlighted drop zone while files are dragged over the window. |
+| Tramo | The command bar replaces the Tramo bar. The XY controls move to a compact chart toolbar (fit, projection, colouring, export) instead of three rows. |
+| Tabela / Edição | Breadcrumb path; validation shown on the cell (icon and message); units in the header; compact density. |
+| Resumo | Cards for system, regime, fluid and lines. Per line: length, cells, smallest and largest cell (as links), an elevation sparkline and the list of equipment. |
+| Texto | Line numbers, current-line highlight, bracket matching, folding, find/replace (Ctrl+F / Ctrl+H) and go to line (Ctrl+G). It stays on `QPlainTextEdit`; QScintilla is avoided because it has no PySide binding and is GPL or commercial. |
+| Seções transversais | A legend for the layers; colours from the token palette. |
+| Simulação | One run queue: the Lote list with a drop-zone empty state and a toolbar whose buttons are enabled only when they apply; the runs table with status chips and elapsed time; a details drawer; a log viewer with one searchable job picker. The engine warning becomes a banner with a "Configurar motor" button. |
+| Resultados | An empty state (import a folder or files, drop zone, recent folders). "Este modelo ainda não tem resultados — Rodar" instead of "Pasta inexistente". Case colour swatches that match the chart lines. A searchable variable tree grouped by line, with units. Options in a drawer. |
+| Ferramentas | A landing page with one card per tool. Each tool is laid out as input → options → output → run, with validation and a progress bar. Gerador de casos keeps its grid, under a proper toolbar. |
+| Preferências | Icons in the side list and content in cards. The footer holds only Cancelar / Aplicar / OK; import and export JSON move to a "⋯" menu. Engine rows are checked as they are typed, with a "Testar motor" button. |
+| Bottom panel | Severity icons and counts in the tab titles; opened from the status-bar items. |
+
+### 2.8 Charts
+
+- One module (`ui/design/charts.py`) styles every pyqtgraph plot from tokens: background, axes,
+  tick font, grid, legend, crosshair and readout card.
+- One categorical palette per theme replaces the four local palettes. It has 8–10 colours, safe for
+  colour-blind users, each at least 3:1 against the chart background. Production and service keep
+  their own colours. Above six series, dash patterns and markers also tell lines apart.
+- Image export at 2× resolution, with an optional light "print" style for reports.
+
+### 2.9 Feedback, motion and accessibility
+
+- Toasts for short-lived notices; banners for problems that need action. Errors never appear only in
+  the status bar.
+- Short transitions only where they help the eye follow a change (pane collapse in about 120 ms,
+  toast fade), turned off when the user chooses reduced motion.
+- A spinner in the status chip while a run is going, and a real progress bar where progress is known
+  (TPL/PPL, indexing, case generation).
+- Every icon-only button has an accessible name and a tooltip (the code sets an accessible name in 25
+  places today). F6 moves between regions; Esc closes drawers and the palette; every focusable
+  component shows a focus ring. A high-contrast token set is used when the OS asks for it.
+
+## 3. Target architecture
+
+### 3.1 Layers
+
+```
+ui/    widgets only: shell, documents, pages, components, design
+         ↓ binds to view-models and renders commands; no business rules
+app/   uses Qt but no widgets: AppContext, CommandRegistry, Workspace,
+       DocumentSession, RunService, TaskManager, Preferences,
+       Notifications, language and theme managers, view-models
+         ↓ calls
+core/  pure Python (rule unchanged): documents, schema, geometry,
+       jobs, results, study, settings, translation catalogues
+```
+
+import-linter checks these rules in CI: `core` imports neither `app` nor `ui`; `app` imports no
+`QtWidgets`; `ui` uses `core` services only through `app`.
+
+Proposed package layout:
+
+```
+marlim3_ui/
+  core/              jobs/ and study/ become packages (3.8)
+  app/
+    context.py         AppContext, the composition root
+    commands.py        CommandRegistry, menu specs, AppState
+    workspace.py       windows, tabs, detach, session, recent files
+    document.py        DocumentSession (today's DocumentController)
+    runs.py            RunService (today's RunController)
+    tasks.py           TaskManager, TaskHandle
+    preferences.py     typed QSettings facade and migrations
+    notifications.py   toasts, banners, error reports
+    viewmodels/        simulation, results, generator, preferences
+  ui/
+    design/            tokens, typography, qss/, icons, charts
+    components/        see 2.4
+    shell/             MainWindow, CommandBar, ActivityBar, StatusBar, StartPage, BottomPanel, CommandPalette
+    documents/         DocumentTab and its views
+    pages/             simulation, results, tools, preferences
+  resources/           icons, fonts, i18n/*.json, schemas in the bundle
+```
+
+### 3.2 One composition root, no globals
+
+- `__main__.main()` builds one `AppContext` (preferences, settings store, job service, task manager,
+  clipboard, notification hub, window registry, theme and language managers) and hands it to each
+  window.
+- `WINDOWS`, `CLOSED`, `QUITTING` and `OPEN_CONTROLLERS` become a `WindowRegistry` and a `Workspace`
+  on the context. `services()` stays as a deprecated shim until its last caller is migrated, so the
+  change lands in small steps.
+- A pytest fixture builds a fresh context for each test.
+
+### 3.3 Commands
+
+```python
+Command(id="file.save", title="menu.save", icon="save", shortcut=QKeySequence.Save,
+        when=lambda s: s.document is not None and s.document.dirty,
+        run=lambda ctx: ctx.workspace.current().save())
+```
+
+- Menus, the command bar, context menus, the tab menu and the palette are all generated from
+  declarative specs (`MENUS = {"file": ["file.open", "file.recent", "-", "file.save", …]}`).
+- `when` is evaluated against an `AppState` snapshot, which is recomputed when a state-change signal
+  fires instead of being polled.
+- A language switch relabels the actions in place, with no menu rebuild. Tooltips show the shortcut.
+  A Preferências › Atalhos page can come later, exported with the settings.
+
+### 3.4 Split the large classes
+
+- `MainWindow` → `Workspace` (in `app/`: tabs, detach, session, recent files, close and quit rules)
+  plus shell widgets, each under about 300 lines.
+- `DocumentTab` stays the unit that moves between windows. Saving pane sizes moves to a
+  `LayoutState`, and views register themselves (id, title, icon, panes), so adding a view does not
+  mean editing `DocumentTab`.
+- Simulação, Resultados, Gerador de casos and Preferências each get a view-model plus widgets. The
+  view-model owns the state and commands and exposes Qt models: `QAbstractListModel` for the batch,
+  runs, cases and variables; `QAbstractTableModel` for the generator grid. The widgets only bind and
+  draw. Dynamic data shown today in `QListWidget`, `QTableWidget` or `QTreeWidget` moves to models,
+  which brings sorting and filtering through proxy models.
+- `ActiveDocument` exposes an explicit `DocumentAPI` protocol instead of `__getattr__`, so mypy can
+  check it.
+
+### 3.5 Preferences and persistence
+
+- `Preferences`: one module lists every key with its type, default and migration
+  (`ui.theme: "dark" | "light" | "system"`, `layout.bottom: bool`, …). No string keys anywhere else.
+- User data moves out of QSettings: the batch list to `batch.json` beside the job history, and the
+  settings draft to `settings.draft.json`.
+- A version number for the preferences, with migrations (needed if the organization or application
+  name changes).
+
+### 3.6 Background work
+
+- `TaskManager.submit(fn, title=…, cancellable=…, exclusive=…) -> TaskHandle`. `TaskHandle` is a
+  QObject with `progress(int, str)`, `finished(object)`, `failed(Exception)` and `cancel()`. The
+  TPL/PPL one-conversion-at-a-time lock becomes `exclusive="tplppl"`.
+- `JobService` keeps its supervising threads and publishes through the same notification hub, so the
+  Activity popover lists background tasks and runs together.
+- Late results whose widget was closed are dropped by connecting with that widget as the context
+  object, which replaces the manual `alive()` checks.
+
+### 3.7 Language and theme as events
+
+- Changing the language posts `QEvent.LanguageChange` to the application, and Qt passes it to every
+  widget. A `Retranslatable` mixin implements `changeEvent` → `retranslate()`, so nothing depends on
+  a hand-written chain.
+- `ThemeManager.changed` regenerates the stylesheet. Widgets are styled through object names and
+  dynamic properties, never inline `setStyleSheet`. Charts update through the chart module.
+- The stylesheet is split into one template per component (`ui/design/qss/*.qss`) with `{token}`
+  placeholders, compiled once per theme and font size. A test fails if a widget class used in the app
+  has no rule.
+- The translation catalogues move to `resources/i18n/pt-BR.json` and `en.json`; `tr()` keeps its
+  signature. Tests check that both languages have the same keys, the same `{placeholders}` per key,
+  and no glyphs in the values.
+
+### 3.8 Split the large core modules (no behaviour change)
+
+- `core/jobs.py` (1,017 lines) → `jobs/plan.py` (pre-checks, dependencies), `staging.py`,
+  `process.py` (Popen, WSL, stop and kill), `history.py` (persistence, reconciliation) and
+  `service.py` (queue, parallelism).
+- `core/study.py` (852 lines) → `study/config.py`, `planner.py`, `generator.py`, `naming.py`.
+- Public names are re-exported from each package's `__init__`, so imports and tests keep working.
+
+### 3.9 Diagnostics
+
+- `logging` set up at start-up: a rotating file in the app data folder (`logs/marlim3-ui.log`,
+  5 files of 2 MB), with the level taken from `MARLIM3_UI_LOG`. Qt's own messages are routed into it
+  with `qInstallMessageHandler`.
+- `sys.excepthook`, `threading.excepthook` and `sys.unraisablehook` log the traceback and show a
+  dialog that does not block the app (Copiar detalhes, Abrir pasta de logs).
+- Ajuda menu: Abrir pasta de logs; Copiar informações de diagnóstico (app and `marlim3` versions,
+  Qt/PySide6, OS, engines); Relatar problema (link to the repository's issues).
+
+### 3.10 Quality checks
+
+- A CI job on Linux runs `uv sync --group ui --group dev`, then the five UI test files off-screen.
+  Windows runs them nightly.
+- ruff (lint and format) for the package; mypy in strict mode on `core/` and `app/`, basic on `ui/`;
+  import-linter for the layer rules.
+- Visual regression tests: a script renders about 12 screens × 2 themes at fixed sizes with the
+  bundled fonts, so the images are the same on every run, and compares them with reference PNGs
+  within a small tolerance. Differences are uploaded as CI artifacts.
+- CI builds the PyInstaller bundle on Windows and checks that it starts, opens a demo and quits.
+- Speed targets, logged and checked: first window in under 2 s, the largest demo opened in under 1 s.
+
+### 3.11 Packaging and identity
+
+- One version source (`_version.py` / `importlib.metadata`) for the About box, the title of
+  development builds and the Windows version resource.
+- A Windows installer (Inno Setup, or WiX/MSIX): a Start-menu entry, the `.mr3` association made by
+  the installer (the in-app offer stays for portable builds) and an uninstaller. The executable and
+  the installer are signed, to avoid SmartScreen warnings.
+- An optional update check against GitHub releases, off by default.
+- One application identity (organization, app name, desktop file id), with a one-time migration of
+  existing QSettings.
+
+## 4. Roadmap
+
+After each phase the app can ship: the A01–A48 tests pass and the screenshot differences have been
+reviewed. Sizes are rough estimates for one developer who knows the code.
+
+| Phase | Content | Done when | Size |
+|---|---|---|---|
+| 0. Safety net and quick wins | Qt tests and ruff in CI; reference screenshots of today's UI; logging and the crash dialog; the quick fixes below. | Qt tests run on every PR; an unhandled exception is logged and shown. | 1 week |
+| 1. Design system | Tokens v2 with the contrast test; bundled fonts and type scale; a style rule for every control class; icon set and glyph removal (in code and translations); chart module and single palette; components; gallery. | No unstyled control class in use; no glyph icons; AA contrast test green. | 2 weeks |
+| 2. Application layer | AppContext and composition root; CommandRegistry with generated menus; typed Preferences, user data out of QSettings; TaskManager; language and theme changes as events; translations as JSON. | No module-level mutable state in `ui/` (caches excepted); every command has an id, an icon and a shortcut. | 2 weeks (alongside phase 1 if there are two people) |
+| 3. Shell | Command bar, tab strip with the view switcher, status-bar items, Activity popover, toasts, command palette, responsive Tramo, Séries picker, start page, `MainWindow` split. | Tramo content starts at most 150 px from the top of a 900 px window; the window fits 1366×768 and 1280×720; `MainWindow` under 300 lines. | 2 weeks |
+| 4. Pages | Redesign and view-model for each page: Simulação, Resultados, Ferramentas / Gerador de casos, Preferências, Resumo, and the Texto editor. | No class in `ui/` above 25 methods; 2–3 engineers go from opening a model to editing, running and reading results without help. | 4 weeks |
+| 5. Core split and distribution | `jobs/` and `study/` packages; mypy and import-linter checks; installer, signing, single version source; README screenshots; accessibility audit. | CI builds a signed installer; type and layer checks green. | 2 weeks |
+
+Quick fixes for phase 0 (each under a day):
+
+1. Simulação: give the empty-batch label its own row, so it wraps as a sentence
+   (`ui/simulation_page.py:247`).
+2. Enable Interromper and Interromper lote only while something runs; disable the single-case Rodar
+   while no case is chosen.
+3. Add the `control_border` and `text_subtle` tokens and style `QCheckBox`, `QRadioButton`,
+   `QComboBox`, `QSpinBox` and `QDoubleSpinBox` with them in `ui/theme.py`.
+4. Resultados: make the "Nenhuma variável" hint wrap or shorten with a tooltip; stop the Opções pane
+   from being clipped; for a model never run, show "ainda não tem resultados" instead of
+   "Pasta inexistente".
+
+## 5. Success measures
+
+| Measure | Today | Target |
+|---|---|---|
+| Minimum window size | 1007×836 | 1024×640 or smaller |
+| Bars above the Tramo content (900 px window) | about 260 px | at most 150 px |
+| Lowest contrast of text that is not disabled | 3.1:1 | at least 4.5:1 |
+| Lowest contrast of control edges | 1.3:1 | at least 3:1 |
+| Control classes without a style rule | 8 | 0 |
+| Glyphs used as icons | about 15 kinds | 0 |
+| Largest class in `ui/` | 79 methods | at most 25 |
+| Qt tests in CI | skipped | every PR |
+| Unhandled exceptions | lost in the windowed build | logged and shown |
+
+## 6. Risks
+
+| Risk | How it is contained |
+|---|---|
+| Regressions in an app built to a specification | Each phase keeps the A01–A48 tests green; refactors land behind unchanged tests; screenshot differences are reviewed in each PR; no feature is removed without a decision. |
+| Moving away from the VS Code extension's layout | Layout changes are recorded in the README's "Differences from the VS Code extension" section, as today. |
+| Preferences lost when keys or the app identity change | Versioned preferences with migrations, and a test. |
+| Font and icon licences | OFL, ISC or MIT only; licence notices bundled. |
+| Limits of pyqtgraph | Chart styling and export kept in one module. |
+| Scope creep | A page's redesign and its refactor ship in the same series of PRs; nothing is left half-migrated between phases. |
+
+## 7. Decisions needed
+
+1. Default theme: keep dark, or follow the system with dark as fallback (recommended)?
+2. Icon set: Lucide, Tabler, or redraw the in-house icons in one style?
+3. Bundle Inter and JetBrains Mono (about 1–2 MB), or keep system fonts?
+4. Remove the Tramo bar? Acceptance criterion A22 would then be met by the command bar alone.
+5. Is a code-signing certificate available for the Windows installer?
+6. Order: design system first (visible sooner) or application layer first? Recommended: phase 0,
+   then phases 1 and 2 together.
