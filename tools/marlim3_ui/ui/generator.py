@@ -177,7 +177,7 @@ class _WordsFilter(QSortFilterProxyModel):
 
 
 class _Grid(QTableWidget):
-    def __init__(self, page: "GeneratorPage"):
+    def __init__(self, page: GeneratorPage):
         super().__init__()
         self.page = page
 

@@ -58,7 +58,7 @@ class JsonHighlighter(QSyntaxHighlighter):
 
 
 class _Editor(QPlainTextEdit):
-    def __init__(self, view: "TextView"):
+    def __init__(self, view: TextView):
         super().__init__()
         self.view = view
         self.setMouseTracking(True)

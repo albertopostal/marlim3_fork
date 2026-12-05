@@ -7,7 +7,7 @@ identity shared by tree, table, plot and help; labels never replace them.
 
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
 Token = str | int
 

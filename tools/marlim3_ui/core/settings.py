@@ -70,7 +70,7 @@ def is_empty_engine(e: Engine) -> bool:
     return not e.name.strip() and not e.executable.strip()
 
 
-def without_empty_engines(s: "Settings") -> "Settings":
+def without_empty_engines(s: Settings) -> Settings:
     """``s`` without empty engine rows; the default moves to the first enabled engine if it was one of them."""
     from dataclasses import replace
 
@@ -133,7 +133,7 @@ def host_to_wsl(path: str, distribution: str | None = None) -> str:
     raise SettingsError(f"{p} has no WSL equivalent (network shares are not mapped).")
 
 
-def validate(settings: "Settings") -> list[str]:
+def validate(settings: Settings) -> list[str]:
     """Problems that block applying settings (complements the structural check of ``from_json``)."""
     out: list[str] = []
     if len(settings.engines) > MAX_ENGINES:
@@ -200,7 +200,8 @@ def from_json(data: Any) -> Settings:
     for i, e in enumerate(engines):
         _require(isinstance(e, dict), f"engines[{i}] must be an object")
         eid = e.get("id")
-        _require(isinstance(eid, str) and bool(_ID_RE.match(eid)), f"engines[{i}].id must be 1-40 letters, digits, '_', '.' or '-'")
+        _require(isinstance(eid, str) and bool(_ID_RE.match(eid)),
+                 f"engines[{i}].id must be 1-40 letters, digits, '_', '.' or '-'")
         _require(eid.casefold() not in ids, f"Duplicate engine id {eid!r}")
         ids.add(eid.casefold())
         name = e.get("name", eid)

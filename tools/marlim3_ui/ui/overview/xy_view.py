@@ -91,7 +91,8 @@ class AccessoryIcon(QGraphicsObject):
         title = a.key + (f" ({a.role})" if a.role else "")
         rows = [
             (tr("help.path"), jp.display(a.pointer)),
-            (tr("xy.tooltip.position"), f"{tr('xy.production') if a.line == geometry.PRODUCTION else tr('xy.service')} · s = {_fmt(a.s, 'm')}"),
+            (tr("xy.tooltip.position"),
+             f"{tr('xy.production') if a.line == geometry.PRODUCTION else tr('xy.service')} · s = {_fmt(a.s, 'm')}"),
         ]
         self.setToolTip(_tip([("", title)] + rows, f"{tr('xy.tooltip.requested')}: {_compact(a.requested)}"))
 
@@ -557,7 +558,8 @@ class XYPanel(Panel):
             (tr("xy.tooltip.length"), _fmt(seg.length, "m")),
         ]
         view = self.plot.mapFromScene(scene_pos)
-        QToolTip.showText(self.plot.mapToGlobal(view), _tip(rows, f"{tr('xy.tooltip.requested')}: {_compact(seg.config, 400)}"), self.plot)
+        text = _tip(rows, f"{tr('xy.tooltip.requested')}: {_compact(seg.config, 400)}")
+        QToolTip.showText(self.plot.mapToGlobal(view), text, self.plot)
 
     def _on_mouse_clicked(self, ev) -> None:
         if ev.isAccepted() or ev.button() != Qt.LeftButton:

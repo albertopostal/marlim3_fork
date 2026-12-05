@@ -50,7 +50,7 @@ from .widgets import Banner
 
 MAX_RECENT = 10
 MAX_CLOSED = 20
-WINDOWS: list["MainWindow"] = []
+WINDOWS: list[MainWindow] = []
 CLOSED: list[str] = []  # recently closed tabs, application-wide (Reabrir aba fechada)
 QUITTING = False  # Sair closes every window; the session is saved once, before
 
@@ -80,7 +80,7 @@ def _same_file(a: Path, b: Path) -> bool:
     return path_key(Path(a)) == path_key(Path(b))
 
 
-def find_tab(path: Path) -> tuple["MainWindow", DocumentTab] | None:
+def find_tab(path: Path) -> tuple[MainWindow, DocumentTab] | None:
     """The window and tab that already show ``path``, in any window."""
     for w in WINDOWS:
         for t in w.documents.all_tabs():
@@ -127,7 +127,7 @@ class ActivityBar(QFrame):
 class StartPage(QWidget):
     """Shown when no model is open: open, add results and the recent files."""
 
-    def __init__(self, window: "MainWindow"):
+    def __init__(self, window: MainWindow):
         super().__init__()
         self.window_ = window
         outer = QHBoxLayout(self)
@@ -808,7 +808,7 @@ class MainWindow(QMainWindow):
         if tab is not None and self.documents.count() > 1:
             self.detach_tab(tab, pos)
 
-    def detach_tab(self, tab: DocumentTab | None, pos: QPoint | None = None) -> "MainWindow | None":
+    def detach_tab(self, tab: DocumentTab | None, pos: QPoint | None = None) -> MainWindow | None:
         """Move ``tab`` to a new window. The document, its undo history and drafts move with it."""
         if tab is None:
             return None
@@ -925,7 +925,7 @@ class MainWindow(QMainWindow):
         if folder:
             self.show_results([Path(folder)])
 
-    def new_window(self, path: str | Path | None = None) -> "MainWindow":
+    def new_window(self, path: str | Path | None = None) -> MainWindow:
         w = MainWindow(self.prefs)
         w.setAttribute(Qt.WA_DeleteOnClose)
         w.show()

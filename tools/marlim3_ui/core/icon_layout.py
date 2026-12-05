@@ -17,7 +17,8 @@ def overlap_area(dx: float, dy: float, size: float = ICON_SIZE) -> float:
     return max(0.0, size - abs(dx)) * max(0.0, size - abs(dy))
 
 
-def layout(points: list[tuple[float, float]], size: float = ICON_SIZE, max_overlap: float = MAX_OVERLAP) -> list[tuple[float, float]]:
+def layout(points: list[tuple[float, float]], size: float = ICON_SIZE,
+           max_overlap: float = MAX_OVERLAP) -> list[tuple[float, float]]:
     """Return screen positions (pixel coordinates, y grows downward).
 
     ``points`` are icon centres in pixels, in drawing order.

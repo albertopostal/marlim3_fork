@@ -824,10 +824,10 @@ def test_study_config_never_replaces_another_json(tmp_path):
 def test_trend_header_cut_inside_a_utf8_character(tmp_path):
     from marlim3_ui.core import dat
 
-    head = "# Rotulo = Posição\nTempo (s);Pressao (bar) F;\n".encode("utf-8")
+    head = "# Rotulo = Posição\nTempo (s);Pressao (bar) F;\n".encode()
     pad = b"0;1;\n" * ((64 * 1024 - len(head)) // 5)
     body = head + pad
-    body = body[: 64 * 1024 - 1] + "ç".encode("utf-8") + b";\n"  # 'ç' straddles the 64 KiB limit
+    body = body[: 64 * 1024 - 1] + "ç".encode() + b";\n"  # 'ç' straddles the 64 KiB limit
     f = tmp_path / "TENDP-1.dat"
     f.write_bytes(body)
     ds = dat.read_header(f)
@@ -919,8 +919,8 @@ def test_live_output_decodes_characters_split_between_reads(tmp_path):
         def read1(self, n=-1):
             return self.parts.pop(0) if self.parts else b""
 
-    text = "Simulação concluída".encode("utf-8")
-    cut = text.index("ç".encode("utf-8")) + 1
+    text = "Simulação concluída".encode()
+    cut = text.index("ç".encode()) + 1
     seen = []
     m = jobs.JobService.__new__(jobs.JobService)
     m._tails = {"j": {"stdout": jobs._Tail()}}

@@ -19,7 +19,8 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
+from collections.abc import Iterator
 
 from . import jsonpointer as jp
 from .i18n import tr
@@ -49,8 +50,8 @@ class Node:
     end: int
     pointer: str
     value: Any = None  # scalars only
-    members: list["Member"] | None = None
-    items: list["Node"] | None = None
+    members: list[Member] | None = None
+    items: list[Node] | None = None
 
     def to_python(self) -> Any:
         if self.kind == "object":
@@ -59,7 +60,7 @@ class Node:
             return [n.to_python() for n in self.items or []]
         return self.value
 
-    def child(self, token: str) -> "Node | None":
+    def child(self, token: str) -> Node | None:
         if self.kind == "object":
             found = None
             for m in self.members or []:
@@ -72,7 +73,7 @@ class Node:
                 return self.items[idx]
         return None
 
-    def walk(self) -> Iterator["Node"]:
+    def walk(self) -> Iterator[Node]:
         yield self
         for m in self.members or []:
             yield from m.value.walk()
@@ -444,7 +445,7 @@ class Document:
     # ---- loading / saving
 
     @classmethod
-    def load(cls, path: Path | str) -> "Document":
+    def load(cls, path: Path | str) -> Document:
         path = Path(path).resolve()
         data = path.read_bytes()
         text = data.decode("utf-8")

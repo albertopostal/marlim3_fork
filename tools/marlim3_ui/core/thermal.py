@@ -57,7 +57,8 @@ def section_thermal(doc: dict, index: int, materials: dict | None = None) -> Sec
         r.diagnostics.append(_issue(pointer, "Cross-section must be an object"))
         return r
     sid = sec.get("id") if finite(sec.get("id")) else None
-    label = sec.get("rotulo") if isinstance(sec.get("rotulo"), str) and sec["rotulo"].strip() else f"#{index if sid is None else sid}"
+    named = isinstance(sec.get("rotulo"), str) and sec["rotulo"].strip()
+    label = sec["rotulo"] if named else f"#{index if sid is None else sid}"
     r = SectionThermal(pointer, index, sid, label)
     d = r.diagnostics
     rough = sec.get("rugosidade")
@@ -77,7 +78,8 @@ def section_thermal(doc: dict, index: int, materials: dict | None = None) -> Sec
     if annular:
         d.append(_issue(jp.child(pointer, "anular"), "Annular heat path has no single series wall equivalent", "warning"))
         if not finite(dout) or dout <= 2 * inner_r:
-            d.append(_issue(jp.child(pointer, "diametroExterno"), "Annular outer flow diameter must exceed the inner flow diameter"))
+            d.append(_issue(jp.child(pointer, "diametroExterno"),
+                            "Annular outer flow diameter must exceed the inner flow diameter"))
     mats = materials if materials is not None else active_materials(doc)
     radius = (dout / 2 if finite(dout) else math.nan) if annular else inner_r
     S = 0.0

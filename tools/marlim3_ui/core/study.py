@@ -16,7 +16,8 @@ import re
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any
+from collections.abc import Callable, Iterator
 
 from . import jsonpointer as jp
 from .presentation import CellError, format_cell, parse_cell
@@ -806,7 +807,7 @@ def generate(config: StudyConfig, base: Any, base_text: str, base_path: Path, sc
         "cancelled": False,
         "state": "running",
         "error": None,
-        "startedAt": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+        "startedAt": _dt.datetime.now(_dt.UTC).isoformat(timespec="seconds"),
     }
 
     def write_manifest() -> None:
@@ -847,6 +848,6 @@ def generate(config: StudyConfig, base: Any, base_text: str, base_path: Path, sc
     except (StudyError, OSError, ValueError) as e:
         state, error = "failed", str(e)
     manifest.update(state=state, error=error, cancelled=state == "cancelled", partial=state != "completed",
-                    finishedAt=_dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"))
+                    finishedAt=_dt.datetime.now(_dt.UTC).isoformat(timespec="seconds"))
     write_manifest()
     return GenerationResult(state, list(manifest["files"]), dest, manifest_path, error, list(warnings))

@@ -326,7 +326,7 @@ class _Delegate(QStyledItemDelegate):
 
 
 class _Table(QTableView):
-    def __init__(self, panel: "TablePanel"):
+    def __init__(self, panel: TablePanel):
         super().__init__()
         self.panel = panel
 
@@ -380,7 +380,8 @@ class TablePanel(Panel):
         self.view.setItemDelegate(self.delegate)
         self.view.setSelectionMode(QAbstractItemView.ExtendedSelection)  # rectangular, Shift extends
         self.view.setSelectionBehavior(QAbstractItemView.SelectItems)
-        self.view.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed | QAbstractItemView.AnyKeyPressed)
+        self.view.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed
+                                  | QAbstractItemView.AnyKeyPressed)
         self.view.setWordWrap(False)
         self.view.setAlternatingRowColors(True)
         self.view.horizontalHeader().setStretchLastSection(True)
@@ -477,7 +478,8 @@ class TablePanel(Panel):
         self.paste_btn.setEnabled(lay.total > 0)
         pages = self.model.pages
         self.page_label.setText(
-            tr("table.rows", count=lay.total) + ("  ·  " + tr("table.page", page=self.model.page + 1, pages=pages) if pages > 1 else "")
+            tr("table.rows", count=lay.total)
+            + ("  ·  " + tr("table.page", page=self.model.page + 1, pages=pages) if pages > 1 else "")
         )
         self.prev_btn.setVisible(pages > 1)
         self.next_btn.setVisible(pages > 1)
@@ -519,7 +521,8 @@ class TablePanel(Panel):
         lay = self.model.layout
         if lay.mode == "object" and index.column() == 0:
             node = self.model._row(index.row())[1]
-        if node is not None and (node.kind == "object" or (node.kind == "array" and any(i.kind == "object" for i in node.items))):
+        has_objects = node is not None and node.kind == "array" and any(i.kind == "object" for i in node.items)
+        if node is not None and (node.kind == "object" or has_objects):
             self.controller.select(node.pointer)
         elif lay.mode == "object" and index.column() == 0:
             QMessageBox.information(self, tr("table.title"), tr("table.keyNotEditable"))
@@ -640,7 +643,8 @@ class TablePanel(Panel):
             for dc, value in enumerate(row):
                 r, c = cur.row() + dr, cur.column() + dc
                 if not self.model.is_value_editable(r, c):
-                    self.controller.error.emit(f"{jp.display(self.model.pointer_at(r, c) or '')}: {tr('table.keyNotEditable')}")
+                    where = jp.display(self.model.pointer_at(r, c) or '')
+                    self.controller.error.emit(f"{where}: {tr('table.keyNotEditable')}")
                     return
                 cells.append((self.model.pointer_at(r, c), value))
         if len(cells) > 1:

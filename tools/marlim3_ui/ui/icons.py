@@ -8,7 +8,7 @@ state (normal, active, disabled).
 
 from __future__ import annotations
 
-from functools import lru_cache
+from functools import lru_cache, cache
 
 from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
@@ -27,7 +27,7 @@ def names() -> list[str]:
     return sorted(p.stem for p in UI_ICONS.glob("*.svg"))
 
 
-@lru_cache(maxsize=None)
+@cache
 def _source(name: str) -> str:
     return (UI_ICONS / f"{name}.svg").read_text(encoding="utf-8")
 

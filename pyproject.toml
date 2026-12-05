@@ -107,6 +107,27 @@ markers = [
     "simulacao: tests that run the Marlim3 simulator (require compiled executable)",
 ]
 
+[tool.ruff]
+# Only the desktop interface is checked for now (CI: .github/workflows/ui.yml); other packages can opt in
+# by adding their paths. The line length matches .flake8.
+line-length = 127
+target-version = "py312"
+src = ["tools"]
+include = ["tools/marlim3_ui/**/*.py", "tools/tests/test_ui_*.py"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "B", "UP", "BLE"]  # import order and formatting are left for a later decision
+ignore = [
+    "B905",  # zip() without strict=: adding it changes behaviour, decided case by case
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tools/tests/test_ui_*.py" = ["F811"]  # pytest fixtures imported and then used as arguments
+"tools/marlim3_ui/core/i18n*.py" = ["E501"]  # one translated sentence per line
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["PySide6.QtCore.QModelIndex"]  # the invalid index, the usual Qt default argument
+
 [tool.coverage.run]
 source = ["marlim3"]
 omit = [
