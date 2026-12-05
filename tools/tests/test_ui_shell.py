@@ -724,6 +724,43 @@ def test_simulation_page_is_one_layout(window, models, tmp_path):
     del services().jobs.jobs[job.id]
 
 
+def test_simulation_buttons_follow_the_case_and_the_runs(window, models, tmp_path):
+    from marlim3_ui.core.jobs import Job
+
+    page = window.simulation
+    page.case_edit.clear()
+    assert not page.run_btn.isEnabled() and not page.stop_btn.isEnabled()  # no case chosen
+    assert not page.run_batch_btn.isEnabled() and not page.stop_batch_btn.isEnabled()  # empty batch
+    page.case_edit.setText(str(models[0]))
+    assert page.run_btn.isEnabled() and not page.stop_btn.isEnabled()  # nothing runs
+    services().add_to_batch([str(models[0]), str(models[1])])
+    assert page.run_batch_btn.isEnabled() and not page.stop_batch_btn.isEnabled()
+    job = Job("j7", str(models[1]), str(tmp_path / "out"), {"id": "a", "name": "A"}, state="running",
+              startedAt="2026-12-01T10:00:00")
+    services().jobs.jobs[job.id] = job
+    services().jobsChanged.emit(job)
+    assert page.stop_batch_btn.isEnabled()  # a case of the batch runs
+    assert not page.stop_btn.isEnabled()  # but not the chosen case
+    page.case_edit.setText(str(models[1]))
+    assert page.stop_btn.isEnabled()
+    job.state = "completed"
+    services().jobsChanged.emit(job)
+    assert not page.stop_btn.isEnabled() and not page.stop_batch_btn.isEnabled()
+    del services().jobs.jobs[job.id]
+
+
+def test_empty_batch_message_has_a_row_of_its_own(window):
+    page = window.simulation
+    window.show_page("simulation")
+    services().clear_batch()
+    QApplication.processEvents()
+    assert page.batch_count.text() == main_window.tr("batch.empty")
+    label, listing, run = (page.batch_count.geometry(), page.batch_list.geometry(), page.run_batch_btn.geometry())
+    assert listing.bottom() < label.top() and label.bottom() < run.top()  # between the list and the buttons
+    assert label.width() == listing.width()  # the full width, so it reads as one sentence
+    assert label.height() < 3 * page.fontMetrics().height()
+
+
 def test_results_controls_sit_beside_the_chart(window):
     page = window.results
     assert page.split.widget(0) is page.cases_panel  # cases (and import) on the left
@@ -736,6 +773,110 @@ def test_results_controls_sit_beside_the_chart(window):
         assert view.options_panel.isAncestorOf(view.display) and view.options_panel.isAncestorOf(view.markers)
     assert page.trends.options_panel.isAncestorOf(page.trends.x_axis)
     assert page.profiles.chart.isAncestorOf(page.profiles.slider)  # the time slider sits above the chart
+
+
+def test_results_options_pane_shows_all_its_controls(window, qtbot):
+    from PySide6.QtWidgets import QScrollArea
+
+    window.resize(1480, 900)
+    window.show_page("results")
+    page = window.results
+    for view in (page.trends, page.profiles):
+        page.tabs.setCurrentWidget(view)
+        qtbot.wait(50)  # Opções is fitted once the panes have their height
+        scroll = view.options_panel.findChild(QScrollArea)
+        assert scroll.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff
+        assert scroll.widget().minimumSizeHint().width() <= scroll.viewport().width()  # nothing cut on the right
+        assert scroll.viewport().height() >= scroll.widget().sizeHint().height(), type(view).__name__
+        assert not scroll.verticalScrollBar().isVisible()
+    # The labels sit beside their fields, and follow the language.
+    label, _key = page.trends.option_labels[0]
+    assert label.buddy() is page.trends.x_axis
+    assert abs(label.geometry().center().y() - page.trends.x_axis.geometry().center().y()) <= 2
+    window.set_language("en")
+    assert [label.text() for label, _key in page.trends.option_labels] == ["X axis", "Display"]
+    window.set_language("pt-BR")
+
+
+def test_results_line_hint_is_short_and_explained(window, qtbot):
+    window.show_page("results")
+    qtbot.wait(20)
+    for box in window.results.trends.boxes.values():
+        label = box.count_label
+        assert label.text() == main_window.tr("results.noneChosen")
+        assert label.toolTip() == main_window.tr("results.noneChosen.tip")
+        assert label.wordWrap() and label.height() >= label.heightForWidth(label.width())  # nothing cut off
+        box.variables.addItem("Pressao (bar)")
+        box.variables.item(0).setSelected(True)
+        assert label.text() == main_window.tr("results.variablesChosen", n=1) and label.toolTip() == ""
+
+
+def test_results_tell_a_model_never_run_from_a_missing_folder(window, models, tmp_path):
+    from marlim3_ui.core import results as results_mod
+    from marlim3_ui.core.jobs import Job
+
+    window.open_path(models[0])  # never run: no job, no output folder yet
+    expected = results_mod.output_base(models[0], services().settings.outputDirectory)
+    assert window.results.cases_hint.text() == main_window.tr("results.notRunYet", path=expected)
+    gone = tmp_path / "gone"  # ran once, but its output folder was deleted since
+    job = Job("jg", str(models[1]), str(gone), {"id": "a", "name": "A"}, state="completed",
+              startedAt="2026-12-01T10:00:00")
+    services().jobs.jobs[job.id] = job
+    window.open_path(models[1])
+    assert window.results.cases_hint.text() == main_window.tr("results.missingFolder", path=gone)
+    del services().jobs.jobs[job.id]
+
+
+def test_pane_splitter_fit_respects_the_other_panes(qtbot):
+    from PySide6.QtWidgets import QWidget
+
+    from marlim3_ui.ui.widgets import Panel, PaneSplitter
+
+    sp = PaneSplitter(Qt.Vertical)
+    for key in ("a", "b", "c"):
+        panel = Panel(key)
+        body = QWidget()
+        body.setMinimumHeight(100)
+        panel.body_layout.addWidget(body)
+        sp.add_pane(key, panel, 0 if key == "c" else 1)
+    qtbot.addWidget(sp)
+    sp.resize(300, 600)
+    sp.show()
+    qtbot.waitExposed(sp)
+    assert sp.restore([1, 2], []) is False  # wrong count: ignored
+    assert sp.restore([250, 250, 100], []) is True
+    total = sum(sp.sizes())  # the height less the handles
+    sp.fit("c", 220)
+    half, extra = divmod(total - 220, 2)
+    assert sp.sizes() == [half + extra, half, 220]  # the others share the rest
+    least = sp.widget(0).minimumSizeHint().height()
+    sp.fit("c", 1000)  # the others keep their minimum
+    assert sp.sizes() == [least, least, total - 2 * least]
+    sp.set_collapsed("c", True)
+    before = sp.sizes()
+    sp.fit("c", 300)  # a collapsed pane is left alone
+    assert sp.sizes() == before
+
+
+def test_eliding_combo_box_shortens_long_items_and_explains_them(qtbot):
+    from marlim3_ui.ui.widgets import ElidingComboBox
+
+    combo = ElidingComboBox(chars=6)
+    combo.addItems(["Mesmo gráfico (Serviço tracejado)", "Curto"])
+    qtbot.addWidget(combo)
+    combo.resize(140, combo.sizeHint().height())
+    combo.show()
+    long_text = combo.itemText(0)
+    assert combo.minimumSizeHint().width() < combo.fontMetrics().horizontalAdvance(long_text)  # never forces width
+    assert combo.elided_text().endswith("…") and combo.toolTip() == long_text
+    combo.setCurrentIndex(1)
+    assert combo.elided_text() == "Curto" and combo.toolTip() == ""
+    combo.setCurrentIndex(0)
+    combo.resize(600, combo.height())
+    assert combo.elided_text() == long_text and combo.toolTip() == ""
+    combo.setPlaceholderText("Escolha…")
+    combo.setCurrentIndex(-1)
+    assert not combo.grab().isNull()  # the placeholder is painted too
 
 
 def test_tools_master_detail_keeps_the_generator_draft(window, models):
@@ -1361,3 +1502,115 @@ def test_batch_keeps_files_that_differ_only_by_case(window, tmp_path):
     a.write_text("{}")
     b.write_text("{}")
     assert services().add_to_batch([a, b]) == 2
+
+
+# ---- unexpected errors and diagnostics (Phase 0)
+
+@pytest.fixture
+def reporter(window, tmp_path):
+    """Hooks that log to ``tmp_path`` and report into an ``ErrorReporter``; removed afterwards."""
+    from marlim3_ui import diagnostics
+    from marlim3_ui.ui.errors import ErrorReporter
+
+    diagnostics.setup_logging(tmp_path / "logs", level="DEBUG", console=False)
+    r = ErrorReporter(window)
+    diagnostics.install_hooks(r.report)
+    yield r
+    diagnostics.uninstall_hooks()
+    diagnostics.stop_logging()
+    if r.dialog is not None:
+        r.dialog.close()
+        r.dialog.deleteLater()
+
+
+def _raise(message: str):
+    raise ValueError(message)
+
+
+@pytest.mark.qt_no_exception_capture
+def test_exception_in_a_slot_opens_one_error_dialog(window, reporter, qtbot):
+    from PySide6.QtCore import QTimer
+
+    QTimer.singleShot(0, lambda: _raise("first"))
+    qtbot.waitUntil(lambda: reporter.dialog is not None and reporter.dialog.isVisible(), timeout=3000)
+    dialog = reporter.dialog
+    assert dialog.summary.text() == "ValueError: first"
+    assert not dialog.count.isVisible()
+    QTimer.singleShot(0, lambda: _raise("second"))
+    qtbot.waitUntil(lambda: len(dialog.errors) == 2, timeout=3000)
+    assert reporter.dialog is dialog  # appended, not a second window
+    assert dialog.summary.text() == "ValueError: second" and dialog.count.isVisible()
+    assert "first" in dialog.details.toPlainText() and "second" in dialog.details.toPlainText()
+    dialog.copy_details()
+    copied = QApplication.clipboard().text()
+    assert "Marlim 3 UI:" in copied and "PySide6:" in copied and "ValueError: second" in copied
+    dialog.close()  # closing clears it: the next error starts a fresh list
+    assert dialog.errors == [] and dialog.details.toPlainText() == ""
+
+
+@pytest.mark.qt_no_exception_capture
+def test_error_in_a_worker_thread_is_shown_on_the_gui_thread(window, reporter, qtbot):
+    import threading
+
+    t = threading.Thread(target=lambda: _raise("from a worker"), name="worker")
+    t.start()
+    t.join()
+    qtbot.waitUntil(lambda: reporter.dialog is not None and reporter.dialog.isVisible(), timeout=3000)
+    assert reporter.dialog.summary.text() == "ValueError: from a worker"
+    assert reporter.dialog.thread() is QApplication.instance().thread()
+
+
+@pytest.mark.qt_no_exception_capture
+def test_background_task_without_error_handler_is_reported(window, reporter, qtbot):
+    from marlim3_ui.ui import tasks
+
+    tasks.run(lambda: 1 / 0)
+    qtbot.waitUntil(lambda: reporter.dialog is not None and reporter.dialog.isVisible(), timeout=3000)
+    assert reporter.dialog.summary.text().startswith("ZeroDivisionError")
+
+
+def test_background_task_errors_reach_their_handler_and_the_log(window, reporter, qtbot, tmp_path):
+    from marlim3_ui.ui import tasks
+
+    seen = []
+    tasks.run(lambda: _raise("handled"), on_error=seen.append)
+    qtbot.waitUntil(lambda: bool(seen), timeout=3000)
+    assert str(seen[0]) == "handled" and reporter.dialog is None  # handled errors are not "unexpected"
+    import logging
+
+    for h in logging.getLogger("marlim3_ui").handlers:
+        h.flush()
+    assert "background task failed: handled" in (tmp_path / "logs" / "marlim3-ui.log").read_text(encoding="utf-8")
+
+
+@pytest.mark.qt_no_exception_capture
+def test_an_error_dialog_that_fails_is_logged_once_not_in_a_loop(window, reporter, qtbot, tmp_path, monkeypatch):
+    import logging
+
+    from marlim3_ui.ui import errors
+
+    def broken(self, summary, details):
+        raise RuntimeError("the dialog is broken")
+
+    def text():
+        for h in logging.getLogger("marlim3_ui").handlers:
+            h.flush()
+        return (tmp_path / "logs" / "marlim3-ui.log").read_text(encoding="utf-8")
+
+    monkeypatch.setattr(errors.ErrorDialog, "add", broken)
+    reporter.report("ValueError: original", "Traceback (most recent call last): ...")
+    qtbot.waitUntil(lambda: "could not show the error dialog for: ValueError: original" in text(), timeout=3000)
+    qtbot.wait(300)  # reported, the dialog's own error would come back to it again and again
+    assert text().count("could not show the error dialog") == 1
+    assert "the dialog is broken" in text() and "unhandled exception" not in text()
+
+
+def test_help_menu_opens_logs_and_copies_diagnostics(window):
+    help_menu = [a.menu() for a in window.menuBar().actions() if a.text() == main_window.tr("menu.help")][0]
+    texts = [a.text() for a in help_menu.actions()]
+    assert main_window.tr("menu.openLogs") in texts and main_window.tr("menu.copyDiagnostics") in texts
+    window.copy_diagnostics()
+    text = QApplication.clipboard().text()
+    for name in ("Marlim 3 UI:", "Python:", "PySide6:", "Qt:", "Engines:"):
+        assert name in text
+    assert window.statusBar().currentMessage() == main_window.tr("notice.diagnosticsCopied")

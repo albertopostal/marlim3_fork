@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 from collections.abc import Callable
@@ -25,6 +26,7 @@ from ..core.jsondoc import Document, EditError
 from ..core.schema import PropertyHelp, SchemaIndex
 
 Confirm = Callable[[str, str], bool]
+log = logging.getLogger(__name__)
 
 
 class DocumentController(QObject):
@@ -80,6 +82,7 @@ class DocumentController(QObject):
         try:
             doc = Document.load(path)
         except (OSError, UnicodeDecodeError) as e:
+            log.warning("could not open %s: %s", path, e)
             self.error.emit(tr("run.err.inputUnreadable", path=path, error=e))
             return False
         self._set_document(doc)
@@ -127,6 +130,7 @@ class DocumentController(QObject):
                     return False
                 self.doc.save(target, force=True)
         except (OSError, EditError) as e:
+            log.warning("could not save %s: %s", target, e)
             self.error.emit(str(e))
             return False
         finally:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 import threading
 from pathlib import Path
 
@@ -23,6 +24,8 @@ from ..core.i18n import tr
 from ..core.jobs import Job, JobService
 from ..core.settings import Engine, Settings
 from . import tasks
+
+log = logging.getLogger(__name__)
 
 
 def config_dir() -> Path:
@@ -55,6 +58,7 @@ class Services(QObject):
         except settings_mod.SettingsError as e:
             self.settings = Settings()  # never apply a broken file partially
             self.settings_error = str(e)
+            log.warning("settings file %s is invalid, defaults in use: %s", self.settings_path, e)
         self.jobs = JobService(
             storage or data_dir(),
             on_change=lambda job: tasks.call_soon(lambda: self.jobsChanged.emit(job)),
@@ -105,6 +109,7 @@ class Services(QObject):
             self.apply_settings(s)
         except settings_mod.SettingsError:
             return None
+        log.info("bundled engine %s added as the default engine (%s)", name, exe)
         return engine
 
     def import_settings(self, path: Path) -> Settings:

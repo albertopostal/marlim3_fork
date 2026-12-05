@@ -7,8 +7,12 @@ running instance, which opens them as tabs (``--new-instance`` opts out).
 from __future__ import annotations
 
 import argparse
+import logging
 import os
+import platform
 import sys
+
+LOGGER = "marlim3_ui.main"  # not __name__: run with -m, that is "__main__", outside the package logger
 
 
 def _active_window(fallback):
@@ -69,6 +73,7 @@ def main(argv: list[str] | None = None) -> int:
         if handed_over:
             return 0
 
+    _start_diagnostics(app)
     prefs = QSettings()
     theme_name = args.theme or prefs.value("ui/theme", theme.DARK)  # dark by default
     theme.apply(app, theme_name, prefs.value("ui/fontSize", 0))
@@ -92,7 +97,28 @@ def main(argv: list[str] | None = None) -> int:
     if server is not None:
         server.close()
     tasks.shutdown()
+    logging.getLogger(LOGGER).info("exiting with code %s", code)
+    from . import diagnostics
+
+    diagnostics.uninstall_hooks()
     return code
+
+
+def _start_diagnostics(app) -> None:
+    """Log to the app data folder (never fatal); unhandled errors are logged and shown in a dialog."""
+    import PySide6
+    from PySide6.QtCore import qVersion
+
+    from . import __version__, diagnostics
+    from .ui import errors
+
+    path = diagnostics.setup_logging(errors.log_folder())
+    errors.install_qt_message_handler()
+    reporter = errors.ErrorReporter(app)  # kept alive by the app and by the hooks
+    diagnostics.install_hooks(reporter.report)
+    logging.getLogger(LOGGER).info("Marlim 3 UI %s starting (Python %s, PySide6 %s, Qt %s, %s); log: %s",
+                                     __version__, sys.version.split()[0], PySide6.__version__, qVersion(),
+                                     platform.platform(), path or "the console only")
 
 
 if __name__ == "__main__":

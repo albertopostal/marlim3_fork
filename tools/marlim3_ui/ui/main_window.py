@@ -16,6 +16,7 @@ that serve the whole window read the current tab through ``ActiveDocument``.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QSettings, QSize, Qt, QUrl
@@ -32,7 +33,7 @@ from ..core import results as results_mod
 from ..core.i18n import tr
 from ..core.jobs import path_key
 from ..resources import app_icon_path
-from . import theme
+from . import errors, theme
 from .active_document import ActiveDocument
 from .bottom_panel import BottomPanel
 from .document_tab import DocumentTab, reveal_in_folder
@@ -48,6 +49,7 @@ from .simulation_page import SimulationPage
 from .tools_page import ToolsPage
 from .widgets import Banner
 
+log = logging.getLogger(__name__)
 MAX_RECENT = 10
 MAX_CLOSED = 20
 WINDOWS: list[MainWindow] = []
@@ -121,7 +123,7 @@ class ActivityBar(QFrame):
     def apply_theme(self) -> None:
         t = theme.tokens()
         for name, b in self.buttons.items():
-            b.setIcon(icon(self.icons[name], color=t.faint, active=t.text, knockout=t.sunken))
+            b.setIcon(icon(self.icons[name], color=t.text_subtle, active=t.text, knockout=t.sunken))
 
 
 class StartPage(QWidget):
@@ -503,6 +505,9 @@ class MainWindow(QMainWindow):
         s.addSeparator()
         self._action(s, tr("menu.stopAll"), self.svc.jobs.stop_all)
         hm = submenu(mb, tr("menu.help"))
+        self._action(hm, tr("menu.openLogs"), errors.open_log_folder)
+        self._action(hm, tr("menu.copyDiagnostics"), self.copy_diagnostics)
+        hm.addSeparator()
         self._action(hm, tr("menu.about"), self._about)
         self._update_actions()
 
@@ -862,6 +867,7 @@ class MainWindow(QMainWindow):
         if not (self.isActiveWindow() or len(WINDOWS) <= 1 or QApplication.activeWindow() is None):
             return
         if error:
+            log.warning("error shown: %s", message)
             self.banner.show_message("error", message)
         else:
             self.statusBar().showMessage(message, 8000)
@@ -1029,6 +1035,11 @@ class MainWindow(QMainWindow):
         for page in (self.simulation, self.results, self.tools, self.preferences, self.bottom):
             page.retranslate()
         self._update_all()
+
+    def copy_diagnostics(self) -> None:
+        """Versions, platform, engines and the log file, for a bug report."""
+        QApplication.clipboard().setText(errors.diagnostic_text())
+        self.statusBar().showMessage(tr("notice.diagnosticsCopied"), 6000)
 
     def _about(self) -> None:
         QMessageBox.about(self, tr("menu.about"), f"<b>Marlim 3</b> · {__version__}<br>{tr('about.text')}")

@@ -95,8 +95,8 @@ Interromper and the status of the current model.
 | Tabela · Resumo · Texto · Seções | Edição at full size (paging, copy/paste blocks), summary with links to extreme ducts, JSON editor (schema hover, 350 ms consolidation), cross sections (a click draws the section, the table button opens it in Tabela; layers, U/TEC). |
 | Ajuda Contextual | Path, unit, default and description of the selected property (`-` when the schema has none); schema property list (property, type, unit, default, description; required and options in the tooltip). |
 | Problemas (bottom panel) | Syntax, schema and geometry problems of the current model; a click goes to the Text. |
-| Simulação | One screen: on the left the **Lote** (a single case with Rodar / Interromper on top, then files, folder, path, drag and drop), on the right the **status of the runs** (filter, details, open results, stop, recover, clear list) over the **Logs** of the selected run (1 s tail, filter, autoscroll). The engine checkboxes apply to both. |
-| Resultados | Left: import files/folders (accumulated, no duplicates), refresh, TPL/PPL and the case list. Centre: the charts; on the right, three resizable panes: **Produção** and **Serviço** (a filter, the variable list and, in Tendências, the position; a line is drawn when some of its variables are selected, Serviço starts empty) and **Opções** (Eixo X in Tendências, **Exibição**: *Mesmo gráfico* (Serviço dashed) or *Gráficos empilhados* (two charts, linked X; the image button exports both), *Mostrar marcadores*). In Perfis the time slider sits above the chart. Views: Tendências (positions matched by length/label, unit axes), Perfis (one time slider; real instants, nearest per case and per line, F/C axes, LRU cache, stale answers dropped), Resumo permanente (one variable per row: Variável, Valor, Unidade), CSV and PNG/SVG. |
+| Simulação | One screen: on the left the **Lote** (a single case with Rodar / Interromper on top, then files, folder, path, drag and drop; Rodar needs a case, Interromper and Interromper lote are enabled only while their runs are active), on the right the **status of the runs** (filter, details, open results, stop, recover, clear list) over the **Logs** of the selected run (1 s tail, filter, autoscroll). The engine checkboxes apply to both. |
+| Resultados | Left: import files/folders (accumulated, no duplicates), refresh, TPL/PPL and the case list. Centre: the charts; on the right, three resizable panes: **Produção** and **Serviço** (a filter, the variable list and, in Tendências, the position; a line is drawn when some of its variables are selected, Serviço starts empty) and **Opções**, sized to show all its controls when first opened (Eixo X in Tendências, **Exibição**: *Mesmo gráfico* (Serviço dashed) or *Gráficos empilhados* (two charts, linked X; the image button exports both), *Mostrar marcadores*). In Perfis the time slider sits above the chart. A model that never ran says it has no results yet (and where they will be written) instead of reporting a missing folder. Views: Tendências (positions matched by length/label, unit axes), Perfis (one time slider; real instants, nearest per case and per line, F/C axes, LRU cache, stale answers dropped), Resumo permanente (one variable per row: Variável, Valor, Unidade), CSV and PNG/SVG. |
 | Ferramentas | A list on the left, the tool on the right: Marlim2 → Marlim3 and FLOWedit → Marlim3 (configured Python + `marlim3` package), TPL/PPL single and multiple, Gerador de casos (adding a key selects it; Caminho lists every path of the base model and filters as you type; combination/grouped/mixed, names, sequences, key/value matching, preview, generation, saved configurations). |
 | Preferências (dialog) | Sections Geral (language, *Associar arquivos .mr3*), Motores (up to 10, native/WSL, GitHub releases link; the name is suggested from the executable's version, `Marlim3-v3.10.3-linux-x64` → `3.10.3`, `3.10.3_WSL` through WSL, and stays editable), Execução (output, simultaneous simulations, with an example), Python e conversores (says which tools need Python and the `marlim3` package), Marlim2 legado (says when it is used); a shared persisted draft; apply, discard, export, import. *Simulação › Configurar motor…* opens it on Motores. |
 
@@ -134,6 +134,8 @@ summary, Gerador de casos) shares the same behaviour (`ui/table_tools.py`):
 | `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing/structure/clipboard, schema help and initial values, geometry/thermal/ambient/equipment, DAT reader and results service, jobs (queue, staging, WSL), study planner/generator, converters, TPL/PPL, settings. |
 | `ui/` | Widgets: main window (activity bar, toolbar, menus), document tabs (`document_tab.py`, `document_tabs.py`), Ajuda Contextual (`inspector.py`), collapsible panes (`PaneSplitter` in `widgets.py`), bottom panel (`bottom_panel.py`), `PlotView` with the common chart menu (`plotting.py`), `ActiveDocument` (the current tab for window-wide pages), single instance, themed icons, shared services, launcher, one module per page. |
 | `resources/` | Equipment SVGs, interface icons (`icons/ui`, recoloured from the theme), app icon, WSL launcher (`run-wsl.sh`), converter adapter (`convert_adapter.py`). Schemas come from `docs/schemas`. |
+| `diagnostics.py` | Pure Python: logging set-up, hooks for unhandled exceptions, diagnostic information. `ui/errors.py` shows the errors and `ui/style.py` (a Fusion proxy style) draws checkboxes and radio buttons from the theme. |
+| `devtools/` | Developer tools, not bundled: the reference screenshot script. |
 
 Edits are text splices over the original file, so formatting, key order and
 number spelling of untouched content survive a save. Every write declares the
@@ -160,14 +162,56 @@ reconciliado* and keep their folder locked until you confirm the old process
 ended. WSL engines (Windows only) run through `run-wsl.sh`, which records the
 process group so a stop signals only that group.
 
+## Logs and unexpected errors
+
+The interface logs to `marlim3-ui.log` in the `logs` folder of its data folder
+(Windows `%APPDATA%\Marlim3\Marlim3 UI\logs`, Linux
+`~/.local/share/Marlim3/Marlim3 UI/logs`, macOS
+`~/Library/Application Support/Marlim3/Marlim3 UI/logs`): the start-up line
+with the versions, jobs (queued, state changes, stops), files that could not be
+opened or saved, Qt's own warnings and every unhandled exception with its
+traceback. The file rotates at 2 MB and keeps four older copies. The level is
+`INFO`; set `MARLIM3_UI_LOG=DEBUG` (or `WARNING`…) before starting for more or
+less detail. Logging never stops the interface: when that folder cannot be
+written, the log goes to `marlim3-ui-logs` in the temporary folder (`%TEMP%` on
+Windows), and failing that to the console only. *Copiar informações de
+diagnóstico* shows which file is in use.
+
+An unhandled exception, on any thread or in background work, opens the
+*Erro inesperado* dialog: the summary, the traceback, **Copiar detalhes**
+(diagnostic information and tracebacks, ready for a bug report) and **Abrir
+pasta de logs**. Errors that arrive while it is open are added to it.
+*Ajuda › Abrir pasta de logs* and *Ajuda › Copiar informações de diagnóstico*
+(versions, platform, screen, engines, log file) are always available.
+
 ## Tests
 
 ```bash
-uv run --group ui --group dev pytest tools/tests/test_ui_core.py tools/tests/test_ui_full.py
-QT_QPA_PLATFORM=offscreen uv run --group ui --group dev pytest tools/tests/test_ui_qt.py tools/tests/test_ui_qt_full.py
+uv run --group ui --group dev pytest tools/tests/test_ui_core.py tools/tests/test_ui_full.py tools/tests/test_ui_diagnostics.py
+QT_QPA_PLATFORM=offscreen uv run --group ui --group dev pytest tools/tests/test_ui_qt.py tools/tests/test_ui_qt_full.py \
+    tools/tests/test_ui_shell.py tools/tests/test_ui_theme.py tools/tests/test_ui_screenshots.py
+uvx ruff@0.17.6 check   # lint; the configuration in pyproject.toml covers this package and its tests
 ```
 
-Test names cite the acceptance IDs (A01…A48) of the specification.
+Test names cite the acceptance IDs (A01…A48) of the specification. On Linux
+without a display, Qt also needs `libegl1`, `libgl1`, `libxkbcommon0`,
+`libfontconfig1` and `libdbus-1-3`. `test_ui_theme.py` checks the WCAG AA
+contrast of the theme tokens in both themes.
+
+The *Desktop UI* workflow (`.github/workflows/ui.yml`) runs ruff and all the
+UI tests off-screen on Linux for every pull request that touches the
+interface, and on Windows every night. It also uploads reference screenshots
+(artifact `ui-screenshots`) so a change to the interface can be reviewed by
+eye. To take them locally:
+
+```bash
+QT_QPA_PLATFORM=offscreen PYTHONPATH=tools uv run --group ui python -m marlim3_ui.devtools.screenshots shots/
+```
+
+That writes `<theme>-<screen>.png` for about 14 screens in both themes at
+1480×900 (`--size`, `--themes`, `--only`, `--scale 2` for HiDPI images,
+`--model`), and `manifest.json` with the versions, the font and the window's
+minimum size. Settings are isolated in a temporary folder.
 
 ## Windows build
 

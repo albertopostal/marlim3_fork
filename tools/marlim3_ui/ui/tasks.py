@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from concurrent.futures import Future, ThreadPoolExecutor
+import logging
+import sys
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from typing import Any
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 
+log = logging.getLogger(__name__)
 _pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="marlim3-ui")
 
 
@@ -47,10 +50,15 @@ def run(fn: Callable[[], Any], on_done: Callable[[Any], None] | None = None,
     def finished(fut: Future) -> None:
         try:
             result = fut.result()
+        except CancelledError:
+            return  # the pool shut down before the work started
         except BaseException as e:  # noqa: BLE001 - errors are reported, never swallowed
+            err = e  # ``e`` is unbound when the except block ends
             if on_error:
-                err = e  # ``e`` is unbound when the except block ends
+                log.warning("background task failed: %s", err, exc_info=err)
                 b.deliver.emit(lambda: on_error(err))
+            else:  # nobody handles it: the unhandled-error hook logs and shows it
+                b.deliver.emit(lambda: sys.excepthook(type(err), err, err.__traceback__))
             return
         if on_done:
             b.deliver.emit(lambda: on_done(result))

@@ -317,7 +317,7 @@ class PlotView(pg.PlotWidget):
         self.crosshair_on = on
         pi = self.getPlotItem()
         if on and self._vline is None:
-            pen = pg.mkPen(tokens().faint, width=1, style=Qt.DashLine)
+            pen = pg.mkPen(tokens().text_subtle, width=1, style=Qt.DashLine)
             self._vline = pg.InfiniteLine(angle=90, movable=False, pen=pen)
             self._hline = pg.InfiniteLine(angle=0, movable=False, pen=pen)
             self._readout = pg.TextItem(color=tokens().text, anchor=(0, 1), fill=pg.mkBrush(tokens().raised))
