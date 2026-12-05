@@ -11,7 +11,8 @@ default font, growing with it.
 Layout follows one spacing scale (4 / 8 / 12 / 16 / 24 px, see ``SPACE``). Panels
 are told apart by background tone (``bg`` behind, ``surface`` for panels,
 ``raised`` for cards), with hairline separators only where content meets.
-Every focusable control shows an accent-coloured focus ring.
+Every focusable control shows an accent-coloured focus ring. When the operating
+system asks for more contrast, the high-contrast token set of the theme is used.
 
 Every colour used by the widgets and plots comes from ``tokens()`` so a
 theme switch restyles everything consistently. Status colours are always
@@ -117,6 +118,15 @@ def system_scheme() -> str:
     return LIGHT if hints is not None and hints.colorScheme() == Qt.ColorScheme.Light else DARK
 
 
+def system_high_contrast() -> bool:
+    """True when the operating system asks for more contrast (Qt 6.10+; False when it cannot tell)."""
+    hints = QGuiApplication.styleHints()
+    access = getattr(hints, "accessibility", None) if hints is not None else None
+    if access is None:
+        return False
+    return bool(access().contrastPreference() == Qt.ContrastPreference.HighContrast)
+
+
 def resolve(value) -> str:
     """The theme shown for mode ``value``: ``DARK`` or ``LIGHT``."""
     value = mode_name(value)
@@ -137,6 +147,8 @@ def _follow_system_scheme(app: QApplication, value: str) -> str:
         if not st.watching_system:
             st.watching_system = True
             hints.colorSchemeChanged.connect(_system_scheme_changed)
+            if hasattr(hints, "accessibility"):
+                hints.accessibility().contrastPreferenceChanged.connect(_system_scheme_changed)
     return shown
 
 
@@ -145,10 +157,12 @@ def _system_scheme_changed(_scheme=None) -> None:
     if app is None:
         return
     st = state()
-    if st.applying or st.mode != SYSTEM or resolve(SYSTEM) == st.current.name:
+    same_scheme = st.mode != SYSTEM or resolve(SYSTEM) == st.current.name
+    if st.applying or (same_scheme and system_high_contrast() == st.current.high_contrast):
         return
-    apply(app, SYSTEM, st.points_choice, st.metrics.density)
-    log.info("the system colour scheme changed; theme %s", st.current.name)
+    apply(app, st.mode, st.points_choice, st.metrics.density)
+    log.info("the system colour scheme or contrast changed; theme %s%s", st.current.name,
+             " (high contrast)" if st.current.high_contrast else "")
     from .live import broadcast_theme
 
     broadcast_theme()
@@ -541,7 +555,7 @@ def apply(app: QApplication, name: str = SYSTEM, font_size=None, density=None) -
         shown = _follow_system_scheme(app, st.mode)
     finally:
         st.applying = False
-    st.current = tokens_for(shown)
+    st.current = tokens_for(shown, system_high_contrast())  # in every mode: an accessibility need
     st.points_choice = font_size
     st.points = font_points(font_size)
     font = app.font()

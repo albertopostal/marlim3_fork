@@ -158,6 +158,8 @@ COMMANDS: tuple[Command, ...] = (
     Command("view.restoreSession", "menu.restoreSession", "restore-session", (), "set_restore_enabled",
             checked=lambda s: s.restore_session, checkable=True),
     Command("view.fullScreen", "menu.fullScreen", "full-screen", (Std.FullScreen, "F11"), "toggle_full_screen"),
+    Command("view.nextRegion", "menu.nextRegion", "next", ("F6",), "focus_region", (1,)),
+    Command("view.previousRegion", "menu.previousRegion", "previous", ("Shift+F6",), "focus_region", (-1,)),
     *(Command(f"page.{name}", key, ico, (f"Ctrl+{i}",), "show_page", (name,))
       for i, (name, ico, key) in enumerate(PAGE_COMMANDS, start=1)),
     Command("tab.next", "tab.next", "next", ("Ctrl+Tab", "Ctrl+PgDown"), "cycle_tab", (1,),
@@ -223,7 +225,7 @@ MENUS: tuple[Any, ...] = (
         ("menu.language", "language", ("view.language.pt-BR", "view.language.en")), SEPARATOR,
         "view.explorer", "view.inspector", "view.bottom", SEPARATOR,
         "page.models", "page.simulation", "page.results", "page.tools", "tab.next", "tab.previous", SEPARATOR,
-        "view.restoreSession", "view.fullScreen")),
+        "view.restoreSession", "view.fullScreen", SEPARATOR, "view.nextRegion", "view.previousRegion")),
     ("menu.model", None, (
         "model.run", "model.stop", "model.addToBatch", "model.tplppl", "model.openResults", SEPARATOR,
         "model.openExternal", "model.reveal")),

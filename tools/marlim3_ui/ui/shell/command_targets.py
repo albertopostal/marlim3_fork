@@ -215,6 +215,12 @@ class AppTargets(_Window):
     def set_update_check(self, on: bool) -> None:
         self.prefs.set(pref.UPDATE_CHECK, bool(on))
 
+    def focus_region(self, step: int) -> None:
+        """F6 / Shift+F6: the next or previous region of the window takes the focus."""
+        from .regions import move
+
+        move(self, step)
+
     def toggle_full_screen(self) -> None:
         self.showNormal() if self.isFullScreen() else self.showFullScreen()
 
