@@ -46,7 +46,7 @@ def install_qt_message_handler() -> None:
 
 
 def log_folder() -> Path:
-    from .services import data_dir
+    from ..app.services import data_dir
 
     return data_dir() / "logs"
 
@@ -63,7 +63,7 @@ def diagnostic_text() -> str:
     import PySide6
     from PySide6.QtCore import qVersion
 
-    from .services import services
+    from ..app.services import services
 
     extra = {"PySide6": PySide6.__version__, "Qt": qVersion()}
     app = QApplication.instance()

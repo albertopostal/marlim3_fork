@@ -31,7 +31,7 @@ def open_request(window, models: list[str], batch: list[str]) -> None:
     for m in models:
         window.open_path(m)
     if batch:
-        from .ui.services import services
+        from .app.services import services
 
         services().add_to_batch(batch)
         window.show_batch()

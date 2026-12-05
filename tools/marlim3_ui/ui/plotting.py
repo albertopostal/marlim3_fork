@@ -413,7 +413,7 @@ class PlotView(pg.PlotWidget):
                                  units_mod.canonical(axis.source_unit) or axis.source_unit or "-")
 
     def saved_unit(self, axis: UnitAxis) -> str | None:
-        from .services import services
+        from ..app.services import services
 
         if not units_mod.choices(axis.source_unit):
             return None
@@ -422,7 +422,7 @@ class PlotView(pg.PlotWidget):
 
     def set_axis_unit(self, axis: UnitAxis, unit: str | None) -> None:
         """Show ``axis`` in ``unit`` (None: the source unit) and remember it for this chart."""
-        from .services import services
+        from ..app.services import services
 
         axis.set_display(unit)
         services().prefs.set(self._unit_pref(axis), axis.display_unit or "")

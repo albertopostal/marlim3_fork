@@ -22,7 +22,7 @@ from ..core.i18n import tr
 from ..core.settings import Engine, Settings
 from . import association, icons, tasks, theme
 from .components.icon_label import IconLabel
-from .services import services
+from ..app.services import services
 
 
 def bundled_engine() -> Path | None:

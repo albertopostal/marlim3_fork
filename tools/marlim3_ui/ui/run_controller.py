@@ -15,7 +15,7 @@ from ..core.results import FolderInspection
 from ..core.settings import Settings
 from . import tasks
 from .launcher import launch
-from .services import services
+from ..app.services import services
 from .widgets import alive
 
 POLL_MS = 4000

@@ -22,7 +22,7 @@ from ..core.jobs import Job, path_key
 from ..core.results import LOG_TAIL_BYTES, read_tail
 from . import icons
 from .launcher import launch
-from .services import services
+from ..app.services import services
 from .theme import mono_font, tokens
 from .components.search_field import SearchField
 from .table_tools import TableTools

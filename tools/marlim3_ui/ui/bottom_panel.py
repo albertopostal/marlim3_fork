@@ -24,7 +24,7 @@ from ..core.jobs import Job
 from ..core.results import read_tail
 from . import icons
 from .edit.views import ProblemsView
-from .services import services
+from ..app.services import services
 from .theme import mono_font
 from .table_tools import TableTools
 from .widgets import icon_button

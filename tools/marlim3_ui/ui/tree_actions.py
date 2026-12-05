@@ -18,7 +18,7 @@ from ..core.editing import EditRejected, copy_payload, plan_paste
 from ..core.i18n import tr
 from .components.empty_state import EmptyState
 from .components.search_field import SearchField
-from .services import services
+from ..app.services import services
 
 
 class PropertyChooser(QDialog):
