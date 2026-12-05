@@ -639,9 +639,9 @@ def test_batch_and_job_menus(window, models, tmp_path):
 
     page = window.simulation
     services().add_to_batch([str(models[0]), str(models[1])])
-    page._refresh_batch()
-    page.batch_list.item(0).setSelected(True)
-    texts = _texts(page.build_batch_menu(page.batch_list.visualItemRect(page.batch_list.item(0)).center()))
+    first = page.vm.batch.index(0)
+    page.batch_list.setCurrentIndex(first)
+    texts = _texts(page.batch_panel.build_menu(page.batch_list.visualRect(first).center()))
     for key in ("batch.menu.runSelected", "batch.menu.open", "doc.reveal", "batch.remove", "batch.menu.clear"):
         assert main_window.tr(key) in texts
 
@@ -649,14 +649,14 @@ def test_batch_and_job_menus(window, models, tmp_path):
               state="completed", startedAt="2026-11-30T09:00:00", args=["/opt/m3", "caso com espaço.json"])
     services().jobs.jobs[job.id] = job
     page.filter.setCurrentIndex(page.filter.findData("all"))
-    page._refresh_jobs()
-    menu = page.build_job_menu(page.table.visualItemRect(page.table.item(0, 0)).center())
+    page.vm.runs.reload()
+    menu = page.status_panel.build_menu(page.table.visualRect(page.vm.runs.index(0, 0)).center())
     texts = _texts(menu)
     for key in ("jobs.stop", "jobs.viewLog", "jobs.openResults", "jobs.copyCommand", "jobs.hide"):
         assert main_window.tr(key) in texts
     assert job_command(job) == "/opt/m3 'caso com espaço.json'"
     next(a for a in menu.actions() if a.text() == main_window.tr("jobs.hide")).trigger()
-    assert job.hidden and page.table.rowCount() == 0
+    assert job.hidden and page.vm.runs.rowCount() == 0
     del services().jobs.jobs[job.id]
 
 
@@ -713,7 +713,7 @@ def test_simulation_page_is_one_layout(window, models, tmp_path):
     assert page.log_panel.isAncestorOf(page.log_view)
     window.open_path(models[0])
     window.add_current_to_batch()
-    assert window.current_page() == "simulation" and page.batch_list.count() == 1
+    assert window.current_page() == "simulation" and page.vm.batch.rowCount() == 1
     # Selecting a run in the status table shows its log below.
     out = tmp_path / "out"
     out.mkdir()
@@ -721,7 +721,7 @@ def test_simulation_page_is_one_layout(window, models, tmp_path):
     job = Job("j5", str(models[0]), str(out), {"id": "a", "name": "A"}, state="failed",
               startedAt="2026-11-30T10:00:00")
     services().jobs.jobs[job.id] = job
-    page._refresh_jobs()
+    page.vm.runs.reload()
     page.table.selectRow(0)
     assert page.log_job.currentData() == "j5" and "passo 2" in page.log_view.toPlainText()
     del services().jobs.jobs[job.id]
@@ -752,16 +752,22 @@ def test_simulation_buttons_follow_the_case_and_the_runs(window, models, tmp_pat
     del services().jobs.jobs[job.id]
 
 
-def test_empty_batch_message_has_a_row_of_its_own(window):
-    page = window.simulation
+def test_empty_batch_shows_a_drop_zone(window, models):
+    page, panel = window.simulation, window.simulation.batch_panel
     window.show_page("simulation")
     services().clear_batch()
     QApplication.processEvents()
-    assert page.batch_count.text() == main_window.tr("batch.empty")
-    label, listing, run = (page.batch_count.geometry(), page.batch_list.geometry(), page.run_batch_btn.geometry())
-    assert listing.bottom() < label.top() and label.bottom() < run.top()  # between the list and the buttons
-    assert label.width() == listing.width()  # the full width, so it reads as one sentence
-    assert label.height() < 3 * page.fontMetrics().height()
+    assert panel.stack.currentWidget() is panel.empty and not page.batch_count.isVisible()
+    assert panel.acceptDrops()
+    services().add_to_batch([str(models[0])])
+    QApplication.processEvents()
+    assert panel.stack.currentWidget() is page.batch_list and page.batch_count.isVisible()
+    count, listing, run = (page.batch_count.geometry(), panel.stack.geometry(), page.run_batch_btn.geometry())
+    assert listing.bottom() < count.top() and count.bottom() < run.top()  # between the list and the buttons
+    assert not panel.remove_batch_btn.isEnabled()  # nothing selected
+    page.batch_list.selectAll()
+    assert panel.remove_batch_btn.isEnabled()
+    services().clear_batch()
 
 
 def test_results_controls_sit_beside_the_chart(window):
