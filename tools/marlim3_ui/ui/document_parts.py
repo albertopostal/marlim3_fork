@@ -265,7 +265,7 @@ class TabMessages(QObject):
         tab.runs.jobsChanged.connect(self.check_unreconciled)
 
     def confirm(self, title: str, text: str) -> bool:
-        return QMessageBox.question(self.tab, title, text) == QMessageBox.Yes
+        return QMessageBox.question(self.tab, title, text) == QMessageBox.StandardButton.Yes
 
     def error(self, message: str) -> None:
         self.banner.show_message("error", message)
@@ -302,7 +302,7 @@ class TabMessages(QObject):
         text_btn = QPushButton(tr("doc.gotoText"))
         text_btn.clicked.connect(self.open_text)
         more = icon_button("more", tr("doc.more"))
-        more.setPopupMode(QToolButton.InstantPopup)
+        more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         more.setMenu(self.tab.files.menu(QMenu(more)))
         self.banner.show_message("error", tr("table.invalidDoc") + "\n" + "\n".join(lines), [text_btn, more])
 
@@ -316,8 +316,8 @@ class TabMessages(QObject):
         def confirm() -> None:
             answer = QMessageBox.warning(self.tab, tr("run.recover.button"),
                                          tr("run.recover.confirm", input=job.input, output=job.output),
-                                         QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
-            if answer == QMessageBox.Yes:
+                                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
+            if answer == QMessageBox.StandardButton.Yes:
                 runs.recover(job)
                 self.banner.hide()
 
@@ -326,11 +326,11 @@ class TabMessages(QObject):
 
     def external_change(self) -> None:
         box = QMessageBox(self.tab)
-        box.setIcon(QMessageBox.Warning)
+        box.setIcon(QMessageBox.Icon.Warning)
         box.setWindowTitle(tr("dialog.external.title"))
         box.setText(tr("dialog.external.text", name=self.tab.title()))
-        reload_btn = box.addButton(tr("dialog.external.reload"), QMessageBox.DestructiveRole)
-        box.addButton(tr("dialog.external.keep"), QMessageBox.RejectRole)
+        reload_btn = box.addButton(tr("dialog.external.reload"), QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(tr("dialog.external.keep"), QMessageBox.ButtonRole.RejectRole)
         box.exec()
         if box.clickedButton() is reload_btn:
             self.docs.reload()

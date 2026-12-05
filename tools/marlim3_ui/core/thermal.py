@@ -16,7 +16,7 @@ from typing import Any
 
 from . import jsonpointer as jp
 from .jsondoc import Issue
-from .model import finite, is_active, is_obj
+from .model import as_list, finite, is_active, is_obj
 
 
 @dataclass
@@ -40,16 +40,17 @@ def _issue(pointer: str, message: str, severity: str = "error") -> Issue:
     return Issue(pointer, message, severity=severity, source="geometry")
 
 
-def active_materials(doc: dict) -> dict[Any, tuple[dict, str]]:
-    out: dict[Any, tuple[dict, str]] = {}
-    for i, m in enumerate(doc.get("material") or [] if isinstance(doc.get("material"), list) else []):
+def active_materials(doc: dict[str, Any]) -> dict[Any, tuple[dict[str, Any], str]]:
+    out: dict[Any, tuple[dict[str, Any], str]] = {}
+    for i, m in enumerate(as_list(doc.get("material"))):
         if is_obj(m) and is_active(m) and finite(m.get("id")) and m["id"] not in out:
             out[m["id"]] = (m, jp.join(["material", i]))
     return out
 
 
-def section_thermal(doc: dict, index: int, materials: dict | None = None) -> SectionThermal:
-    sections = doc.get("secaoTransversal") if isinstance(doc.get("secaoTransversal"), list) else []
+def section_thermal(doc: dict[str, Any], index: int,
+                    materials: dict[Any, tuple[dict[str, Any], str]] | None = None) -> SectionThermal:
+    sections = as_list(doc.get("secaoTransversal"))
     pointer = jp.join(["secaoTransversal", index])
     sec = sections[index] if 0 <= index < len(sections) else None
     if not is_obj(sec):
@@ -63,7 +64,7 @@ def section_thermal(doc: dict, index: int, materials: dict | None = None) -> Sec
     d = r.diagnostics
     rough = sec.get("rugosidade")
     r.roughness = rough if finite(rough) and rough >= 0 else None
-    layers = sec.get("camadas") if isinstance(sec.get("camadas"), list) else []
+    layers = as_list(sec.get("camadas"))
     r.layer_count = len(layers)
     if not is_active(sec):
         d.append(_issue(jp.child(pointer, "ativo"), "Cross-section is disabled", "warning"))

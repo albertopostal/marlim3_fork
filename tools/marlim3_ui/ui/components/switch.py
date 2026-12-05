@@ -20,9 +20,9 @@ class Switch(QAbstractButton):
         self.setCheckable(True)
         self.setChecked(checked)
         self.setText(text)
-        self.setCursor(Qt.PointingHandCursor)
-        self.setFocusPolicy(Qt.StrongFocus)
-        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
 
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
         fm = self.fontMetrics()
@@ -35,7 +35,7 @@ class Switch(QAbstractButton):
     def paintEvent(self, _e) -> None:  # noqa: N802 - Qt API
         t = tokens()
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         on, enabled = self.isChecked(), self.isEnabled()
         track = QRectF(2, (self.height() - TRACK_H) / 2, TRACK_W, TRACK_H)
         if on:
@@ -44,18 +44,18 @@ class Switch(QAbstractButton):
             fill, edge = t.sunken, (t.control_border if enabled else t.separator)
         if self.hasFocus():
             p.setPen(QPen(QColor(t.accent), 2))
-            p.setBrush(Qt.NoBrush)
+            p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(track.adjusted(-2, -2, 2, 2), TRACK_H / 2 + 2, TRACK_H / 2 + 2)
         p.setPen(QPen(QColor(edge), 1))
         p.setBrush(QColor(fill))
         p.drawRoundedRect(track, TRACK_H / 2, TRACK_H / 2)
         d = TRACK_H - 6
         x = track.right() - d - 3 if on else track.left() + 3
-        p.setPen(Qt.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(t.accent_text if on else (t.muted if enabled else t.disabled)))
         p.drawEllipse(QRectF(x, track.top() + 3, d, d))
         if self.text():
             p.setPen(QColor(t.text if enabled else t.disabled))
             text_rect = self.rect().adjusted(int(track.right()) + GAP, 0, 0, 0)
-            p.drawText(text_rect, Qt.AlignVCenter | Qt.AlignLeft, self.text())
+            p.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
         p.end()

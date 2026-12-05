@@ -6,6 +6,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -95,13 +96,13 @@ def check_engine(engine: Engine | None, timeout: float = 20.0) -> EngineCheck:
 
 
 def _hidden_kwargs() -> dict[str, Any]:
-    if IS_WINDOWS:
+    if sys.platform == "win32":  # IS_WINDOWS, spelled so type checkers know the Windows-only flags exist
         return {"creationflags": subprocess.CREATE_NO_WINDOW}
     return {}
 
 
 def _group_kwargs() -> dict[str, Any]:
-    if IS_WINDOWS:
+    if sys.platform == "win32":
         return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
     return {"start_new_session": True}
 
@@ -114,7 +115,7 @@ def wsl_wrapper(base: list[str]) -> str:
     return host_to_wsl(str(RESOURCES / "run-wsl.sh"), dist)
 
 
-def terminate(proc: subprocess.Popen) -> None:
+def terminate(proc: subprocess.Popen[Any]) -> None:
     """Stop only this job's process group / tree; never by process name."""
     if proc.poll() is not None:
         return
@@ -139,7 +140,7 @@ def terminate(proc: subprocess.Popen) -> None:
         pass
 
 
-def stop_wsl(base: list[str], control: str, token: str, proc: subprocess.Popen) -> None:
+def stop_wsl(base: list[str], control: str, token: str, proc: subprocess.Popen[Any]) -> None:
     """Stop a WSL job: the wrapper signals only the recorded Linux process group, then the Windows side."""
     try:
         subprocess.run(base + ["bash", wsl_wrapper(base), "--stop", control, token],

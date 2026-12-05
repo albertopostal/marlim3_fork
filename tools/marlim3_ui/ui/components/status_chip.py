@@ -52,12 +52,12 @@ class Spinner(IconView):
         if not self.angle:
             return super().paintEvent(e)
         p = QPainter(self)
-        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         c = QRectF(self.rect()).center()
         p.translate(c)
         p.rotate(self.angle)
         p.translate(-c)
-        self.icon().paint(p, self.rect(), Qt.AlignCenter)
+        self.icon().paint(p, self.rect(), Qt.AlignmentFlag.AlignCenter)
         p.end()
 
 
@@ -72,7 +72,7 @@ class StatusChip(QFrame):
         lay.setSpacing(6)
         self.spinner = Spinner(size=14)
         self.label = QLabel()
-        self.label.setTextFormat(Qt.PlainText)
+        self.label.setTextFormat(Qt.TextFormat.PlainText)
         lay.addWidget(self.spinner)
         lay.addWidget(self.label)
         self._state = ""

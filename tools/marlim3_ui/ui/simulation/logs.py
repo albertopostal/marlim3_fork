@@ -111,7 +111,7 @@ class LogPanel(Retranslatable, Panel):
         at_end, keep = bar.value() >= bar.maximum() - 2, bar.value()
         self.log_view.setPlainText(text)
         if self.autoscroll.isChecked() or at_end:
-            self.log_view.moveCursor(QTextCursor.End)
+            self.log_view.moveCursor(QTextCursor.MoveOperation.End)
         else:
             bar.setValue(keep)
 

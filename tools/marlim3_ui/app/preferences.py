@@ -41,7 +41,7 @@ class Key:
     name: str
     kind: type
     default: Any = None
-    choices: tuple | None = None
+    choices: tuple[Any, ...] | None = None
     doc: str = ""
 
 
@@ -104,6 +104,7 @@ def _convert(key: Key, raw: Any) -> Any:
     if raw is None:
         return list(key.default) if isinstance(key.default, tuple) else key.default
     kind = key.kind
+    value: Any
     try:
         if kind is bool:
             value = raw.strip().lower() in ("true", "1", "yes") if isinstance(raw, str) else bool(raw)
@@ -214,4 +215,4 @@ def migrate(prefs: Preferences, data_dir: Path) -> int:
             log.info("preferences migrated to version %s", version)
     if old < CURRENT_VERSION:
         prefs.set(VERSION, CURRENT_VERSION)
-    return old
+    return int(old)

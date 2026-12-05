@@ -86,7 +86,7 @@ class ValueGrid(QTableWidget):
         if r0 + len(block) > self.rowCount():
             self.rowsNeeded.emit(r0 + len(block))
         if len(block) * ncols > 1 and QMessageBox.question(
-                self, tr("table.paste"), tr("table.pasteConfirm", rows=len(block), cols=ncols)) != QMessageBox.Yes:
+                self, tr("table.paste"), tr("table.pasteConfirm", rows=len(block), cols=ncols)) != QMessageBox.StandardButton.Yes:
             return
         self.blockSignals(True)
         for dr, row in enumerate(block):
@@ -96,11 +96,11 @@ class ValueGrid(QTableWidget):
         self.edited.emit()
 
     def keyPressEvent(self, e) -> None:  # noqa: N802 - Qt API
-        if e.matches(QKeySequence.Copy):
+        if e.matches(QKeySequence.StandardKey.Copy):
             self.copy_cells()
-        elif e.matches(QKeySequence.Paste):
+        elif e.matches(QKeySequence.StandardKey.Paste):
             self.paste_cells()
-        elif e.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self.state() != QAbstractItemView.EditingState:
+        elif e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.state() != QAbstractItemView.State.EditingState:
             self.clear_cells()
         else:
             super().keyPressEvent(e)

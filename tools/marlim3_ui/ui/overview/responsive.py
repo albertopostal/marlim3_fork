@@ -50,7 +50,7 @@ class Drawer(QFrame):
         self.setGraphicsEffect(shadow)
         self.anim = QPropertyAnimation(self, b"pos", self)
         self.anim.setDuration(140)
-        self.anim.setEasingCurve(QEasingCurve.OutCubic)
+        self.anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.panel: QWidget | None = None
         self.hide()
 
@@ -69,7 +69,7 @@ class Drawer(QFrame):
     def place(self) -> None:
         width, height, x = self._rect()
         self.resize(width, height)
-        if self.isVisible() and self.anim.state() != QPropertyAnimation.Running:
+        if self.isVisible() and self.anim.state() != QPropertyAnimation.State.Running:
             self.move(x, 0)
 
     def open(self) -> None:
@@ -84,7 +84,7 @@ class Drawer(QFrame):
         self.raise_()
 
     def keyPressEvent(self, e) -> None:  # noqa: N802 - Qt API
-        if e.key() == Qt.Key_Escape:
+        if e.key() == Qt.Key.Key_Escape:
             self.closeRequested.emit()
             return
         super().keyPressEvent(e)

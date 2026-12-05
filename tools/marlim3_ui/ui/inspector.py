@@ -24,7 +24,7 @@ class InspectorPanel(Retranslatable, Panel):
         self.card.title.hide()  # the panel header already says what this is
         self.card.toggle.hide()
         self.properties = FullHelpPanel(controller, compact=True)
-        split = QSplitter(Qt.Horizontal)
+        split = QSplitter(Qt.Orientation.Horizontal)
         split.setChildrenCollapsible(False)
         split.setHandleWidth(6)
         split.addWidget(self.card)

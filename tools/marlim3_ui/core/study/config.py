@@ -97,21 +97,28 @@ def lookup(doc: Any, pointer: str) -> tuple[bool, Any]:
     for token in jp.split(pointer):
         if isinstance(node, dict) and token in node:
             node = node[token]
-        elif isinstance(node, list) and jp.array_index(token) is not None and jp.array_index(token) < len(node):
-            node = node[jp.array_index(token)]
+        elif isinstance(node, list) and (idx := jp.array_index(token)) is not None and idx < len(node):
+            node = node[idx]
         else:
             return False, None
     return True, node
+
+
+def _index(token: str) -> int:
+    idx = jp.array_index(token)
+    if idx is None:
+        raise ValueError(f"not an array index: {token!r}")
+    return idx
 
 
 def _assign(doc: Any, pointer: str, value: Any) -> None:
     tokens = jp.split(pointer)
     node = doc
     for token in tokens[:-1]:
-        node = node[jp.array_index(token)] if isinstance(node, list) else node[token]
+        node = node[_index(token)] if isinstance(node, list) else node[token]
     last = tokens[-1]
     if isinstance(node, list):
-        node[jp.array_index(last)] = value
+        node[_index(last)] = value
     else:
         node[last] = value
 
@@ -138,7 +145,7 @@ def deep_equal(a: Any, b: Any) -> bool:
         return len(a) == len(b) and all(deep_equal(x, y) for x, y in zip(a, b))
     if isinstance(a, dict):
         return a.keys() == b.keys() and all(deep_equal(a[k], b[k]) for k in a)
-    return a == b
+    return bool(a == b)
 
 
 def _json_issue(value: Any) -> str | None:
@@ -156,14 +163,14 @@ def _json_issue(value: Any) -> str | None:
 # ---------------------------------------------------------------- configuration files
 
 
-def _pick(obj: dict, keys: list[str]) -> tuple[bool, Any]:
+def _pick(obj: dict[str, Any], keys: list[str]) -> tuple[bool, Any]:
     for k in keys:
         if k in obj:
             return True, obj[k]
     return False, None
 
 
-def _alias(table: dict, value: Any) -> str | None:
+def _alias(table: dict[str, Any], value: Any) -> str | None:
     return table.get(str(value).strip().lower()) if isinstance(value, str) else None
 
 
@@ -237,7 +244,7 @@ def _normalize_column(raw: Any) -> StudyColumn:
     return col
 
 
-def config_to_json(config: StudyConfig) -> dict:
+def config_to_json(config: StudyConfig) -> dict[str, Any]:
     """Canonical version-1 JSON: the computed values, never the sequence form fields."""
     cols = []
     for c in config.columns:
@@ -304,7 +311,7 @@ def output_directory(base_path: Path, directory: str) -> Path:
 # ---------------------------------------------------------------- column values (grid cells)
 
 
-def column_values(cells: list[str], previous: Any = ..., schema: dict | None = None) -> list[Any]:
+def column_values(cells: list[str], previous: Any = ..., schema: dict[str, Any] | None = None) -> list[Any]:
     """Interpret one grid column: trailing blanks are omitted, an inner blank is an error."""
     texts = list(cells)
     while texts and not texts[-1].strip():

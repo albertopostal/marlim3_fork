@@ -7,6 +7,10 @@ partial and never as a successful complete set.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+from typing import Any
+
 import io
 import re
 import unicodedata
@@ -75,7 +79,7 @@ class Dataset:
     error: str | None = None
     encoding: str = "utf-8"
 
-    def column_index(self, predicate) -> int:
+    def column_index(self, predicate: Callable[[str], bool]) -> int:
         return next((i for i, c in enumerate(self.columns) if predicate(c.name)), -1)
 
 
@@ -119,7 +123,7 @@ def classify(file_name: str | Path) -> Identity | None:
                     "production" if m.group(2).upper() == "P" else "service", suffix)
 
 
-def natural_key(text: str) -> tuple:
+def natural_key(text: str) -> tuple[Any, ...]:
     """Case/accent-insensitive key where digit runs compare by numeric value."""
     parts = re.split(r"(\d+)", str(text))
     return tuple((0, int(p), p) if i % 2 else (1, fold(p), p) for i, p in enumerate(parts))

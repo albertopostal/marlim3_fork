@@ -21,7 +21,7 @@ class IconView(QWidget):
         self._icon = icon or QIcon()
         self._size = size
         self.setFixedSize(size, size)
-        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
     def setIcon(self, icon: QIcon | None) -> None:  # noqa: N802 - Qt naming, like QAbstractButton
         self._icon = icon or QIcon()
@@ -37,8 +37,8 @@ class IconView(QWidget):
         if self._icon.isNull():
             return
         p = QPainter(self)
-        mode = QIcon.Normal if self.isEnabled() else QIcon.Disabled
-        self._icon.paint(p, self.rect(), Qt.AlignCenter, mode)
+        mode = QIcon.Mode.Normal if self.isEnabled() else QIcon.Mode.Disabled
+        self._icon.paint(p, self.rect(), Qt.AlignmentFlag.AlignCenter, mode)
         p.end()
 
 
@@ -58,9 +58,9 @@ class IconLabel(QWidget):
         self.icon_view = IconView(size=16)
         self.label = QLabel()
         self.label.setWordWrap(wrap)
-        self.label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.label.setSizePolicy(QSizePolicy.Preferred if not wrap else QSizePolicy.Expanding, QSizePolicy.Preferred)
-        lay.addWidget(self.icon_view, 0, Qt.AlignTop if wrap else Qt.AlignVCenter)
+        self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.label.setSizePolicy(QSizePolicy.Policy.Preferred if not wrap else QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        lay.addWidget(self.icon_view, 0, Qt.AlignmentFlag.AlignTop if wrap else Qt.AlignmentFlag.AlignVCenter)
         lay.addWidget(self.label, 1)
         self._kind: str | None = None
         self.set_message(kind, text)

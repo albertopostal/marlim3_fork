@@ -29,7 +29,7 @@ class Gutter(QWidget):
     def __init__(self, editor: CodeEditor):
         super().__init__(editor)
         self.editor = editor
-        self.setCursor(Qt.ArrowCursor)
+        self.setCursor(Qt.CursorShape.ArrowCursor)
 
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
         return QSize(self.editor.gutter_width(), 0)
@@ -48,7 +48,7 @@ class Gutter(QWidget):
             if block.isVisible() and top + height >= e.rect().top():
                 n = block.blockNumber()
                 p.setPen(QColor(t.text if n == current else t.muted))
-                p.drawText(QRect(0, top, self.width() - marker - 6, fm.height()), Qt.AlignRight, str(n + 1))
+                p.drawText(QRect(0, top, self.width() - marker - 6, fm.height()), Qt.AlignmentFlag.AlignRight, str(n + 1))
                 if n in ed.folds:
                     name = "collapsed" if n in ed.folded else "expand"
                     icons.icon(name, "muted").paint(p, QRect(self.width() - marker - 2, top, marker, marker))
@@ -108,10 +108,10 @@ class CodeEditor(QPlainTextEdit):
         sel = QTextEdit.ExtraSelection()
         sel.format.setBackground(QColor(background))
         if full_width:
-            sel.format.setProperty(QTextFormat.FullWidthSelection, True)
+            sel.format.setProperty(QTextFormat.Property.FullWidthSelection, True)
         c = self.textCursor()
         c.setPosition(start)
-        c.setPosition(end, QTextCursor.KeepAnchor)
+        c.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
         sel.cursor = c
         return sel
 
@@ -128,7 +128,7 @@ class CodeEditor(QPlainTextEdit):
             else:  # no match: the bracket in the error colour, faint
                 unmatched = QColor(t.error)
                 unmatched.setAlpha(70)
-                sels = [self._selection(a, a + 1, unmatched.name(QColor.HexArgb))]
+                sels = [self._selection(a, a + 1, unmatched.name(QColor.NameFormat.HexArgb))]
         self.set_layer("brackets", sels)
         self.gutter.update()
 
@@ -220,11 +220,11 @@ class FindBar(Retranslatable, Themed, QWidget):
             lay.addWidget(w, stretch)
         self.replace_widgets = (self.replacement, self.replace_btn, self.replace_all_btn)
         self.hide()
-        for keys, slot in ((QKeySequence.Find, lambda: self.open_bar(False)), ("Ctrl+H", lambda: self.open_bar(True)),
-                           ("Ctrl+G", self.ask_line), (QKeySequence.FindNext, lambda: self.step(1)),
-                           (QKeySequence.FindPrevious, lambda: self.step(-1))):
-            QShortcut(QKeySequence(keys), host, slot, context=Qt.WidgetWithChildrenShortcut)
-        QShortcut(QKeySequence(Qt.Key_Escape), self, self.close_bar, context=Qt.WidgetWithChildrenShortcut)
+        for keys, slot in ((QKeySequence.StandardKey.Find, lambda: self.open_bar(False)), ("Ctrl+H", lambda: self.open_bar(True)),
+                           ("Ctrl+G", self.ask_line), (QKeySequence.StandardKey.FindNext, lambda: self.step(1)),
+                           (QKeySequence.StandardKey.FindPrevious, lambda: self.step(-1))):
+            QShortcut(QKeySequence(keys), host, slot, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence(Qt.Key.Key_Escape), self, self.close_bar, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         editor.textChanged.connect(lambda: self.isVisible() and self.search(keep=True))
         self.retranslate()
 
@@ -272,7 +272,7 @@ class FindBar(Retranslatable, Themed, QWidget):
         start = self.matches[self.index]
         c = self.editor.textCursor()
         c.setPosition(start)
-        c.setPosition(start + len(self.query.text()), QTextCursor.KeepAnchor)
+        c.setPosition(start + len(self.query.text()), QTextCursor.MoveMode.KeepAnchor)
         self.editor.setTextCursor(c)
         self.editor.centerCursor()
         self._paint()
@@ -285,7 +285,7 @@ class FindBar(Retranslatable, Themed, QWidget):
         start, n = self.matches[self.index], len(self.query.text())
         c = self.editor.textCursor()
         c.setPosition(start)
-        c.setPosition(start + n, QTextCursor.KeepAnchor)
+        c.setPosition(start + n, QTextCursor.MoveMode.KeepAnchor)
         c.insertText(self.replacement.text())
         self.search(keep=True)
         if self.matches:
@@ -300,7 +300,7 @@ class FindBar(Retranslatable, Themed, QWidget):
         c.beginEditBlock()  # one undo step
         for start in reversed(self.matches):
             c.setPosition(start)
-            c.setPosition(start + n, QTextCursor.KeepAnchor)
+            c.setPosition(start + n, QTextCursor.MoveMode.KeepAnchor)
             c.insertText(new)
         c.endEditBlock()
         self.search()

@@ -99,11 +99,11 @@ class WindowRules:
         listing = "\n".join(f"• {t.title()}" for t in dirty)
         answer = QMessageBox.warning(self, tr("dialog.unsavedMany.title"),
                                      tr("dialog.unsavedMany.text", list=listing),
-                                     QMessageBox.SaveAll | QMessageBox.Discard | QMessageBox.Cancel,
-                                     QMessageBox.SaveAll)
-        if answer == QMessageBox.SaveAll:
+                                     QMessageBox.StandardButton.SaveAll | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+                                     QMessageBox.StandardButton.SaveAll)
+        if answer == QMessageBox.StandardButton.SaveAll:
             return all(t.save() for t in dirty)
-        return answer == QMessageBox.Discard
+        return answer == QMessageBox.StandardButton.Discard
 
     def closeEvent(self, event) -> None:
         if not self._confirm_unsaved():
@@ -114,8 +114,8 @@ class WindowRules:
             active = [j for j in self.svc.jobs.jobs.values() if j.state in ("queued", "preparing", "running")]
             if active:
                 answer = QMessageBox.question(self, tr("app.title"), tr("app.closeWithJobs", count=len(active)),
-                                              QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
-                if answer != QMessageBox.Yes:
+                                              QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
+                if answer != QMessageBox.StandardButton.Yes:
                     event.ignore()
                     return
             if not self.workspace.quitting:

@@ -18,7 +18,7 @@ class NumberField(QDoubleSpinBox):
         self.setRange(minimum, maximum)
         self.setSingleStep(step)
         self.setKeyboardTracking(False)  # valueChanged once the number is complete
-        self.setCorrectionMode(QAbstractSpinBox.CorrectToNearestValue)
+        self.setCorrectionMode(QAbstractSpinBox.CorrectionMode.CorrectToNearestValue)
         self.setGroupSeparatorShown(False)
         self.setProperty(TABULAR, True)
         self.set_unit(unit)

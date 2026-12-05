@@ -6,7 +6,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 from .. import jsonpointer as jp
 from ..i18n import tr
@@ -15,6 +15,10 @@ from ..results import output_base
 from ..settings import Engine
 from .common import path_key, sha256_file
 from .staging import Inventory
+from ..model import as_dict
+
+if TYPE_CHECKING:
+    from ..schema import SchemaIndex
 
 DEPENDENCY_KEYS = frozenset({"pvtsimArq", "SnapShotArq", "arquivoAP", "arquivoPvtsim", "arquivoWax", "arquivo"})
 AP_DEFAULT = "leituraAP.json"
@@ -94,7 +98,7 @@ def collect_dependencies(value: Any, base_dir: Path) -> tuple[list[Dependency], 
                     dep.is_json = True
                     if path_key(source) not in visited:
                         visited.add(path_key(source))
-                        visit(parsed.root.to_python(), "", source.parent, source)
+                        visit(parsed.root.to_python() if parsed.root else None, "", source.parent, source)
             elif isinstance(child, (dict, list)):
                 visit(child, child_ptr, base, owner)
 
@@ -102,11 +106,11 @@ def collect_dependencies(value: Any, base_dir: Path) -> tuple[list[Dependency], 
     return deps, errors
 
 
-def schema_warnings(value: dict, schema) -> list[str]:
+def schema_warnings(value: dict[str, Any], schema: SchemaIndex | None) -> list[str]:
     out: list[str] = []
     if schema is not None:
         out.extend(f"{jp.display(i.pointer)}: {i.message}" for i in schema.validate(value))
-    cfg = value.get("configuracaoInicial") if isinstance(value.get("configuracaoInicial"), dict) else {}
+    cfg = as_dict(value.get("configuracaoInicial"))
 
     def blank(v: Any) -> bool:
         return not isinstance(v, str) or not v.strip()
@@ -118,7 +122,7 @@ def schema_warnings(value: dict, schema) -> list[str]:
     return out
 
 
-def prepare_case(input_file: Path, schema=None) -> tuple[PreparedCase | None, list[str]]:
+def prepare_case(input_file: Path, schema: SchemaIndex | None = None) -> tuple[PreparedCase | None, list[str]]:
     input_file = Path(input_file).resolve()
     try:
         data = input_file.read_bytes()
@@ -126,16 +130,18 @@ def prepare_case(input_file: Path, schema=None) -> tuple[PreparedCase | None, li
     except (OSError, UnicodeDecodeError) as e:
         return None, [tr("run.err.inputUnreadable", path=input_file, error=e)]
     parsed = parse(text)
-    if not parsed.ok or parsed.root.kind != "object":
+    root = parsed.root
+    if not parsed.ok or root is None or root.kind != "object":
         msg = parsed.issues[-1].message if parsed.issues else "parse error"
         return None, [tr("run.err.inputInvalid", path=input_file, error=msg)]
-    value = parsed.root.to_python()
+    value = root.to_python()
     warnings = [f"{jp.display(i.pointer)}: {i.message}" for i in parsed.issues]
     warnings += schema_warnings(value, schema)
-    cfg = value.get("configuracaoInicial") if isinstance(value.get("configuracaoInicial"), dict) else None
+    raw_cfg = value.get("configuracaoInicial")
+    cfg = raw_cfg if isinstance(raw_cfg, dict) else None
     ap_default = bool(cfg and cfg.get("AP") is True and "arquivoAP" not in cfg)
     working = value
-    if ap_default:
+    if ap_default and cfg is not None:
         working = dict(value, configuracaoInicial=dict(cfg, arquivoAP=AP_DEFAULT))
     deps, errors = collect_dependencies(working, input_file.parent)
     if errors:

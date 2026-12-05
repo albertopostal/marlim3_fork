@@ -158,25 +158,25 @@ def _system_scheme_changed(_scheme=None) -> None:
 def _palette(t: Tokens) -> QPalette:
     p = QPalette()
     c = QColor
-    p.setColor(QPalette.Window, c(t.bg))
-    p.setColor(QPalette.WindowText, c(t.text))
-    p.setColor(QPalette.Base, c(t.surface))
-    p.setColor(QPalette.AlternateBase, c(t.raised))
-    p.setColor(QPalette.ToolTipBase, c(t.raised))
-    p.setColor(QPalette.ToolTipText, c(t.text))
-    p.setColor(QPalette.PlaceholderText, c(t.text_subtle))
-    p.setColor(QPalette.Text, c(t.text))
-    p.setColor(QPalette.Button, c(t.raised))
-    p.setColor(QPalette.ButtonText, c(t.text))
-    p.setColor(QPalette.BrightText, c(t.error))
-    p.setColor(QPalette.Highlight, c(t.selection))
-    p.setColor(QPalette.HighlightedText, c(t.text))
-    p.setColor(QPalette.Link, c(t.accent))
-    p.setColor(QPalette.Mid, c(t.separator))
-    p.setColor(QPalette.Dark, c(t.sunken))
-    p.setColor(QPalette.Light, c(t.border_strong))
-    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
-        p.setColor(QPalette.Disabled, role, c(t.disabled))
+    p.setColor(QPalette.ColorRole.Window, c(t.bg))
+    p.setColor(QPalette.ColorRole.WindowText, c(t.text))
+    p.setColor(QPalette.ColorRole.Base, c(t.surface))
+    p.setColor(QPalette.ColorRole.AlternateBase, c(t.raised))
+    p.setColor(QPalette.ColorRole.ToolTipBase, c(t.raised))
+    p.setColor(QPalette.ColorRole.ToolTipText, c(t.text))
+    p.setColor(QPalette.ColorRole.PlaceholderText, c(t.text_subtle))
+    p.setColor(QPalette.ColorRole.Text, c(t.text))
+    p.setColor(QPalette.ColorRole.Button, c(t.raised))
+    p.setColor(QPalette.ColorRole.ButtonText, c(t.text))
+    p.setColor(QPalette.ColorRole.BrightText, c(t.error))
+    p.setColor(QPalette.ColorRole.Highlight, c(t.selection))
+    p.setColor(QPalette.ColorRole.HighlightedText, c(t.text))
+    p.setColor(QPalette.ColorRole.Link, c(t.accent))
+    p.setColor(QPalette.ColorRole.Mid, c(t.separator))
+    p.setColor(QPalette.ColorRole.Dark, c(t.sunken))
+    p.setColor(QPalette.ColorRole.Light, c(t.border_strong))
+    for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
+        p.setColor(QPalette.ColorGroup.Disabled, role, c(t.disabled))
     return p
 
 
@@ -218,7 +218,7 @@ def image_folder() -> Path:
     """Where the stylesheet's images are written: the user's cache folder, else a temporary one."""
     st = state()
     if st.image_folder is None or not st.image_folder.is_dir():
-        cache = QStandardPaths.writableLocation(QStandardPaths.CacheLocation)
+        cache = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
         try:
             if not cache:
                 raise OSError("no cache folder")
@@ -560,6 +560,6 @@ def apply(app: QApplication, name: str = SYSTEM, font_size=None, density=None) -
 
 def mono_font() -> QFont:
     f = QFont("JetBrains Mono")
-    f.setStyleHint(QFont.Monospace)
+    f.setStyleHint(QFont.StyleHint.Monospace)
     f.setFamilies(["JetBrains Mono", "Cascadia Mono", "Consolas", "SF Mono", "DejaVu Sans Mono", "monospace"])
     return f

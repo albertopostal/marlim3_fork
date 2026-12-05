@@ -64,7 +64,7 @@ class FileTargets:
 
     def new_window(self, path: str | Path | None = None) -> QMainWindow:
         w = type(self)(self.prefs)
-        w.setAttribute(Qt.WA_DeleteOnClose)
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         w.show()
         if path:
             w.open_path(path)

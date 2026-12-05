@@ -31,7 +31,7 @@ from .widgets import icon_button
 
 LOG_TAIL = 64 * 1024
 LOG_SUFFIXES = (".log", ".txt")
-JOB_ROLE = Qt.UserRole
+JOB_ROLE = Qt.ItemDataRole.UserRole
 
 
 def log_files(job: Job) -> list[Path]:
@@ -57,9 +57,9 @@ class JobsList(QTreeWidget):
         self.setUniformRowHeights(True)
         self.setAlternatingRowColors(True)
         self.setColumnCount(5)
-        self.header().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.header().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.header().setStretchLastSection(True)
-        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
         self.itemActivated.connect(lambda item, _c: self.showLog.emit(item.data(0, JOB_ROLE)))
         self.svc.jobsChanged.connect(lambda *_: self.refresh())
@@ -140,7 +140,7 @@ class LogTail(QWidget):
         self.view = QPlainTextEdit(readOnly=True)
         self.view.setFont(mono_font())
         self.view.setMaximumBlockCount(5000)
-        self.view.setFrameShape(QFrame.NoFrame)
+        self.view.setFrameShape(QFrame.Shape.NoFrame)
         lay.addWidget(self.view, 1)
         self.timer = QTimer(self, interval=1000)
         self.timer.timeout.connect(self.refresh)
@@ -170,7 +170,7 @@ class LogTail(QWidget):
             at_end = bar.value() >= bar.maximum() - 2
             self.view.setPlainText(text)
             if at_end:
-                self.view.moveCursor(QTextCursor.End)
+                self.view.moveCursor(QTextCursor.MoveOperation.End)
 
     def showEvent(self, e) -> None:  # noqa: N802 - Qt API
         super().showEvent(e)
@@ -195,7 +195,7 @@ class BottomPanel(Retranslatable, QFrame):
         self.tabs = QTabWidget(objectName="bottomTabs")
         self.tabs.setDocumentMode(True)
         self.problems = ProblemsView(window.docs, self._goto_issue)
-        self.problems.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.problems.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.problems.customContextMenuRequested.connect(self._problems_menu)
         self.jobs = JobsList(window)
         self.log = LogTail()
@@ -209,7 +209,7 @@ class BottomPanel(Retranslatable, QFrame):
         self.close_btn = icon_button("close", tr("bottom.close"))
         self.close_btn.clicked.connect(self.closed)
         cl.addWidget(self.close_btn)
-        self.tabs.setCornerWidget(corner, Qt.TopRightCorner)
+        self.tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
         lay.addWidget(self.tabs)
         window.docs.changed.connect(self.update_counts)
         window.docs.pathChanged.connect(self.update_counts)
@@ -231,7 +231,7 @@ class BottomPanel(Retranslatable, QFrame):
 
     def build_problems_menu(self, item: QTreeWidgetItem | None) -> QMenu:
         menu = QMenu(self)
-        if item is not None and item.data(0, Qt.UserRole) is not None:
+        if item is not None and item.data(0, Qt.ItemDataRole.UserRole) is not None:
             menu.addAction(tr("problems.goto"), lambda: self.problems._go(item))
             menu.addAction(tr("problems.copy"), lambda: QApplication.clipboard().setText(
                 "\t".join(item.text(c) for c in range(item.columnCount()))))
@@ -242,7 +242,7 @@ class BottomPanel(Retranslatable, QFrame):
         lines = []
         for i in range(self.problems.topLevelItemCount()):
             item = self.problems.topLevelItem(i)
-            if item.data(0, Qt.UserRole) is not None:
+            if item.data(0, Qt.ItemDataRole.UserRole) is not None:
                 lines.append("\t".join(item.text(c) for c in range(item.columnCount())))
         QApplication.clipboard().setText("\n".join(lines))
 

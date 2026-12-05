@@ -50,7 +50,7 @@ def entries(window) -> list[model.Entry]:
         action = window.commands.action(c.id)
         if not action.isEnabled():
             continue
-        keys = action.shortcut().toString(QKeySequence.NativeText)
+        keys = action.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
         title = plain(action.text())
         if c.checkable:
             title = f"{title} ✓" if action.isChecked() else title
@@ -79,22 +79,22 @@ class EntryDelegate(QStyledItemDelegate):
     """Icon, title, and the detail muted on the right (shortcut, folder or pointer)."""
 
     def paint(self, painter, option, index) -> None:
-        entry: model.Entry = index.data(Qt.UserRole)
+        entry: model.Entry = index.data(Qt.ItemDataRole.UserRole)
         t = tokens()
         painter.save()
-        if option.state & QStyle.State_Selected:
+        if option.state & QStyle.StateFlag.State_Selected:
             painter.fillRect(option.rect, QColor(t.selection))
         r = option.rect.adjusted(10, 0, -10, 0)
         icons.icon(entry.icon or "search", "muted").paint(painter, QRect(r.left(), r.center().y() - 8, 16, 16))
         r.setLeft(r.left() + 26)
         fm = option.fontMetrics
-        detail = fm.elidedText(entry.detail, Qt.ElideMiddle, max(0, r.width() // 2))
+        detail = fm.elidedText(entry.detail, Qt.TextElideMode.ElideMiddle, max(0, r.width() // 2))
         dw = fm.horizontalAdvance(detail)
         painter.setPen(QColor(t.muted))
-        painter.drawText(r, Qt.AlignVCenter | Qt.AlignRight, detail)
+        painter.drawText(r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, detail)
         painter.setPen(QColor(t.text))
-        painter.drawText(r.adjusted(0, 0, -dw - 16, 0), Qt.AlignVCenter | Qt.AlignLeft,
-                         fm.elidedText(entry.title, Qt.ElideRight, r.width() - dw - 16))
+        painter.drawText(r.adjusted(0, 0, -dw - 16, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                         fm.elidedText(entry.title, Qt.TextElideMode.ElideRight, r.width() - dw - 16))
         painter.restore()
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802 - Qt API
@@ -145,7 +145,7 @@ class CommandPalette(QFrame):
         self.list.clear()
         for e in model.rank(self.all, query):
             item = QListWidgetItem(e.title)
-            item.setData(Qt.UserRole, e)
+            item.setData(Qt.ItemDataRole.UserRole, e)
             self.list.addItem(item)
         has = self.list.count() > 0
         self.list.setVisible(has)
@@ -158,7 +158,7 @@ class CommandPalette(QFrame):
 
     def current(self) -> model.Entry | None:
         item = self.list.currentItem()
-        return item.data(Qt.UserRole) if item is not None else None
+        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
 
     def accept(self) -> None:
         entry = self.current()
@@ -168,7 +168,7 @@ class CommandPalette(QFrame):
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt API
         if obj is self.edit and event.type() == event.Type.KeyPress:
-            step = {Qt.Key_Down: 1, Qt.Key_Up: -1, Qt.Key_PageDown: ROWS, Qt.Key_PageUp: -ROWS}.get(event.key())
+            step = {Qt.Key.Key_Down: 1, Qt.Key.Key_Up: -1, Qt.Key.Key_PageDown: ROWS, Qt.Key.Key_PageUp: -ROWS}.get(event.key())
             if step and self.list.count():
                 row = max(0, min(self.list.count() - 1, self.list.currentRow() + step))
                 self.list.setCurrentRow(row)

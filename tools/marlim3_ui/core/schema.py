@@ -19,7 +19,7 @@ from .presentation import format_cell
 try:  # jsonschema is a declared dependency, but help must work without it
     from jsonschema import Draft7Validator
 except ImportError:  # pragma: no cover - exercised only in broken installs
-    Draft7Validator = None  # type: ignore[assignment]
+    Draft7Validator = None  # type: ignore[assignment, misc, unused-ignore]
 
 _MISSING = object()
 
@@ -33,7 +33,7 @@ class PropertyHelp:
     has_default: bool
     default: Any
     description: str | None
-    enum: list | None
+    enum: list[Any] | None
     known: bool  # the schema describes this path
 
     @property
@@ -51,7 +51,7 @@ def detect_language(value: Any) -> str:
 
 
 class SchemaIndex:
-    def __init__(self, schema: dict, source: Path | None = None):
+    def __init__(self, schema: dict[str, Any], source: Path | None = None):
         self.schema = schema
         self.source = source
         self._validator = Draft7Validator(schema) if Draft7Validator else None
@@ -63,7 +63,7 @@ class SchemaIndex:
 
     # ---- navigation
 
-    def subschema(self, pointer: str) -> dict | None:
+    def subschema(self, pointer: str) -> dict[str, Any] | None:
         node: Any = self.schema
         for token in jp.split(pointer):
             if not isinstance(node, dict):
@@ -75,7 +75,7 @@ class SchemaIndex:
             elif items is not None and jp.array_index(token) is not None:
                 if isinstance(items, list):
                     idx = jp.array_index(token)
-                    node = items[idx] if idx < len(items) else node.get("additionalItems")
+                    node = items[idx] if idx is not None and idx < len(items) else node.get("additionalItems")
                 else:
                     node = items
             elif isinstance(node.get("additionalProperties"), dict):
@@ -130,7 +130,7 @@ class SchemaIndex:
         out.sort(key=lambda i: i.pointer)
         return out
 
-    def violations(self, value: Any) -> list[tuple[tuple, str, str]]:
+    def violations(self, value: Any) -> list[tuple[tuple[Any, ...], str, str]]:
         """``(key, pointer, message)`` per error; ``key`` ignores the message text.
 
         oneOf/anyOf/minItems messages quote the whole failing value, so the same

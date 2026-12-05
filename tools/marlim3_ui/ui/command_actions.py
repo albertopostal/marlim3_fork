@@ -29,7 +29,7 @@ def plain(text: str) -> str:
 def tooltip(command: Command, text: str | None = None) -> str:
     text = plain(text if text is not None else label(command))
     keys = command.shortcuts()
-    return f"{text} ({keys[0].toString(QKeySequence.NativeText)})" if keys else text
+    return f"{text} ({keys[0].toString(QKeySequence.SequenceFormat.NativeText)})" if keys else text
 
 
 class CommandActions(QObject):
@@ -48,7 +48,7 @@ class CommandActions(QObject):
             a.setCheckable(c.checkable)
             a.setIconVisibleInMenu(not c.checkable)  # a menu shows a checkable item's state, not its icon
             a.setShortcuts(c.shortcuts())
-            a.setShortcutContext(Qt.WindowShortcut)
+            a.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
             a.triggered.connect(lambda checked=False, cmd=c: self.run(cmd, checked))
             if c.group is not None:
                 groups.setdefault(c.group, QActionGroup(self)).addAction(a)

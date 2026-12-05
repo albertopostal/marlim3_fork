@@ -112,7 +112,7 @@ class DatasetDetails(QWidget):
         row = QHBoxLayout()
         self.meta = QLabel(objectName="muted")
         self.meta.setWordWrap(True)
-        self.meta.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.meta.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.partial = IconLabel(wrap=True)
         self.csv_btn = QPushButton(tr("results.csv"))
         self.csv_btn.clicked.connect(self._csv)
@@ -123,8 +123,8 @@ class DatasetDetails(QWidget):
         self.model = DatasetModel(self, transposed)
         self.view = QTableView()
         self.view.setModel(self.model)
-        self.view.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.view.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.view.horizontalHeader().setDefaultSectionSize(130)
         # Data files have many columns: they keep their widths and scroll unless "fit to width" is chosen.
         self.tools = TableTools(self.view, "results.summary" if transposed else "results.data", dynamic=True,
@@ -260,7 +260,7 @@ class ResultsPage(Retranslatable, Themed, QWidget):
         self.cases_panel = Panel(tr("results.cases"))
         self.cases_list = QListWidget()
         self.cases_list.setWordWrap(True)  # paths wrap; no horizontal scrolling
-        self.cases_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.cases_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.cases_list.itemChanged.connect(self._case_toggled)
         context_menu(self.cases_list, self.build_case_menu)
         self.cases_hint = QLabel(objectName="muted")
@@ -278,7 +278,7 @@ class ResultsPage(Retranslatable, Themed, QWidget):
         cl.addWidget(self.cases_hint)
         self.cases_panel.body_layout.addWidget(cp)
 
-        self.split = QSplitter(Qt.Horizontal)
+        self.split = QSplitter(Qt.Orientation.Horizontal)
         self.split.setChildrenCollapsible(False)
         self.split.addWidget(self.cases_panel)
         self.split.addWidget(self.views)
@@ -345,11 +345,11 @@ class ResultsPage(Retranslatable, Themed, QWidget):
 
     def _import_folders(self) -> None:
         dlg = QFileDialog(self, tr("results.importFolder"), self.folder_edit.text() or str(Path.home()))
-        dlg.setFileMode(QFileDialog.Directory)
-        dlg.setOption(QFileDialog.ShowDirsOnly, True)
-        dlg.setOption(QFileDialog.DontUseNativeDialog, True)  # the native dialog picks one folder only
+        dlg.setFileMode(QFileDialog.FileMode.Directory)
+        dlg.setOption(QFileDialog.Option.ShowDirsOnly, True)
+        dlg.setOption(QFileDialog.Option.DontUseNativeDialog, True)  # the native dialog picks one folder only
         for view in dlg.findChildren((QListView, QTreeView)):
-            view.setSelectionMode(QAbstractItemView.ExtendedSelection)
+            view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         if dlg.exec():
             self.add_folders([Path(p) for p in dlg.selectedFiles()])
 
@@ -383,15 +383,15 @@ class ResultsPage(Retranslatable, Themed, QWidget):
 
     def _render_cases(self) -> None:
         self.cases_list.blockSignals(True)
-        current = self.cases_list.currentItem().data(Qt.UserRole) if self.cases_list.currentItem() else None
+        current = self.cases_list.currentItem().data(Qt.ItemDataRole.UserRole) if self.cases_list.currentItem() else None
         self.cases_list.clear()
         names = rs.case_names(self.results.cases)
         for n, case in enumerate(self.results.cases):
             text = f"{names[rs.case_key(case)]}\n{case.path}\n{tr('results.files', count=len(case.files))}"
             item = QListWidgetItem(swatch(n), text)  # the case's colour on the charts when cases are compared
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Checked if case.checked else Qt.Unchecked)
-            item.setData(Qt.UserRole, rs.case_key(case))
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if case.checked else Qt.CheckState.Unchecked)
+            item.setData(Qt.ItemDataRole.UserRole, rs.case_key(case))
             item.setToolTip("\n".join(f.name for f in case.files[:40]))
             self.cases_list.addItem(item)
             if rs.case_key(case) == current:
@@ -412,7 +412,7 @@ class ResultsPage(Retranslatable, Themed, QWidget):
         item = self.cases_list.currentItem()
         if item is None:
             return
-        key = item.data(Qt.UserRole)
+        key = item.data(Qt.ItemDataRole.UserRole)
         for case in list(self.results.cases):
             if rs.case_key(case) == key:
                 self._remove(case)
@@ -425,14 +425,14 @@ class ResultsPage(Retranslatable, Themed, QWidget):
         if item is None:
             return None
         self.cases_list.setCurrentItem(item)
-        case = self._case(item.data(Qt.UserRole))
+        case = self._case(item.data(Qt.ItemDataRole.UserRole))
         if case is None:
             return None
         model = case_model(case.path)
         menu = QMenu(self)
-        shown = item.checkState() == Qt.Checked
+        shown = item.checkState() == Qt.CheckState.Checked
         menu.addAction(tr("results.menu.hide") if shown else tr("results.menu.show"),
-                       lambda: item.setCheckState(Qt.Unchecked if shown else Qt.Checked))
+                       lambda: item.setCheckState(Qt.CheckState.Unchecked if shown else Qt.CheckState.Checked))
         menu.addAction(tr("results.menu.only"), lambda: self.only_case(case))
         menu.addAction(tr("results.menu.all"), self.all_cases)
         menu.addSeparator()
@@ -456,10 +456,10 @@ class ResultsPage(Retranslatable, Themed, QWidget):
         self._render_cases()
 
     def _case_toggled(self, item: QListWidgetItem) -> None:
-        key = item.data(Qt.UserRole)
+        key = item.data(Qt.ItemDataRole.UserRole)
         for case in self.results.cases:
             if rs.case_key(case) == key:
-                case.checked = item.checkState() == Qt.Checked
+                case.checked = item.checkState() == Qt.CheckState.Checked
         self.cases_hint.setText(tr("results.selectedCount", count=len(self.results.selected()),
                                    total=len(self.results.cases)))
         self.update_views()
@@ -522,10 +522,10 @@ class _ChartTab(Retranslatable, QWidget):
         self.controls.setSpacing(12)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(controls)
         self.controls_panel.body_layout.addWidget(scroll)
-        split = QSplitter(Qt.Vertical)
+        split = QSplitter(Qt.Orientation.Vertical)
         self.chart = QWidget()
         cl = QVBoxLayout(self.chart)
         cl.setContentsMargins(0, 0, 0, 0)
@@ -542,7 +542,7 @@ class _ChartTab(Retranslatable, QWidget):
         split.addWidget(self.details)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
-        self.split = QSplitter(Qt.Horizontal)
+        self.split = QSplitter(Qt.Orientation.Horizontal)
         self.split.setChildrenCollapsible(False)
         self.split.addWidget(split)
         self.split.addWidget(self.controls_panel)
@@ -575,7 +575,7 @@ class _ChartTab(Retranslatable, QWidget):
 
         A line is drawn when some of its variables are selected; there is no on/off box.
         """
-        self.panes = PaneSplitter(Qt.Vertical)
+        self.panes = PaneSplitter(Qt.Orientation.Vertical)
         self.panes.setMinimumWidth(260)
         for line in LINES:
             box = LinePane(line, with_position)
@@ -592,8 +592,8 @@ class _ChartTab(Retranslatable, QWidget):
         self.options_body = body
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # the controls narrow with the pane
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # the controls narrow with the pane
         scroll.setWidget(body)
         self.options_panel.body_layout.addWidget(scroll)
         self.panes.add_pane("options", self.options_panel, 0)
@@ -605,7 +605,7 @@ class _ChartTab(Retranslatable, QWidget):
         self.panes.restore(prefs.get(pref.PANE_SIZES.of(f"results.{key}")),
                            prefs.get(pref.PANE_COLLAPSED.of(f"results.{key}")))
         self.options_drawer = OptionsDrawer(self.panes, "options", self.chart)  # over the chart, when asked
-        self.status_row.addWidget(self.options_drawer.button, 0, Qt.AlignTop)
+        self.status_row.addWidget(self.options_drawer.button, 0, Qt.AlignmentFlag.AlignTop)
         self.panes.splitterMoved.connect(lambda *_a: self._save_panes())
         self.panes.collapsedChanged.connect(lambda *_a: self._save_panes())
 
@@ -740,7 +740,7 @@ DISPLAYS = ("same", "stacked")
 
 def _variables_list() -> QListWidget:
     lw = QListWidget()
-    lw.setSelectionMode(QAbstractItemView.ExtendedSelection)  # Ctrl/Cmd+click for several
+    lw.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)  # Ctrl/Cmd+click for several
     lw.setMinimumHeight(60)
     return lw
 
@@ -751,9 +751,9 @@ def _form() -> QFormLayout:
     form.setContentsMargins(0, 0, 0, 0)
     form.setHorizontalSpacing(8)
     form.setVerticalSpacing(8)
-    form.setRowWrapPolicy(QFormLayout.WrapLongRows)
-    form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-    form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+    form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
     return form
 
 
@@ -981,7 +981,7 @@ class ProfilesView(_ChartTab):
         self.add_line_boxes(with_position=False)
         self.finish_options()
         # The time slider sits above the chart, where the eye already is.
-        self.slider = QSlider(Qt.Horizontal)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setAccessibleName(tr("results.time"))
         self.time_label = QLabel()
         self.time_label.setMinimumWidth(80)
@@ -1131,13 +1131,13 @@ class SummaryResultsView(_ChartTab):
         super().__init__(page, transposed=True)  # one variable per row
         self.file = QComboBox()
         box = QVBoxLayout()
-        box.setAlignment(Qt.AlignTop)
+        box.setAlignment(Qt.AlignmentFlag.AlignTop)
         box.addWidget(QLabel(tr("results.file"), objectName="muted"))
         box.addWidget(self.file)
         self.controls.addLayout(box)
         self.metrics = QLabel()
         self.metrics.setWordWrap(True)
-        self.metrics.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.metrics.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.controls.addWidget(self.metrics)
         self.controls.addStretch(1)
         self.controls.addWidget(self.image_btn)

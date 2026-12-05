@@ -25,7 +25,7 @@ class Retranslatable:
     """Mixin for a QWidget with ``retranslate()``: called on every language change."""
 
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802 - Qt override
-        if event.type() == QEvent.LanguageChange:
+        if event.type() == QEvent.Type.LanguageChange:
             self.retranslate()
         super().changeEvent(event)
 
@@ -74,7 +74,7 @@ def set_language(code: str) -> None:
     from ..core import i18n
 
     i18n.set_language(code)
-    folder = QLibraryInfo.path(QLibraryInfo.TranslationsPath)
+    folder = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
     if not _qt_translator().load(f"qtbase_{i18n.language().replace('-', '_')}", folder):
         _qt_translator().load("qtbase_en", folder)  # Qt's source strings are English anyway
     broadcast_language()
@@ -83,12 +83,12 @@ def set_language(code: str) -> None:
 def broadcast_language() -> None:
     """Tell every widget that the language changed (``Retranslatable.retranslate``)."""
     for top in _roots():
-        QCoreApplication.sendEvent(top, QEvent(QEvent.LanguageChange))
+        QCoreApplication.sendEvent(top, QEvent(QEvent.Type.LanguageChange))
 
 
 def _send_theme(widget: QWidget) -> None:
     QCoreApplication.sendEvent(widget, QEvent(THEME_CHANGE))
-    for child in widget.findChildren(QWidget, options=Qt.FindDirectChildrenOnly):
+    for child in widget.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
         if _alive(child):
             _send_theme(child)
 

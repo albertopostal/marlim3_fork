@@ -72,7 +72,7 @@ class ConverterBox(QGroupBox):
         self.cancel_btn.hide()
         self.status = QLabel(objectName="muted")
         self.status.setWordWrap(True)
-        self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.bar = QProgressBar(textVisible=False, maximumWidth=160, minimum=0, maximum=0)  # busy, no steps
         self.bar.hide()
         self.buttons.addWidget(self.run_btn)
@@ -174,8 +174,8 @@ class ConverterBox(QGroupBox):
         overwrite = False
         if dest.exists():
             answer = QMessageBox.warning(self, self.title(), tr("conv.overwrite", path=dest),
-                                         QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
-            if answer != QMessageBox.Yes:
+                                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
+            if answer != QMessageBox.StandardButton.Yes:
                 self.status.setText(tr("conv.notPublished"))
                 return
             overwrite = True
@@ -303,12 +303,12 @@ class TplPplBox(QGroupBox):
         lay.addLayout(mrow)
         self.list = QListWidget()
         self.list.setWordWrap(True)
-        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setMinimumHeight(120)
         lay.addWidget(self.list)
         self.summary = QLabel(objectName="muted")
         self.summary.setWordWrap(True)
-        self.summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.summary)
         self.folders: list[str] = []
         self.svc.toolStateChanged.connect(self._state)
@@ -340,11 +340,11 @@ class TplPplBox(QGroupBox):
 
     def _add_folders(self) -> None:
         dlg = QFileDialog(self, tr("tplppl.addFolders"), self.folder.text() or str(Path.home()))
-        dlg.setFileMode(QFileDialog.Directory)
-        dlg.setOption(QFileDialog.ShowDirsOnly, True)
-        dlg.setOption(QFileDialog.DontUseNativeDialog, True)
+        dlg.setFileMode(QFileDialog.FileMode.Directory)
+        dlg.setOption(QFileDialog.Option.ShowDirsOnly, True)
+        dlg.setOption(QFileDialog.Option.DontUseNativeDialog, True)
         for view in dlg.findChildren((QListView, QTreeView)):
-            view.setSelectionMode(QAbstractItemView.ExtendedSelection)
+            view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         if dlg.exec():
             keys = {f.casefold() for f in self.folders}
             for f in dlg.selectedFiles():
@@ -410,8 +410,8 @@ class ToolCard(QToolButton):
     def __init__(self, name: str):
         super().__init__(objectName="toolCard")
         self.name = name
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 14)
         lay.setSpacing(12)
@@ -423,10 +423,10 @@ class ToolCard(QToolButton):
         text.addWidget(self.title)
         text.addWidget(self.hint)
         text.addStretch(1)
-        lay.addWidget(self.icon_view, 0, Qt.AlignTop)
+        lay.addWidget(self.icon_view, 0, Qt.AlignmentFlag.AlignTop)
         lay.addLayout(text, 1)
         for w in (self.icon_view, self.title, self.hint):
-            w.setAttribute(Qt.WA_TransparentForMouseEvents)
+            w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
         return self.layout().sizeHint()
@@ -456,7 +456,7 @@ class ToolsPage(Retranslatable, QWidget):
         self.home_btn = QPushButton(icons.icon("home"), "", objectName="linkButton", clicked=self.show_landing)
         self.nav = QListWidget(objectName="toolsNav")
         self.nav.setFixedWidth(230)
-        side.addWidget(self.home_btn, 0, Qt.AlignLeft)
+        side.addWidget(self.home_btn, 0, Qt.AlignmentFlag.AlignLeft)
         side.addWidget(self.nav, 1)
         self.stack = QStackedWidget()
         self.landing = QWidget()
@@ -504,7 +504,7 @@ class ToolsPage(Retranslatable, QWidget):
         pl.addStretch(1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setWidget(page)
         return scroll
 

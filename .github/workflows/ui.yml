@@ -1,7 +1,8 @@
 name: Desktop UI
 
-# Lint and Qt tests of the desktop interface (tools/marlim3_ui), off-screen, on every pull request that
-# touches it; reference screenshots of the main screens are uploaded for review. Windows runs nightly.
+# Lint, type and layer checks and Qt tests of the desktop interface (tools/marlim3_ui), off-screen, on
+# every pull request that touches it; reference screenshots of the main screens are uploaded for review.
+# Windows runs nightly.
 
 on:
   pull_request:
@@ -40,6 +41,8 @@ env:
   MARLIM3_SKIP_EXECUTABLE_RESOLUTION: "1"
   QT_QPA_PLATFORM: offscreen
   RUFF_VERSION: "0.17.6"
+  MYPY_VERSION: "2.4.1"
+  IMPORT_LINTER_VERSION: "2.17"
 
 jobs:
   lint:
@@ -58,6 +61,42 @@ jobs:
 
       - name: Ruff
         run: uvx "ruff@${RUFF_VERSION}" check --output-format=github
+
+  types:
+    name: Types and layers (mypy, import-linter)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONPATH: tools
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7.0.0
+        with:
+          version: "0.13.1"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked --group ui --group dev
+
+      # Configuration in pyproject.toml ([tool.mypy], [tool.importlinter]).
+      - name: mypy --strict (core, app)
+        run: uv run --no-sync --with "mypy==${MYPY_VERSION}" mypy --strict -p marlim3_ui.core -p marlim3_ui.app
+
+      - name: mypy ratchet (ui, gallery, dev tools)
+        if: success() || failure()
+        run: uv run --no-sync --with "mypy==${MYPY_VERSION}" python -m marlim3_ui.devtools.mypy_ratchet
+
+      - name: Layers (import-linter)
+        if: success() || failure()
+        run: uv run --no-sync --with "import-linter==${IMPORT_LINTER_VERSION}" lint-imports
 
   test-linux:
     name: Qt tests (Linux, off-screen)

@@ -23,10 +23,10 @@ def swatch(n: int) -> QIcon:
     """A rounded square in the ``n``-th chart colour: the case's colour when cases are compared."""
     pm = QPixmap(SWATCH * 2, SWATCH * 2)
     pm.setDevicePixelRatio(2)
-    pm.fill(Qt.transparent)
+    pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(Qt.NoPen)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(series_color(n)))
     p.drawRoundedRect(QRectF(1, 1, SWATCH - 2, SWATCH - 2), 3, 3)
     p.end()
@@ -69,7 +69,7 @@ class ResultsEmpty(Retranslatable, EmptyState):
         shown = [f for f in folders if Path(f).is_dir()][:MAX_RECENT_FOLDERS]
         for f in shown:
             b = QPushButton(icons.icon("folder"), f, objectName="linkButton")
-            b.setCursor(Qt.PointingHandCursor)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _c=False, p=f: self.foldersChosen.emit([Path(p)]))
             self.recent.addWidget(b)
         self.recent_title.setVisible(bool(shown))
@@ -124,7 +124,7 @@ class OptionsDrawer(Retranslatable, QObject):
             self.close()
 
     def eventFilter(self, obj, e) -> bool:  # noqa: N802 - Qt API
-        if e.type() == QEvent.Resize:
+        if e.type() == QEvent.Type.Resize:
             self.drawer.place()
         return False
 

@@ -98,7 +98,8 @@ def as_number(v: float) -> int | float:
     return int(v) if v == int(v) and abs(v) <= _MAX_SAFE else v
 
 
-def solve_sequence(start=None, end=None, count=None, step=None) -> tuple[list[int | float], str, float]:
+def solve_sequence(start: Any = None, end: Any = None, count: Any = None,
+                   step: Any = None) -> tuple[list[int | float], str, float]:
     """Compute the missing one of start/end/count/step; returns (values, computed field, computed value)."""
     labels = {"start": "Inicial", "end": "Final", "count": "Quantidade", "step": "Passo"}
     given: dict[str, float] = {}
@@ -123,7 +124,8 @@ def solve_sequence(start=None, end=None, count=None, step=None) -> tuple[list[in
             raise StudyError("Quantidade deve ser inteira.")
         if not 1 <= given["count"] <= SEQUENCE_LIMIT:
             raise StudyError(f"Quantidade deve estar entre 1 e {SEQUENCE_LIMIT}.")
-    s, e, n, st = given.get("start"), given.get("end"), given.get("count"), given.get("step")
+    # the missing field is NaN until its branch below computes it
+    s, e, n, st = (given.get(k, math.nan) for k in ("start", "end", "count", "step"))
     if fld == "count":
         if st == 0:
             raise StudyError("Passo zero não permite calcular a quantidade.")

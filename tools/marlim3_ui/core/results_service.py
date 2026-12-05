@@ -7,6 +7,8 @@ indexing without duplicating files.
 
 from __future__ import annotations
 
+from typing import Any
+
 import os
 import threading
 from collections import OrderedDict
@@ -157,7 +159,7 @@ class TrendPosition:
     case: CaseFolder
 
     @property
-    def match_key(self) -> tuple:
+    def match_key(self) -> tuple[Any, ...]:
         """Positions are compared by measured length when available, else by label."""
         if self.length is not None:
             return ("length", round(self.length, 6))
@@ -205,7 +207,7 @@ class ProfileCache:
 
     def __init__(self, size: int = PROFILE_CACHE_SIZE):
         self.size = size
-        self._data: OrderedDict[tuple, dat.Dataset] = OrderedDict()
+        self._data: OrderedDict[tuple[Any, ...], dat.Dataset] = OrderedDict()
         self._lock = threading.Lock()
 
     def get(self, path: Path, time: float) -> dat.Dataset:

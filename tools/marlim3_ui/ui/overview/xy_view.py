@@ -86,10 +86,10 @@ class AccessoryIcon(QGraphicsObject):
         self.accessory = accessory
         self._on_click = on_click
         self.selected = False
-        self.setFlag(QGraphicsObject.ItemIgnoresTransformations, True)
+        self.setFlag(QGraphicsObject.GraphicsItemFlag.ItemIgnoresTransformations, True)
         self.setAcceptHoverEvents(True)
         self.setZValue(20)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         a = accessory
         title = a.key + (f" ({a.role})" if a.role else "")
         rows = [
@@ -113,10 +113,10 @@ class AccessoryIcon(QGraphicsObject):
         t = tokens()
         h = ICON_SIZE / 2
         rect = QRectF(-h, -h, ICON_SIZE, ICON_SIZE)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         renderer = _renderer(self.accessory.icon)
         if renderer is not None:
-            painter.setPen(Qt.NoPen)
+            painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(255, 255, 255, 235))
             painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 5, 5)
             renderer.render(painter, rect.adjusted(1.5, 1.5, -1.5, -1.5))
@@ -132,13 +132,13 @@ class AccessoryIcon(QGraphicsObject):
             painter.setBrush(QColor(t.raised))
             painter.drawPath(path)
         if self.selected:
-            painter.setBrush(Qt.NoBrush)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(QColor(t.accent), 2.2))
             painter.drawRoundedRect(rect.adjusted(-2, -2, 2, 2), 6, 6)
 
     # pyqtgraph click protocol (single and double click both select)
     def mouseClickEvent(self, ev) -> None:
-        if ev.button() == Qt.LeftButton:
+        if ev.button() == Qt.MouseButton.LeftButton:
             ev.accept()
             self._on_click(self.accessory.pointer, ev.double())
 
@@ -267,7 +267,7 @@ class XYPanel(Retranslatable, Themed, Panel):
         self.message = QLabel(self.plot)
         self.message.setObjectName("muted")
         self.message.setWordWrap(True)
-        self.message.setAlignment(Qt.AlignCenter)
+        self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.message.hide()
         self.issues = IconLabel(parent=self.plot, objectName="muted")
         self.issues.hide()
@@ -402,7 +402,7 @@ class XYPanel(Retranslatable, Themed, Panel):
         for line in drawn:
             is_prod = line.line == geometry.PRODUCTION
             width, z = (3.4, 5) if is_prod else (2.0, 6)
-            style = Qt.SolidLine if is_prod else Qt.DashLine
+            style = Qt.PenStyle.SolidLine if is_prod else Qt.PenStyle.DashLine
             name = tr("xy.production") if is_prod else tr("xy.service")
             for seg in line.segments:
                 self._ends[id(seg)] = project_segment(self.options, line, seg)
@@ -565,7 +565,7 @@ class XYPanel(Retranslatable, Themed, Panel):
         QToolTip.showText(self.plot.mapToGlobal(view), text, self.plot)
 
     def _on_mouse_clicked(self, ev) -> None:
-        if ev.isAccepted() or ev.button() != Qt.LeftButton:
+        if ev.isAccepted() or ev.button() != Qt.MouseButton.LeftButton:
             return
         pos = ev.scenePos()
         if self._icon_at(pos):

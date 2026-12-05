@@ -38,8 +38,8 @@ def _save_dirty(window: QWidget, inputs: list[Path]) -> bool:
         if doc.dirty and any(_same(doc.path, p) for p in inputs):
             answer = QMessageBox.question(window, tr("run.title"),
                                           tr("dialog.saveBeforeRun.named", name=doc.path.name),
-                                          QMessageBox.Save | QMessageBox.Cancel, QMessageBox.Save)
-            if answer != QMessageBox.Save or not ctl.save():
+                                          QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Save)
+            if answer != QMessageBox.StandardButton.Save or not ctl.save():
                 return False
     return True
 
@@ -95,8 +95,8 @@ def launch(window: QWidget, inputs: list[Path], engines: list[Engine],
             listing = "\n".join(f"• {p.output} ({len(p.existing.files)})" for p in replace[:15])
             answer = QMessageBox.warning(window, tr("run.title"),
                                          tr("run.confirmReplaceMany", count=len(replace), list=listing),
-                                         QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
-            if answer == QMessageBox.Yes:
+                                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
+            if answer == QMessageBox.StandardButton.Yes:
                 confirmed = {id(p) for p in replace}
             else:
                 good = [p for p in good if not p.needs_confirmation]

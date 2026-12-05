@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import jsonpointer as jp
-from .geometry import PRODUCTION, SERVICE, Line
+from .geometry import PRODUCTION, SERVICE, Line, Segment
 from .model import config, finite, is_active, is_obj
 
 PRODUCTION_CENTER = ("ipr", "valvula", "fonteLiquido", "fonteMassa", "fonteGas",
@@ -53,7 +53,7 @@ class Accessory:
     x: float
     y: float
     anchor: str  # center | boundary | start | end | gaslift
-    requested: dict
+    requested: dict[str, Any]
     role: str | None = None  # pig: launcher | receiver
     endpoints: dict[str, Endpoint] = field(default_factory=dict)
 
@@ -104,14 +104,14 @@ def locate(line: Line | None, requested: Any, kind: str, input_reference: bool) 
     return Endpoint(s, p[0], p[1]) if p else None
 
 
-def _entries(doc: dict, key: str) -> list[tuple[dict, str]]:
+def _entries(doc: dict[str, Any], key: str) -> list[tuple[dict[str, Any], str]]:
     v = doc.get(key)
     if isinstance(v, list):
         return [(item, jp.join([key, i])) for i, item in enumerate(v) if is_obj(item)]
     return [(v, jp.join([key]))] if is_obj(v) else []
 
 
-def gas_lift_endpoints(raw: dict, production: Line | None, service: Line | None) -> dict[str, Endpoint]:
+def gas_lift_endpoints(raw: dict[str, Any], production: Line | None, service: Line | None) -> dict[str, Endpoint]:
     """Production by ``comprimentoMedidoProducao``; service by
     ``comprimentoMedidoServico`` when ``colunaEanular=false``, otherwise related
     through the thermally coupled (``acoplamentoTermico=1``) stretches."""
@@ -123,8 +123,8 @@ def gas_lift_endpoints(raw: dict, production: Line | None, service: Line | None)
     if raw.get("colunaEanular") is not False:
         service_pos = None
 
-        def coupled(seg) -> bool:
-            return seg.config.get("acoplamentoTermico") == 1
+        def coupled(seg: Segment) -> bool:
+            return bool(seg.config.get("acoplamentoTermico") == 1)
 
         cp = next((i for i, seg in enumerate(production.segments) if coupled(seg)), -1) if production else -1
         cg = next((i for i, seg in enumerate(service.segments) if coupled(seg)), -1) if service else -1
@@ -148,7 +148,7 @@ def place(doc: Any, production: Line | None, service: Line | None) -> list[Acces
     prod = production if production is not None and production.usable else None
     serv = service if service is not None and service.usable else None
 
-    def add(key: str, pointer: str, raw: dict, line: str, at: Endpoint | None, anchor: str, **extra: Any) -> None:
+    def add(key: str, pointer: str, raw: dict[str, Any], line: str, at: Endpoint | None, anchor: str, **extra: Any) -> None:
         if at is not None:
             out.append(Accessory(key, pointer, line, at.s, at.x, at.y, anchor, raw, **extra))
 
@@ -206,9 +206,9 @@ def place(doc: Any, production: Line | None, service: Line | None) -> list[Acces
 
     cfg = config(doc)
     for key in CONFIG_START:
-        raw = cfg.get(key)
-        if is_obj(raw) and is_active(raw):
-            add(key, jp.join(["configuracaoInicial", key]), raw, PRODUCTION, locate(prod, 0, "exact", False), "start")
+        cfg_raw = cfg.get(key)
+        if is_obj(cfg_raw) and is_active(cfg_raw):
+            add(key, jp.join(["configuracaoInicial", key]), cfg_raw, PRODUCTION, locate(prod, 0, "exact", False), "start")
     return out
 
 

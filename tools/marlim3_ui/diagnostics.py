@@ -91,7 +91,7 @@ def setup_logging(folder: Path, level: str | None = None, console: bool = True) 
     formatter = logging.Formatter(FORMAT)
     for handler in handlers:
         handler.setFormatter(formatter)
-        handler._marlim3_ui = True  # type: ignore[attr-defined] - marks the handlers this function owns
+        handler._marlim3_ui = True  # type: ignore[attr-defined]  # marks the handlers this function owns
         logger.addHandler(handler)
     logger.setLevel(log_level(level if level is not None else os.environ.get(LOG_ENV)))
     for candidate, error in failed:

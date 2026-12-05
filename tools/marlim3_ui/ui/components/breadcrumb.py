@@ -43,14 +43,14 @@ class Breadcrumb(QWidget):
                 self._lay.addWidget(IconView(icons.icon("collapsed", "text_subtle"), 12))
             if i == len(labels) - 1:
                 current = QLabel(label, objectName="breadcrumbCurrent")
-                current.setTextFormat(Qt.PlainText)
-                current.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                current.setTextFormat(Qt.TextFormat.PlainText)
+                current.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 self._lay.addWidget(current)
             else:
                 b = QToolButton(objectName="breadcrumbLink")
                 b.setText(label)
                 b.setAutoRaise(True)
-                b.setCursor(Qt.PointingHandCursor)
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
                 b.setAccessibleName(label)
                 b.clicked.connect(lambda _c=False, n=i: self.activated.emit(n))
                 self._lay.addWidget(b)

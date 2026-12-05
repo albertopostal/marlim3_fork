@@ -46,7 +46,7 @@ def modified(path: Path) -> str:
         stamp = QDateTime.fromSecsSinceEpoch(int(path.stat().st_mtime))
     except OSError:
         return ""
-    return QLocale(language().replace("-", "_")).toString(stamp, QLocale.ShortFormat)
+    return QLocale(language().replace("-", "_")).toString(stamp, QLocale.FormatType.ShortFormat)
 
 
 class RecentDelegate(QStyledItemDelegate):
@@ -61,38 +61,38 @@ class RecentDelegate(QStyledItemDelegate):
         return QRect(rect.right() - PIN_SIZE - 6, rect.center().y() - PIN_SIZE // 2, PIN_SIZE, PIN_SIZE)
 
     def paint(self, painter, option, index) -> None:
-        path, pinned = index.data(Qt.UserRole), index.data(Qt.UserRole + 1)
+        path, pinned = index.data(Qt.ItemDataRole.UserRole), index.data(Qt.ItemDataRole.UserRole + 1)
         t, fm = tokens(), option.fontMetrics
         painter.save()
-        if option.state & QStyle.State_Selected:
+        if option.state & QStyle.StateFlag.State_Selected:
             painter.fillRect(option.rect, QColor(t.selection))
-        elif option.state & QStyle.State_MouseOver:
+        elif option.state & QStyle.StateFlag.State_MouseOver:
             painter.fillRect(option.rect, QColor(t.raised))
         r = option.rect.adjusted(12, 6, -12, -6)
         icons.icon("file", "muted").paint(painter, QRect(r.left(), r.center().y() - 9, 18, 18))
         pin = self.pin_rect(option.rect)
-        if pinned or option.state & QStyle.State_MouseOver:
+        if pinned or option.state & QStyle.StateFlag.State_MouseOver:
             icons.icon("pin", "accent" if pinned else "muted").paint(painter, pin.adjusted(6, 6, -6, -6))
         date = modified(Path(path))
         dw = fm.horizontalAdvance(date)
         text = QRect(r.left() + 30, r.top(), pin.left() - r.left() - 30 - dw - 16, r.height())
         painter.setPen(QColor(t.muted))
-        painter.drawText(QRect(text.right() + 8, r.top(), dw + 8, r.height()), Qt.AlignVCenter | Qt.AlignRight, date)
+        painter.drawText(QRect(text.right() + 8, r.top(), dw + 8, r.height()), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, date)
         half = r.height() // 2
         painter.setPen(QColor(t.text))
-        painter.drawText(text.adjusted(0, 0, 0, -half), Qt.AlignBottom | Qt.AlignLeft,
-                         fm.elidedText(Path(path).name, Qt.ElideMiddle, text.width()))
+        painter.drawText(text.adjusted(0, 0, 0, -half), Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft,
+                         fm.elidedText(Path(path).name, Qt.TextElideMode.ElideMiddle, text.width()))
         painter.setPen(QColor(t.muted))
-        painter.drawText(text.adjusted(0, half, 0, 0), Qt.AlignTop | Qt.AlignLeft,
-                         fm.elidedText(str(Path(path).parent), Qt.ElideMiddle, text.width()))
+        painter.drawText(text.adjusted(0, half, 0, 0), Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
+                         fm.elidedText(str(Path(path).parent), Qt.TextElideMode.ElideMiddle, text.width()))
         painter.restore()
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802 - Qt API
         return QSize(0, option.fontMetrics.height() * 2 + 18)
 
     def editorEvent(self, event, model, option, index) -> bool:  # noqa: N802 - Qt API
-        if event.type() == QEvent.MouseButtonRelease and self.pin_rect(option.rect).contains(event.position().toPoint()):
-            self.page.toggle_pin(index.data(Qt.UserRole))
+        if event.type() == QEvent.Type.MouseButtonRelease and self.pin_rect(option.rect).contains(event.position().toPoint()):
+            self.page.toggle_pin(index.data(Qt.ItemDataRole.UserRole))
             return True
         return False
 
@@ -189,8 +189,8 @@ class StartPage(Retranslatable, Themed, QWidget):
         self.recent.clear()
         for path, pinned in self.files():
             item = QListWidgetItem(Path(path).name)
-            item.setData(Qt.UserRole, path)
-            item.setData(Qt.UserRole + 1, pinned)
+            item.setData(Qt.ItemDataRole.UserRole, path)
+            item.setData(Qt.ItemDataRole.UserRole + 1, pinned)
             item.setToolTip(path)
             self.recent.addItem(item)
         has = self.recent.count() > 0
@@ -205,10 +205,10 @@ class StartPage(Retranslatable, Themed, QWidget):
         item = self.recent.itemAt(pos)
         if item is None:
             return
-        path = item.data(Qt.UserRole)
+        path = item.data(Qt.ItemDataRole.UserRole)
         menu = QMenu(self)
         menu.addAction(tr("toolbar.open"), lambda: self.window_.open_path(path))
-        menu.addAction(tr("start.unpin") if item.data(Qt.UserRole + 1) else tr("start.pin"),
+        menu.addAction(tr("start.unpin") if item.data(Qt.ItemDataRole.UserRole + 1) else tr("start.pin"),
                        lambda: self.toggle_pin(path))
         menu.addAction(tr("doc.reveal"), lambda: reveal_in_folder(Path(path)))
         menu.addAction(tr("doc.copyPath"), lambda: QApplication.clipboard().setText(path))
@@ -229,16 +229,16 @@ class StartPage(Retranslatable, Themed, QWidget):
         groups = [(group or files[0].stem, files) for group, files in demos.list_demos() if files]
         for n, (name, files) in enumerate(groups[:MAX_DEMOS]):
             card = QToolButton(objectName="demoCard")
-            card.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            card.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             card.setIcon(icons.icon("demos", "accent"))
             card.setIconSize(QSize(18, 18))
-            card.setText(card.fontMetrics().elidedText(name, Qt.ElideMiddle, SIDE_WIDTH // DEMO_COLUMNS - 60))
+            card.setText(card.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, SIDE_WIDTH // DEMO_COLUMNS - 60))
             card.setToolTip("\n".join(str(p) for p in files))
-            card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+            card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             if len(files) == 1:
                 card.clicked.connect(lambda _c=False, p=files[0]: self.window_.open_path(p))
             else:
-                card.setPopupMode(QToolButton.InstantPopup)
+                card.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
                 menu = QMenu(card)
                 for p in files:
                     menu.addAction(p.name, lambda p=p: self.window_.open_path(p))

@@ -39,11 +39,11 @@ log = logging.getLogger(__name__)
 
 
 def config_dir() -> Path:
-    return Path(QStandardPaths.writableLocation(QStandardPaths.AppConfigLocation))
+    return Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation))
 
 
 def data_dir() -> Path:
-    return Path(QStandardPaths.writableLocation(QStandardPaths.AppDataLocation))
+    return Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
 
 
 class Services(QObject):

@@ -72,20 +72,20 @@ class Workspace(QObject):
     # ---- recent and pinned files, the session
 
     @staticmethod
-    def recent(prefs) -> list[str]:
+    def recent(prefs: pref.Preferences) -> list[str]:
         return list(prefs.get(pref.RECENT_FILES))
 
-    def remember(self, prefs, path: Path | str) -> None:
+    def remember(self, prefs: pref.Preferences, path: Path | str) -> None:
         path = str(path)
         prefs.set(pref.RECENT_FILES, ([path] + [p for p in self.recent(prefs) if p != path])[:pref.MAX_RECENT])
         self.recentChanged.emit()
 
-    def forget(self, prefs, path: str) -> None:
+    def forget(self, prefs: pref.Preferences, path: str) -> None:
         prefs.set(pref.RECENT_FILES, [p for p in self.recent(prefs) if p != path])
         prefs.set(pref.PINNED_FILES, [p for p in prefs.get(pref.PINNED_FILES) if p != path])
         self.recentChanged.emit()
 
-    def toggle_pin(self, prefs, path: str) -> None:
+    def toggle_pin(self, prefs: pref.Preferences, path: str) -> None:
         pins = list(prefs.get(pref.PINNED_FILES))
         prefs.set(pref.PINNED_FILES, [p for p in pins if p != path] if path in pins else pins + [path])
         self.recentChanged.emit()

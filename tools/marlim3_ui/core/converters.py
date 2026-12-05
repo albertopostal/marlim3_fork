@@ -38,13 +38,21 @@ class ConversionCancelled(ConversionError):
 
 @dataclass
 class ConversionResult:
-    document: dict
+    document: dict[str, Any]
     warnings: list[str] = field(default_factory=list)
     stderr: str = ""
 
 
-def _hidden() -> dict:
-    return {"creationflags": subprocess.CREATE_NO_WINDOW} if IS_WINDOWS else {}
+def _hidden() -> dict[str, Any]:
+    if sys.platform == "win32":  # IS_WINDOWS, spelled so type checkers know the Windows-only flags exist
+        return {"creationflags": subprocess.CREATE_NO_WINDOW}
+    return {}
+
+
+def _group() -> dict[str, Any]:
+    if sys.platform == "win32":
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+    return {"start_new_session": True}
 
 
 def check_python(python: str, timeout: float = 30) -> tuple[int, int]:
@@ -69,7 +77,8 @@ def adapter_path() -> Path:
     return RESOURCES / "convert_adapter.py"
 
 
-def run(request: dict, python: str, cancel: threading.Event | None = None, timeout: float = 3600) -> ConversionResult:
+def run(request: dict[str, Any], python: str, cancel: threading.Event | None = None,
+        timeout: float = 3600) -> ConversionResult:
     check_python(python)
     work = Path(tempfile.mkdtemp(prefix="marlim3-convert-"))
     response = work / "response.json"
@@ -79,8 +88,7 @@ def run(request: dict, python: str, cancel: threading.Event | None = None, timeo
             cwd=str(work), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             env=dict(os.environ, MARLIM3_SKIP_EXECUTABLE_RESOLUTION="1", MARLIM3_SKIP_BUILD="1",
                      PYTHONIOENCODING="utf-8"),
-            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
-               if IS_WINDOWS else {"start_new_session": True}))
+            **_group())
         out: dict[str, bytes] = {}
 
         def communicate() -> None:
@@ -116,7 +124,7 @@ def run(request: dict, python: str, cancel: threading.Event | None = None, timeo
         shutil.rmtree(work, ignore_errors=True)
 
 
-def _kill(proc: subprocess.Popen) -> None:
+def _kill(proc: subprocess.Popen[Any]) -> None:
     if proc.poll() is not None:
         return
     try:
@@ -134,7 +142,7 @@ def _kill(proc: subprocess.Popen) -> None:
         pass
 
 
-def rebase(document: dict, source_dir: Path, destination: Path) -> list[str]:
+def rebase(document: dict[str, Any], source_dir: Path, destination: Path) -> list[str]:
     """Relative file references are made relative to the destination folder."""
     notes: list[str] = []
     dest_dir = destination.parent
@@ -161,7 +169,7 @@ def rebase(document: dict, source_dir: Path, destination: Path) -> list[str]:
     return notes
 
 
-def document_text(document: dict) -> str:
+def document_text(document: dict[str, Any]) -> str:
     text = json.dumps(document, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
     if not parse(text).ok:
         raise ConversionError("The converted document is not valid JSON.")

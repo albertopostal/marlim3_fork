@@ -165,7 +165,7 @@ class FullHelpPanel(Retranslatable, Panel):
         self.model.compact = compact
         self.proxy = QSortFilterProxyModel(self)
         self.proxy.setSourceModel(self.model)
-        self.proxy.setFilterCaseSensitivity(Qt.CaseInsensitive)
+        self.proxy.setFilterCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self.proxy.setFilterKeyColumn(-1)
         content = QWidget()
         lay = QVBoxLayout(content)
@@ -176,11 +176,11 @@ class FullHelpPanel(Retranslatable, Panel):
         self.view = QTableView()
         self.view.setModel(self.proxy)
         self.view.setWordWrap(True)
-        self.view.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.view.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.view.verticalHeader().hide()
         hh = self.view.horizontalHeader()
-        hh.setSectionResizeMode(QHeaderView.Interactive)
+        hh.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         for col, width in enumerate((260, 110, 70, 150, 90, 520, 80)):
             hh.resizeSection(col, width)
         hh.setStretchLastSection(True)
@@ -205,7 +205,7 @@ class FullHelpPanel(Retranslatable, Panel):
     def retranslate(self) -> None:
         self.set_title(tr("help.full.title"))
         self.filter.set_placeholder(tr("help.full.filter"))
-        self.model.headerDataChanged.emit(Qt.Horizontal, 0, len(COLUMNS) - 1)
+        self.model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, len(COLUMNS) - 1)
 
     def _reload(self) -> None:
         schema = self.controller.schema
@@ -228,4 +228,4 @@ class FullHelpPanel(Retranslatable, Panel):
         if row >= 0:
             idx = self.proxy.mapFromSource(self.model.index(row, 0))
             if idx.isValid():
-                self.view.scrollTo(idx, QAbstractItemView.PositionAtCenter)  # scrolls inside the panel only
+                self.view.scrollTo(idx, QAbstractItemView.ScrollHint.PositionAtCenter)  # scrolls inside the panel only

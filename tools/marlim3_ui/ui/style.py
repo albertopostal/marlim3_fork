@@ -17,10 +17,10 @@ from PySide6.QtWidgets import QAbstractItemView, QApplication, QHeaderView, QPro
 from .theme import indicator_px, metrics, tokens
 
 _SIZE_METRICS = (
-    QStyle.PM_IndicatorWidth, QStyle.PM_IndicatorHeight,
-    QStyle.PM_ExclusiveIndicatorWidth, QStyle.PM_ExclusiveIndicatorHeight,
+    QStyle.PixelMetric.PM_IndicatorWidth, QStyle.PixelMetric.PM_IndicatorHeight,
+    QStyle.PixelMetric.PM_ExclusiveIndicatorWidth, QStyle.PixelMetric.PM_ExclusiveIndicatorHeight,
 )
-_CHECKS = (QStyle.PE_IndicatorCheckBox, QStyle.PE_IndicatorItemViewItemCheck)
+_CHECKS = (QStyle.PrimitiveElement.PE_IndicatorCheckBox, QStyle.PrimitiveElement.PE_IndicatorItemViewItemCheck)
 
 
 class AppStyle(QProxyStyle):
@@ -42,7 +42,7 @@ class AppStyle(QProxyStyle):
     def drawPrimitive(self, element, option, painter, widget=None) -> None:  # noqa: N802 - Qt API
         if element in _CHECKS:
             _draw_indicator(option, painter, round_box=False)
-        elif element == QStyle.PE_IndicatorRadioButton:
+        elif element == QStyle.PrimitiveElement.PE_IndicatorRadioButton:
             _draw_indicator(option, painter, round_box=True)
         else:
             super().drawPrimitive(element, option, painter, widget)
@@ -51,7 +51,7 @@ class AppStyle(QProxyStyle):
 def apply_row_height(view: QAbstractItemView) -> None:
     """Table rows as tall as the density says (``metrics().row``), unless the view fixed its own."""
     header = view.verticalHeader() if isinstance(view, QTableView) else None
-    if header is None or header.property("fixedRows") or header.sectionResizeMode(0) == QHeaderView.ResizeToContents:
+    if header is None or header.property("fixedRows") or header.sectionResizeMode(0) == QHeaderView.ResizeMode.ResizeToContents:
         return
     header.setMinimumSectionSize(min(header.minimumSectionSize(), metrics().row))
     header.setDefaultSectionSize(metrics().row)
@@ -72,7 +72,7 @@ def apply_tabular_figures(widget) -> None:
     monospaced one…). ``refresh_tabular_figures`` gives them the new size after a font-size change."""
     from PySide6.QtCore import Qt
 
-    if widget.testAttribute(Qt.WA_SetFont) and not widget.property(TABULAR):
+    if widget.testAttribute(Qt.WidgetAttribute.WA_SetFont) and not widget.property(TABULAR):
         return
     widget.setFont(tabular_font(QApplication.font(widget)))
     widget.setProperty(TABULAR, True)
@@ -88,13 +88,13 @@ def refresh_tabular_figures() -> None:
 def indicator_colors(state) -> tuple[str, str, str | None]:
     """(fill, edge, mark) for an indicator in ``state``; ``mark`` is None when nothing is drawn inside."""
     t = tokens()
-    enabled = bool(state & QStyle.State_Enabled)
-    marked = bool(state & (QStyle.State_On | QStyle.State_NoChange))
+    enabled = bool(state & QStyle.StateFlag.State_Enabled)
+    marked = bool(state & (QStyle.StateFlag.State_On | QStyle.StateFlag.State_NoChange))
     if not enabled:
         return (t.border_strong, t.border_strong, t.disabled) if marked else (t.surface, t.separator, None)
     if marked:
         return t.accent, t.accent, t.accent_text
-    edge = t.accent if state & QStyle.State_MouseOver else t.control_border
+    edge = t.accent if state & QStyle.StateFlag.State_MouseOver else t.control_border
     return t.sunken, edge, None
 
 
@@ -105,7 +105,7 @@ def _draw_indicator(option, painter: QPainter, round_box: bool) -> None:
     # Whole-pixel corners: the 1 px edge, inset by half a pixel, then covers exactly one pixel row (crisp).
     box = QRectF(r.x() + (r.width() - side) // 2, r.y() + (r.height() - side) // 2, side, side)
     painter.save()
-    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(QPen(QColor(edge), 1.0))
     painter.setBrush(QColor(fill))
     if round_box:
@@ -116,19 +116,19 @@ def _draw_indicator(option, painter: QPainter, round_box: bool) -> None:
     if mark is not None:
         x, y, s = box.x(), box.y(), side
         if round_box:
-            painter.setPen(Qt.NoPen)
+            painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(mark))
             dot = QRectF(0, 0, s * 0.4, s * 0.4)
             dot.moveCenter(box.center())
             painter.drawEllipse(dot)
         else:
             pen = QPen(QColor(mark), max(1.5, s * 0.13))
-            pen.setCapStyle(Qt.RoundCap)
-            pen.setJoinStyle(Qt.RoundJoin)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             painter.setPen(pen)
-            painter.setBrush(Qt.NoBrush)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
             path = QPainterPath()
-            if option.state & QStyle.State_NoChange:  # partly checked: a dash
+            if option.state & QStyle.StateFlag.State_NoChange:  # partly checked: a dash
                 path.moveTo(QPointF(x + s * 0.27, y + s * 0.5))
                 path.lineTo(QPointF(x + s * 0.73, y + s * 0.5))
             else:

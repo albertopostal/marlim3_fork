@@ -261,7 +261,7 @@ class SettingsPage(Retranslatable, QWidget):
         self.sections = QListWidget(objectName="toolsNav")
         self.sections.setFixedWidth(224)
         self.sections.setIconSize(icons.icon_size(16))
-        self.sections.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.sections.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.pages = QStackedWidget()
         self.sections.currentRowChanged.connect(self.pages.setCurrentIndex)
         body.addWidget(self.sections)
@@ -273,8 +273,8 @@ class SettingsPage(Retranslatable, QWidget):
             lay = QVBoxLayout(page)
             lay.setContentsMargins(4, 0, 4, 0)
             lay.setSpacing(12)
-            scroll = QScrollArea(widgetResizable=True, frameShape=QScrollArea.NoFrame)
-            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # the cards wrap instead
+            scroll = QScrollArea(widgetResizable=True, frameShape=QScrollArea.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # the cards wrap instead
             scroll.setWidget(page)
             self.pages.addWidget(scroll)
             self.sections.addItem(QListWidgetItem(icons.icon(SECTION_ICONS[name], "muted", active="text"), ""))
@@ -294,7 +294,7 @@ class SettingsPage(Retranslatable, QWidget):
         self.import_action = self.json_menu.addAction("", self.import_)
         self.more_btn = icon_button("more")
         self.more_btn.setMenu(self.json_menu)
-        self.more_btn.setPopupMode(QToolButton.InstantPopup)
+        self.more_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.cancel_btn = QPushButton(clicked=lambda: (self.discard(), self.closeRequested.emit()))
         self.apply_btn = QPushButton(clicked=self.apply)
         self.ok_btn = QPushButton(clicked=lambda: self.apply() and self.closeRequested.emit())
@@ -335,7 +335,7 @@ class SettingsPage(Retranslatable, QWidget):
         frame, assoc, self.cards["general.files"] = card(lay["general"])
         self.assoc_btn = QPushButton(clicked=lambda: association.apply(self))
         self.assoc_note = QLabel(objectName="muted", wordWrap=True)
-        assoc.addWidget(self.assoc_btn, 0, Qt.AlignLeft)
+        assoc.addWidget(self.assoc_btn, 0, Qt.AlignmentFlag.AlignLeft)
         assoc.addWidget(self.assoc_note)
         frame.setVisible(sys.platform.startswith(("win", "linux")))  # Windows and Linux desktops only
 
@@ -364,7 +364,7 @@ class SettingsPage(Retranslatable, QWidget):
             note = QLabel(objectName="muted", wordWrap=True)
             setattr(self, attr + "_note", note)
             box.addWidget(note)
-        self.python_note.setTextFormat(Qt.RichText)
+        self.python_note.setTextFormat(Qt.TextFormat.RichText)
 
     def _build_engines(self) -> None:
         lay = self.section_layouts["engines"]

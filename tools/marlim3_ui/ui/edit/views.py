@@ -54,7 +54,7 @@ class Sparkline(QWidget):
             return
         t = tokens()
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         d_max = self.points[-1][0] or 1.0
         lo, hi = min(y for _d, y in self.points), max(y for _d, y in self.points)
         span = (hi - lo) or 1.0
@@ -88,7 +88,7 @@ class SummaryView(LazyRefresh, QScrollArea):
         self.controller = controller
         self.open_table = open_table
         self.setWidgetResizable(True)
-        self.setFrameShape(QFrame.NoFrame)
+        self.setFrameShape(QFrame.Shape.NoFrame)
         body = QWidget()
         self.cards = QVBoxLayout(body)
         self.cards.setContentsMargins(16, 12, 16, 12)
@@ -113,7 +113,7 @@ class SummaryView(LazyRefresh, QScrollArea):
         form = QFormLayout()
         form.setHorizontalSpacing(24)
         for key, value in rows:
-            v = QLabel(value, textFormat=Qt.RichText, textInteractionFlags=Qt.TextBrowserInteraction)
+            v = QLabel(value, textFormat=Qt.TextFormat.RichText, textInteractionFlags=Qt.TextInteractionFlag.TextBrowserInteraction)
             v.linkActivated.connect(lambda ptr: self.open_table(ptr))
             form.addRow(QLabel(key, objectName="muted"), v)
         lay.addLayout(form)
@@ -192,12 +192,12 @@ class SectionDrawing(QWidget):
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         t = tokens()
         p.fillRect(self.rect(), QColor(t.surface))
         if not self.radii:
             p.setPen(QColor(t.muted))
-            p.drawText(self.rect(), Qt.AlignCenter, tr("sections.none"))
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr("sections.none"))
             return
         fm = p.fontMetrics()
         row = fm.height() + 4
@@ -214,15 +214,15 @@ class SectionDrawing(QWidget):
             p.setBrush(QBrush(color))
             p.drawEllipse(c, rr, rr)
         p.setPen(QColor(t.text))
-        p.drawText(QRectF(0, 4, self.width(), 20), Qt.AlignCenter, self.label)
+        p.drawText(QRectF(0, 4, self.width(), 20), Qt.AlignmentFlag.AlignCenter, self.label)
         y = self.height() - legend_h + 4  # the legend: each layer's colour, name, material and thickness
         for i, text in enumerate(self.legend):
             p.setPen(QPen(QColor(t.border_strong), 1))
             p.setBrush(QColor(chart_design.color(i, t.name)))
             p.drawRoundedRect(QRectF(16, y + (row - 12) / 2, 12, 12), 3, 3)
             p.setPen(QColor(t.text))
-            p.drawText(QRectF(36, y, self.width() - 44, row), Qt.AlignVCenter | Qt.AlignLeft,
-                       fm.elidedText(text, Qt.ElideRight, self.width() - 44))
+            p.drawText(QRectF(36, y, self.width() - 44, row), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                       fm.elidedText(text, Qt.TextElideMode.ElideRight, self.width() - 44))
             y += row
 
 
@@ -236,16 +236,16 @@ class SectionsView(Retranslatable, LazyRefresh, QSplitter):
     NARROW_PX = 900
 
     def __init__(self, controller, open_table, parent: QWidget | None = None):
-        super().__init__(Qt.Horizontal, parent)
+        super().__init__(Qt.Orientation.Horizontal, parent)
         self.controller = controller
         self.open_table = open_table
         self.drawing = SectionDrawing()
         self.table = QTableWidget(0, 9)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.verticalHeader().hide()
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.currentCellChanged.connect(lambda r, *_: self._draw(r))
         self.table.cellDoubleClicked.connect(self._open)
@@ -271,7 +271,7 @@ class SectionsView(Retranslatable, LazyRefresh, QSplitter):
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
-        want = Qt.Vertical if self.width() < self.NARROW_PX else Qt.Horizontal  # summary below on narrow screens
+        want = Qt.Orientation.Vertical if self.width() < self.NARROW_PX else Qt.Orientation.Horizontal  # summary below on narrow screens
         if self.orientation() != want:
             self.setOrientation(want)
 
@@ -306,7 +306,7 @@ class SectionsView(Retranslatable, LazyRefresh, QSplitter):
                      format_sig3(th.TEC) if th.TEC is not None else "—"]
             for c, text in enumerate([""] + cells):
                 item = QTableWidgetItem(text)
-                item.setData(Qt.UserRole, th.pointer)
+                item.setData(Qt.ItemDataRole.UserRole, th.pointer)
                 if th.diagnostics:
                     item.setToolTip("\n".join(d.message for d in th.diagnostics))
                 self.table.setItem(r, c, item)
@@ -347,7 +347,7 @@ class SectionsView(Retranslatable, LazyRefresh, QSplitter):
         b.setIcon(icons.icon("table", "text", active="accent"))
         b.setIconSize(QSize(20, 20))
         b.setAutoRaise(True)
-        b.setCursor(Qt.PointingHandCursor)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.setToolTip(tr("sections.openTable"))
         b.setAccessibleName(tr("sections.openTable"))
         b.clicked.connect(lambda: self.open_table(pointer))
@@ -356,7 +356,7 @@ class SectionsView(Retranslatable, LazyRefresh, QSplitter):
     def _open(self, row: int, _col: int) -> None:
         item = self.table.item(row, 0)
         if item is not None:
-            self.open_table(item.data(Qt.UserRole))
+            self.open_table(item.data(Qt.ItemDataRole.UserRole))
 
 
 # ---------------------------------------------------------------- Problemas
@@ -373,7 +373,7 @@ class ProblemsView(Retranslatable, QTreeWidget):
         self.setRootIsDecorated(False)
         self.setUniformRowHeights(True)
         self.setAlternatingRowColors(True)
-        self.header().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.header().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.header().setStretchLastSection(True)
         self.itemActivated.connect(self._go)
         self.itemClicked.connect(self._go)
@@ -411,17 +411,17 @@ class ProblemsView(Retranslatable, QTreeWidget):
                 tr("problems.sev." + issue.severity),
                 tr("problems.src." + (issue.source or "syntax")), jp.display(issue.pointer), issue.message])
             item.setIcon(0, icons.status_icon(issue.severity))
-            item.setData(0, Qt.UserRole, issue.pointer)
-            item.setData(0, Qt.UserRole + 1, issue.offset)
+            item.setData(0, Qt.ItemDataRole.UserRole, issue.pointer)
+            item.setData(0, Qt.ItemDataRole.UserRole + 1, issue.offset)
             self.addTopLevelItem(item)
         if not issues and self.controller.doc is not None:
             item = QTreeWidgetItem(["", "", "", tr("problems.none")])
             item.setIcon(0, icons.status_icon("success"))
-            item.setFlags(Qt.NoItemFlags)
+            item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.addTopLevelItem(item)
 
     def _go(self, item: QTreeWidgetItem, _col: int = 0) -> None:
-        ptr = item.data(0, Qt.UserRole)
+        ptr = item.data(0, Qt.ItemDataRole.UserRole)
         if ptr is None:
             return
-        self.goto(ptr, item.data(0, Qt.UserRole + 1))
+        self.goto(ptr, item.data(0, Qt.ItemDataRole.UserRole + 1))

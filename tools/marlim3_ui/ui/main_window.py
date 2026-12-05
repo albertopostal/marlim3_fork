@@ -106,7 +106,7 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, Q
 
         self.commands = CommandActions(self)  # every action, its shortcut, icon and enabled state
         self.command_bar = self.toolbar = CommandBar(self)
-        self.addToolBar(Qt.TopToolBarArea, self.command_bar)
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.command_bar)
         self.status_items = StatusItems(self)
         self.problems_btn, self.sb_engine = self.status_items.problems, self.status_items.engine
         dynamic = self.commands.build_menu_bar(self.menuBar())  # relabelled in place on a language change
@@ -144,7 +144,7 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, Q
         self.bottom.closed.connect(lambda: self.set_bottom_visible(False))
         self.bottom.setMinimumHeight(90)
         self.bottom.setVisible(self.prefs.get(pref.BOTTOM_VISIBLE))
-        self.vsplit = QSplitter(Qt.Vertical)
+        self.vsplit = QSplitter(Qt.Orientation.Vertical)
         self.vsplit.setChildrenCollapsible(False)
         self.vsplit.setHandleWidth(5)
         self.vsplit.addWidget(self.pages)

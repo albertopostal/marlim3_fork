@@ -17,8 +17,8 @@ from ..components.search_field import SearchField
 from ..table_tools import TableTools
 from ..widgets import Panel, ghost_button, help_tooltip, icon_button
 
-POINTER_ROLE = Qt.UserRole + 1
-FILTER_ROLE = Qt.UserRole + 2
+POINTER_ROLE = Qt.ItemDataRole.UserRole + 1
+FILTER_ROLE = Qt.ItemDataRole.UserRole + 2
 
 
 class _Item:
@@ -107,11 +107,11 @@ class JsonTreeModel(QAbstractItemModel):
             return tr("table.key") if section == 0 else tr("table.value")
         return None
 
-    def data(self, index: QModelIndex, role: int = Qt.DisplayRole):
+    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
         if not index.isValid():
             return None
         item: _Item = index.internalPointer()
-        if role == Qt.DisplayRole:
+        if role == Qt.ItemDataRole.DisplayRole:
             if index.column() == 0:
                 return item.key
             if item.node.kind not in ("object", "array"):  # an id shows its item's label (0 · Aço)
@@ -119,9 +119,9 @@ class JsonTreeModel(QAbstractItemModel):
                 if ref is not None:
                     return ref.text
             return preview(item.node)
-        if role == Qt.DecorationRole and index.column() == 0 and item.parent is self.root:
+        if role == Qt.ItemDataRole.DecorationRole and index.column() == 0 and item.parent is self.root:
             return icon_for(item.key)  # domain icon on the top-level keys
-        if role == Qt.DecorationRole and index.column() == 1 and item.node.kind not in ("object", "array"):
+        if role == Qt.ItemDataRole.DecorationRole and index.column() == 1 and item.node.kind not in ("object", "array"):
             ref = self.controller.reference(item.node.pointer, item.node.value)
             if ref is not None and ref.dangling:
                 from .. import icons
@@ -131,10 +131,10 @@ class JsonTreeModel(QAbstractItemModel):
             return item.node.pointer
         if role == FILTER_ROLE:
             return f"{item.key}\u0000{preview(item.node)}"
-        if role == Qt.ToolTipRole:
+        if role == Qt.ItemDataRole.ToolTipRole:
             ptr = item.node.pointer
             return help_tooltip(self.controller.help_for(ptr), ptr)
-        if role == Qt.AccessibleTextRole:
+        if role == Qt.ItemDataRole.AccessibleTextRole:
             return f"{item.key}: {preview(item.node)}"
         return None
 
@@ -197,16 +197,16 @@ class TreePanel(Retranslatable, Panel):
         self.view.setModel(self.proxy)
         self.view.setUniformRowHeights(True)
         self.view.setAlternatingRowColors(False)
-        self.view.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.view.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.view.header().setStretchLastSection(True)
-        self.view.header().setSectionResizeMode(0, QHeaderView.Interactive)
+        self.view.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         self.view.header().resizeSection(0, 170)
         self.view.setAccessibleName(tr("tree.title"))
         self.view.expanded.connect(lambda i: self._expanded.add(i.data(POINTER_ROLE)))
         self.view.collapsed.connect(lambda i: self._expanded.discard(i.data(POINTER_ROLE)))
         self.view.selectionModel().currentChanged.connect(self._on_current)
-        self.view.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.view.customContextMenuRequested.connect(self._context_menu)
         self.menu_provider = None  # callable(pointer) -> QMenu, set by the page
         self.tools = TableTools(self.view, "tree")
@@ -275,7 +275,7 @@ class TreePanel(Retranslatable, Panel):
         idx = self.proxy.mapFromSource(self.model.index_for(pointer))
         sm = self.view.selectionModel()
         if idx.isValid():
-            sm.setCurrentIndex(idx, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+            sm.setCurrentIndex(idx, QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
         else:
             sm.clearSelection()
         return idx
@@ -306,7 +306,7 @@ class TreePanel(Retranslatable, Panel):
                     self.view.expand(idx)
             idx = self._select_silently(pointer)
             if idx.isValid():
-                self.view.scrollTo(idx, QAbstractItemView.EnsureVisible)
+                self.view.scrollTo(idx, QAbstractItemView.ScrollHint.EnsureVisible)
         finally:
             self._syncing = False
 

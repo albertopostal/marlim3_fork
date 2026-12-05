@@ -30,14 +30,14 @@ class PropertyOption:
     unit: str | None
 
 
-def _types(schema: dict) -> list[str]:
+def _types(schema: dict[str, Any]) -> list[str]:
     t = schema.get("type")
     if isinstance(t, list):
         return [x for x in t if isinstance(x, str)]
     return [t] if isinstance(t, str) else []
 
 
-def _number(schema: dict, integer: bool) -> int | float:
+def _number(schema: dict[str, Any], integer: bool) -> int | float:
     lo, hi = schema.get("minimum"), schema.get("maximum")
     xlo, xhi = schema.get("exclusiveMinimum"), schema.get("exclusiveMaximum")
     if isinstance(xlo, bool):  # draft-4 boolean form
@@ -58,7 +58,7 @@ def _number(schema: dict, integer: bool) -> int | float:
     return int(candidate) if integer or float(candidate).is_integer() else candidate
 
 
-def initial_value(schema: dict | None, depth: int = 0) -> Any:
+def initial_value(schema: dict[str, Any] | None, depth: int = 0) -> Any:
     if not isinstance(schema, dict):
         raise NoInitialValue("schema")
     if depth > 32:
@@ -78,8 +78,9 @@ def initial_value(schema: dict | None, depth: int = 0) -> Any:
     t = types[0] if types else None
     if t == "object":
         out: dict[str, Any] = {}
-        props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
-        required = schema.get("required") if isinstance(schema.get("required"), list) else []
+        raw_props, raw_required = schema.get("properties"), schema.get("required")
+        props: dict[str, Any] = raw_props if isinstance(raw_props, dict) else {}
+        required: list[Any] = raw_required if isinstance(raw_required, list) else []
         for key, sub in props.items():
             if key in required or (isinstance(sub, dict) and "default" in sub):
                 out[key] = initial_value(sub, depth + 1)
@@ -107,7 +108,8 @@ def initial_value(schema: dict | None, depth: int = 0) -> Any:
     raise NoInitialValue("type")
 
 
-def missing_properties(schema: dict | None, present: dict, root_objects_only: bool = False) -> list[PropertyOption]:
+def missing_properties(schema: dict[str, Any] | None, present: dict[str, Any],
+                       root_objects_only: bool = False) -> list[PropertyOption]:
     """Schema properties absent from ``present`` (root: only objects / lists of objects)."""
     props = schema.get("properties") if isinstance(schema, dict) else None
     if not isinstance(props, dict):
@@ -124,13 +126,14 @@ def missing_properties(schema: dict | None, present: dict, root_objects_only: bo
                 "object" in _types(items) or "properties" in items)
             if t != "object" and not is_obj_list:
                 continue
-        desc = sub.get("description") if isinstance(sub.get("description"), str) else ""
-        unit = sub.get("unit") if isinstance(sub.get("unit"), str) and sub.get("unit").strip() else None
+        raw_desc, raw_unit = sub.get("description"), sub.get("unit")
+        desc = raw_desc if isinstance(raw_desc, str) else ""
+        unit = raw_unit if isinstance(raw_unit, str) and raw_unit.strip() else None
         out.append(PropertyOption(key, t, desc, unit))
     return out
 
 
-def new_item(schema: dict | None) -> Any:
+def new_item(schema: dict[str, Any] | None) -> Any:
     """A list item for "add object at root" of a list-of-objects property: one initialised item."""
     if isinstance(schema, dict) and isinstance(schema.get("items"), dict):
         return initial_value(schema["items"])

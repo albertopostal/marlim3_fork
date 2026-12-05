@@ -8,6 +8,8 @@ columns and values into a ``study.StudyConfig`` and back, and pages the preview.
 
 from __future__ import annotations
 
+from typing import Any, TYPE_CHECKING
+
 import copy
 import json
 
@@ -18,15 +20,18 @@ from ...core import study as st
 from ...core.i18n import tr
 from ...core.presentation import format_cell
 
+if TYPE_CHECKING:
+    from ...core.schema import SchemaIndex
+
 MAX_SUGGESTIONS = 20000
 MAX_COLUMNS = 64
 
 
-def pointers(value, limit: int = MAX_SUGGESTIONS) -> list[str]:
+def pointers(value: Any, limit: int = MAX_SUGGESTIONS) -> list[str]:
     """Every path of ``value`` (depth first), at most ``limit``."""
     out: list[str] = []
 
-    def visit(node, ptr: str) -> None:
+    def visit(node: Any, ptr: str) -> None:
         if len(out) >= limit:
             return
         if ptr:
@@ -42,7 +47,7 @@ def pointers(value, limit: int = MAX_SUGGESTIONS) -> list[str]:
     return out
 
 
-def new_column() -> dict:
+def new_column() -> dict[str, Any]:
     return {"path": "", "relation": "combination", "match": False, "key": "", "value": "",
             "found": [], "selected": set()}
 
@@ -56,7 +61,7 @@ class GeneratorViewModel(QObject):
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
-        self.columns: list[dict] = [new_column()]
+        self.columns: list[dict[str, Any]] = [new_column()]
         self.page_index = 0
 
     # ---- the columns
@@ -94,7 +99,7 @@ class GeneratorViewModel(QObject):
 
     # ---- one column
 
-    def set_path(self, col: int, raw: str, base) -> tuple[str, str | None]:
+    def set_path(self, col: int, raw: str, base: Any) -> tuple[str, str | None]:
         """(error, the base value to put in the first cell, or None)."""
         p = st.normalize_path(raw.strip())
         if p is None:
@@ -115,7 +120,7 @@ class GeneratorViewModel(QObject):
         self.columns[col]["match"] = on
         self.headersChanged.emit()
 
-    def search(self, col: int, key: str, value: str, base) -> tuple[str, str | None]:
+    def search(self, col: int, key: str, value: str, base: Any) -> tuple[str, str | None]:
         """Find ``key == value`` in the base (never in generated cases): (error, the first cell's value or None)."""
         c = self.columns[col]
         c["key"], c["value"] = key, value
@@ -141,12 +146,12 @@ class GeneratorViewModel(QObject):
         c["selected"] = set(c["found"])
 
     @staticmethod
-    def match_count(c: dict) -> str:
+    def match_count(c: dict[str, Any]) -> str:
         return tr("gen.match.count", selected=len(c["selected"]), total=len(c["found"]))
 
     # ---- configuration
 
-    def config(self, base, schema, directory: str, mode: str, template: str,
+    def config(self, base: Any, schema: SchemaIndex | None, directory: str, mode: str, template: str,
                values: list[list[str]]) -> st.StudyConfig:
         if base is None:
             raise st.StudyError(tr("gen.noBase"))
@@ -188,13 +193,13 @@ class GeneratorViewModel(QObject):
 
     # ---- preview
 
-    def preview(self, cfg: st.StudyConfig, base, name: str):
+    def preview(self, cfg: st.StudyConfig, base: Any, name: str) -> tuple[st.StudyPlan, list[st.PlannedCase]]:
         """(plan, the cases of the current page); raises ``StudyError``."""
         plan = st.plan(cfg, base, name)
         self.page_index = min(self.page_index, page_count(plan.total) - 1) if plan.total else 0
         return plan, plan.page(self.page_index * st.PREVIEW_PAGE)
 
     @staticmethod
-    def case_text(plan, case) -> tuple[str, str]:
+    def case_text(plan: st.StudyPlan, case: st.PlannedCase) -> tuple[str, str]:
         summary = "; ".join(f"{plan.keys[i] or '?'}={format_cell(v)}" for i, v in enumerate(case.values))
         return f"{case.ordinal + 1}. {case.name}\n    {summary}", summary

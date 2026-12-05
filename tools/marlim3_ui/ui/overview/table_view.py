@@ -27,7 +27,7 @@ from ..widgets import HelpCard, Panel, ghost_button, help_tooltip
 PAGE_SIZE = 200
 MAX_CELL_PROBLEMS = 3  # schema messages in a cell's tooltip
 MAX_PROBLEM_CHARS = 240  # oneOf/anyOf messages quote the whole value
-POINTER_ROLE = Qt.UserRole + 1
+POINTER_ROLE = Qt.ItemDataRole.UserRole + 1
 
 
 @dataclass
@@ -214,33 +214,33 @@ class TableModel(QAbstractTableModel):
             return str(self.absolute_row(section) + 1)  # visual index starts at 1
         return None
 
-    def data(self, index: QModelIndex, role=Qt.DisplayRole):
+    def data(self, index: QModelIndex, role=Qt.ItemDataRole.DisplayRole):
         if not index.isValid():
             return None
         r, c = index.row(), index.column()
-        if role in (Qt.DisplayRole, Qt.EditRole, Qt.AccessibleTextRole):
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.EditRole, Qt.ItemDataRole.AccessibleTextRole):
             if self.layout.mode == "object" and c == 0:
                 return self._row(r)[0]
             node = self.node_at(r, c)
             if node is None:
                 return ""
             if node.kind == "object":
-                return f"{{…}} {len(node.members)}" if role == Qt.DisplayRole else format_cell(node.to_python())
+                return f"{{…}} {len(node.members)}" if role == Qt.ItemDataRole.DisplayRole else format_cell(node.to_python())
             if node.kind == "array" and any(i.kind == "object" for i in node.items):
                 return f"[{len(node.items)} × {{…}}]"
-            if role == Qt.DisplayRole:  # an id shows its item's label; editing and copying keep the id
+            if role == Qt.ItemDataRole.DisplayRole:  # an id shows its item's label; editing and copying keep the id
                 ref = self.reference_at(r, c)
                 if ref is not None:
                     return ref.text
             return format_cell(node.to_python())
         if role == POINTER_ROLE:
             return self.pointer_at(r, c)
-        if role == Qt.DecorationRole and not (self.layout.mode == "object" and c == 0):
+        if role == Qt.ItemDataRole.DecorationRole and not (self.layout.mode == "object" and c == 0):
             ref = self.reference_at(r, c)
             if (ref is not None and ref.dangling) or self.problems(self.pointer_at(r, c)):
                 return icons.status_icon("warning")  # the message is in the tooltip
             return None
-        if role == Qt.ToolTipRole:
+        if role == Qt.ItemDataRole.ToolTipRole:
             ptr = self.pointer_at(r, c)
             if ptr is None:
                 return None
@@ -252,14 +252,14 @@ class TableModel(QAbstractTableModel):
                 short = message if len(message) <= MAX_PROBLEM_CHARS else message[:MAX_PROBLEM_CHARS - 1] + "…"
                 tip += f"<br><br><b>{html.escape(tr('table.problem'))}</b> {html.escape(short)}"
             return tip
-        if role == Qt.ForegroundRole:
+        if role == Qt.ItemDataRole.ForegroundRole:
             ref = self.reference_at(r, c) if not (self.layout.mode == "object" and c == 0) else None
             if ref is not None and ref.target is None:
                 from PySide6.QtGui import QColor
 
                 from ..theme import tokens
                 return QColor(tokens().status("error"))
-        if role == Qt.ForegroundRole and self.layout.mode == "object" and c == 0:
+        if role == Qt.ItemDataRole.ForegroundRole and self.layout.mode == "object" and c == 0:
             from PySide6.QtGui import QColor
 
             from ..theme import tokens
@@ -274,18 +274,18 @@ class TableModel(QAbstractTableModel):
 
     def flags(self, index: QModelIndex):
         if not index.isValid():
-            return Qt.NoItemFlags
-        f = Qt.ItemIsEnabled | Qt.ItemIsSelectable
+            return Qt.ItemFlag.NoItemFlags
+        f = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
         if self.is_value_editable(index.row(), index.column()):
-            f |= Qt.ItemIsEditable
+            f |= Qt.ItemFlag.ItemIsEditable
         return f
 
-    def setData(self, index: QModelIndex, value, role=Qt.EditRole) -> bool:
-        if role != Qt.EditRole or not index.isValid():
+    def setData(self, index: QModelIndex, value, role=Qt.ItemDataRole.EditRole) -> bool:
+        if role != Qt.ItemDataRole.EditRole or not index.isValid():
             return False
         if not self.is_value_editable(index.row(), index.column()):
             return False
-        if str(value) == self.data(index, Qt.EditRole) and self.node_at(index.row(), index.column()) is not None:
+        if str(value) == self.data(index, Qt.ItemDataRole.EditRole) and self.node_at(index.row(), index.column()) is not None:
             return False
         ptr = self.pointer_at(index.row(), index.column())
         return self.controller.edit_text(ptr, str(value))
@@ -405,7 +405,7 @@ class TablePanel(Retranslatable, Panel):
         nav = QHBoxLayout()
         nav.addWidget(self.up_btn)
         self.path_label = QLabel(objectName="muted")
-        self.path_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.path_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.path_label.setWordWrap(True)
         nav.addWidget(self.path_label, 1)
         self.crumb = Breadcrumb(accessible=tr("table.path"))  # where the table is; a level goes there
@@ -416,17 +416,17 @@ class TablePanel(Retranslatable, Panel):
         self.view = _Table(self)
         self.view.setModel(self.model)
         self.view.setItemDelegate(self.delegate)
-        self.view.setSelectionMode(QAbstractItemView.ExtendedSelection)  # rectangular, Shift extends
-        self.view.setSelectionBehavior(QAbstractItemView.SelectItems)
-        self.view.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed
-                                  | QAbstractItemView.AnyKeyPressed)
+        self.view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)  # rectangular, Shift extends
+        self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
+        self.view.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked | QAbstractItemView.EditTrigger.EditKeyPressed
+                                  | QAbstractItemView.EditTrigger.AnyKeyPressed)
         self.view.setWordWrap(False)
         self.view.setAlternatingRowColors(True)
         self.view.horizontalHeader().setStretchLastSection(True)
-        self.view.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        self.view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.view.horizontalHeader().setDefaultSectionSize(130)
         self.view.verticalHeader().setDefaultSectionSize(26)
-        self.view.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.view.customContextMenuRequested.connect(self._context_menu)
         self.view.clicked.connect(self._clicked)
         self.view.doubleClicked.connect(self._double_clicked)
@@ -440,12 +440,12 @@ class TablePanel(Retranslatable, Panel):
         pager = QHBoxLayout()
         self.prev_btn = ghost_button(tr("table.prev"))
         self.prev_btn.setIcon(icons.icon("collapse-left", "muted", active="text"))
-        self.prev_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.prev_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.prev_btn.clicked.connect(lambda: self._page(-1))
         self.next_btn = ghost_button(tr("table.next"))
         self.next_btn.setIcon(icons.icon("collapse-right", "muted", active="text"))
-        self.next_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.next_btn.setLayoutDirection(Qt.RightToLeft)  # the arrow after the word
+        self.next_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.next_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # the arrow after the word
         self.next_btn.clicked.connect(lambda: self._page(1))
         self.page_label = QLabel(objectName="muted")
         pager.addWidget(self.page_label, 1)
@@ -612,7 +612,7 @@ class TablePanel(Retranslatable, Panel):
         pointer = self.model.pointer_at(idx.row(), idx.column()) if idx.isValid() else None
         if idx.isValid():
             self._menu_action(menu, tr("table.copyCell"), lambda: QGuiApplication.clipboard().setText(
-                str(self.model.data(idx, Qt.EditRole) or "")))
+                str(self.model.data(idx, Qt.ItemDataRole.EditRole) or "")))
             self._menu_action(menu, tr("table.copyRow"), lambda: self.copy_row(idx.row()))
         self._menu_action(menu, tr("table.copy"), self.copy)
         self._menu_action(menu, tr("table.paste"), self.paste)
@@ -649,7 +649,7 @@ class TablePanel(Retranslatable, Panel):
 
     def copy_row(self, row: int) -> None:
         self.controller.flush()
-        cells = [tsv_escape(self.model.data(self.model.index(row, c), Qt.EditRole) or "")
+        cells = [tsv_escape(self.model.data(self.model.index(row, c), Qt.ItemDataRole.EditRole) or "")
                  for c in range(self.model.columnCount())]
         QGuiApplication.clipboard().setText("\t".join(cells))
 
@@ -670,7 +670,7 @@ class TablePanel(Retranslatable, Panel):
         for r in range(r0, r1 + 1):
             cells = []
             for c in range(c0, c1 + 1):
-                cells.append(tsv_escape(self.model.data(self.model.index(r, c), Qt.EditRole) or ""))
+                cells.append(tsv_escape(self.model.data(self.model.index(r, c), Qt.ItemDataRole.EditRole) or ""))
             lines.append("\t".join(cells))
         QGuiApplication.clipboard().setText("\r\n".join(lines))
 
@@ -700,6 +700,6 @@ class TablePanel(Retranslatable, Panel):
                 cells.append((self.model.pointer_at(r, c), value))
         if len(cells) > 1:
             answer = QMessageBox.question(self, tr("table.paste"), tr("table.pasteConfirm", rows=nrows, cols=ncols))
-            if answer != QMessageBox.Yes:
+            if answer != QMessageBox.StandardButton.Yes:
                 return
         self.controller.edit_block(cells)

@@ -15,7 +15,7 @@ from typing import Any
 from . import jsonpointer as jp
 from .i18n import tr
 from .jsondoc import Issue
-from .model import config, finite, is_active, is_obj, safe_int
+from .model import as_list, config, finite, is_active, is_obj, safe_int
 from .thermal import active_materials, section_thermal
 
 MAX_CELLS = 1_000_000
@@ -46,7 +46,7 @@ class Segment:
     inner_diameter: float | None = None
     roughness: float | None = None
     tec: float | None = None
-    config: dict = field(default_factory=dict)
+    config: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -103,8 +103,8 @@ def _issue(pointer: str, key: str, severity: str = "error", **params: Any) -> Is
     return Issue(pointer, tr(key, **params), severity=severity, source="geometry")
 
 
-def _active_sections(doc: dict) -> dict[Any, tuple[int, dict]]:
-    out: dict[Any, tuple[int, dict]] = {}
+def _active_sections(doc: dict[str, Any]) -> dict[Any, tuple[int, dict[str, Any]]]:
+    out: dict[Any, tuple[int, dict[str, Any]]] = {}
     sections = doc.get("secaoTransversal")
     for i, sec in enumerate(sections if isinstance(sections, list) else []):
         if is_obj(sec) and is_active(sec) and finite(sec.get("id")) and sec["id"] not in out:
@@ -112,10 +112,10 @@ def _active_sections(doc: dict) -> dict[Any, tuple[int, dict]]:
     return out
 
 
-def _cells_of(raw: dict, list_key: str, index: int, total: int, diag: list[Issue]) -> list[float]:
+def _cells_of(raw: dict[str, Any], list_key: str, index: int, total: int, diag: list[Issue]) -> list[float]:
     """Cell lengths of a discretized duct, or ``[]`` with a diagnostic."""
     if raw.get("agrupamento") is not False:
-        groups = raw.get("discretizacao") if isinstance(raw.get("discretizacao"), list) else []
+        groups = as_list(raw.get("discretizacao"))
         cells: list[float] = []
         for g, group in enumerate(groups):
             group = group if is_obj(group) else {}
@@ -129,7 +129,7 @@ def _cells_of(raw: dict, list_key: str, index: int, total: int, diag: list[Issue
                 return []
             cells.extend([float(dx)] * count)
         return cells
-    dxs = raw.get("dxCelula") if isinstance(raw.get("dxCelula"), list) else []
+    dxs = as_list(raw.get("dxCelula"))
     if not dxs:
         return []
     if total + len(dxs) > MAX_CELLS or not all(finite(v) and v > 0 for v in dxs):
@@ -238,7 +238,8 @@ def build_line(doc: Any, which: str) -> Line:
             tec = tec_cache[s_index]
 
         total_cells += len(cells)
-        label = raw.get("rotulo") if isinstance(raw.get("rotulo"), str) and raw["rotulo"].strip() else f"#{duct_id}"
+        rotulo = raw.get("rotulo")
+        label = rotulo if isinstance(rotulo, str) and rotulo.strip() else f"#{duct_id}"
         seg = Segment(
             pointer=pointer, index=index, id=duct_id, label=label,
             start=Point(x, y), end=Point(end_x, end_y), length=length,

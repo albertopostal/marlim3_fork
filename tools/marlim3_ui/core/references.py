@@ -9,6 +9,7 @@ the stored value stays the id.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import Sequence
 from typing import Any
 
 from . import jsonpointer as jp
@@ -66,11 +67,11 @@ def _same_id(a: Any, b: Any) -> bool:
         return False
 
 
-def _label(collection: str, item: dict) -> str:
+def _label(collection: str, item: dict[str, Any]) -> str:
     rotulo = item.get("rotulo")
     if isinstance(rotulo, str) and rotulo.strip():
         return rotulo.strip()
-    pairs = _SUMMARY_KEYS.get(collection)
+    pairs: Sequence[tuple[str, str]] | None = _SUMMARY_KEYS.get(collection)
     if pairs is None:  # first scalar fields other than id
         pairs = [(k, k) for k, v in item.items() if k != "id" and isinstance(v, (int, float, str))
                  and not isinstance(v, bool)][:2]
@@ -81,7 +82,7 @@ def _label(collection: str, item: dict) -> str:
 class Resolver:
     """Looks references up in one document value; the index is rebuilt when the value object changes."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._value_id: int | None = None
         self._index: dict[str, list[Target]] = {}
 

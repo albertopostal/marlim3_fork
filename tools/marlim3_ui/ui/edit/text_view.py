@@ -40,7 +40,7 @@ class JsonHighlighter(QSyntaxHighlighter):
             f = QTextCharFormat()
             f.setForeground(QColor(color))
             if bold:
-                f.setFontWeight(QFont.DemiBold)
+                f.setFontWeight(QFont.Weight.DemiBold)
             return f
 
         self._rules = [
@@ -124,7 +124,7 @@ class TextView(Themed, QWidget):
 
         self.edit = _Editor(self)
         self.edit.setFont(mono_font())
-        self.edit.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.edit.setTabChangesFocus(False)
         self.edit.setAccessibleName(tr("edit.tab.text"))
         self.highlighter = JsonHighlighter(self.edit.document())
@@ -272,13 +272,13 @@ class TextView(Themed, QWidget):
         t = tokens()
         for issue in issues[:200]:
             sel = QTextEdit.ExtraSelection()
-            sel.format.setUnderlineStyle(QTextCharFormat.WaveUnderline)
+            sel.format.setUnderlineStyle(QTextCharFormat.UnderlineStyle.WaveUnderline)
             sel.format.setUnderlineColor(QColor(t.error))
-            sel.format.setProperty(QTextFormat.FullWidthSelection, False)
+            sel.format.setProperty(QTextFormat.Property.FullWidthSelection, False)
             c = self.edit.textCursor()
             c.setPosition(issue.offset)
             c.setPosition(min(len(self.edit.toPlainText()), issue.offset + max(1, issue.length or 1)),
-                          QTextCursor.KeepAnchor)
+                          QTextCursor.MoveMode.KeepAnchor)
             sel.cursor = c
             selections.append(sel)
         self.edit.set_layer("issues", selections)
@@ -326,7 +326,7 @@ class TextView(Themed, QWidget):
         c = self.edit.textCursor()
         c.setPosition(start)
         c.setPosition(min(node.end, start + 400) if node.kind not in ("object", "array") else start + 1,
-                      QTextCursor.KeepAnchor)
+                      QTextCursor.MoveMode.KeepAnchor)
         self.edit.setTextCursor(c)
         self.edit.centerCursor()
         self.edit.setFocus()
