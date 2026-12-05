@@ -247,7 +247,7 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, Q
 
     def apply_theme(self) -> None:
         self._update_actions()  # the theme choice in the menu
-        self.settings_page._fill_appearance()  # the menu and Preferências show the same choice
+        self.settings_page.appearance.fill()  # the menu and Preferências show the same choice
         self.bottom.problems.refresh()
         self._update_toolbar()
 
