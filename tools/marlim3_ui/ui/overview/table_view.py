@@ -220,7 +220,11 @@ class TableModel(QAbstractTableModel):
         r, c = index.row(), index.column()
         if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.EditRole, Qt.ItemDataRole.AccessibleTextRole):
             if self.layout.mode == "object" and c == 0:
-                return self._row(r)[0]
+                key = self._row(r)[0]
+                if role == Qt.ItemDataRole.EditRole:  # copying keeps the bare key
+                    return key
+                info = self.controller.help_for(jp.child(self.layout.base, key))  # the unit, as in a column header
+                return f"{key} ({info.unit})" if info is not None and info.unit else key
             node = self.node_at(r, c)
             if node is None:
                 return ""

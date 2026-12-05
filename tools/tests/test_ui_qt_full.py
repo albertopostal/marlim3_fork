@@ -22,7 +22,7 @@ pytest.importorskip("pyqtgraph")
 
 from PySide6.QtCore import QEvent, QSettings, QStandardPaths, Qt  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
-from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QInputDialog, QLabel, QMessageBox  # noqa: E402
 
 from marlim3_ui.core import settings as settings_mod  # noqa: E402
 from marlim3_ui.core import i18n  # noqa: E402
@@ -163,6 +163,13 @@ def test_summary_sections_and_sort(window, model):
     window.open_path(model)
     window.current_tab().show_view("summary")  # hidden views refresh when shown
     assert "MULTIFASICO" in window.current_tab().summary.label.text()
+    view = window.current_tab().summary
+    links = [lb for lb in view.findChildren(QLabel) if "href='/" in lb.text()]
+    equipment = next(lb for lb in links if "<br>" in lb.text() or "·" in lb.text())
+    first = equipment.text().split("href='")[1].split("'")[0]
+    equipment.linkActivated.emit(first)
+    assert window.docs.selection == first
+    window.current_tab().show_view("summary")
     sections = window.current_tab().sections
     window.current_tab().show_view("sections")
     assert sections.table.rowCount() == 5 and len(sections.drawing.radii) == 5
@@ -238,6 +245,17 @@ def test_table_units_in_headers_and_problems_on_cells(window, model):
     assert m.problems("/dutosProducao/0/angulo")
     assert m.data(m.index(0, col), Qt.DecorationRole) is not None
     assert i18n.tr("table.problem") in m.data(m.index(0, col), Qt.ToolTipRole)
+
+
+def test_single_object_tables_show_the_unit_beside_each_key(window, model):
+    tab = window.open_path(model)
+    tab.open_table("/dutosProducao/0")
+    m = tab.table.model
+    assert m.layout.mode == "object"
+    keys = [m.data(m.index(r, 0), Qt.ItemDataRole.EditRole) for r in range(m.rowCount())]
+    row = keys.index("angulo")
+    assert m.data(m.index(row, 0)) == "angulo (rad)"  # displayed with the unit, copied without it
+    assert m.data(m.index(keys.index("id"), 0)) == "id"
 
 
 def test_tree_menu_activate_only_with_boolean_ativo(window, tmp_path):  # A15

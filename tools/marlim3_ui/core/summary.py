@@ -6,6 +6,7 @@ from typing import Any
 
 from dataclasses import dataclass, field
 
+from . import equipment
 from .geometry import PRODUCTION, SERVICE, Line, build_line
 from .jsondoc import Issue, ParseResult
 from .model import config, is_injector, is_obj
@@ -24,6 +25,14 @@ class LineSummary:
     max_cell: float | None
     min_pointer: str | None
     max_pointer: str | None
+    equipment: list[EquipmentItem] = field(default_factory=list)  # along the line, by position
+
+
+@dataclass(frozen=True)
+class EquipmentItem:
+    name: str  # the input key, with the pig's role (``pig (launcher)``)
+    pointer: str
+    s: float  # measured length from the start of the line, m
 
 
 @dataclass
@@ -48,20 +57,23 @@ def fluid_key(doc: dict[str, Any]) -> str:
     return "summary.fluid.blackoil"
 
 
-def _line_summary(line: Line) -> LineSummary:
+def _line_summary(line: Line, accessories: list[equipment.Accessory]) -> LineSummary:
+    items = sorted((EquipmentItem(a.key + (f" ({a.role})" if a.role else ""), a.pointer, a.s)
+                    for a in accessories if a.line == line.line), key=lambda e: (e.s, e.name))
     return LineSummary(line.line, line.enabled, line.total_length, line.cell_count, line.min_cell, line.max_cell,
-                       line.min_cell_pointer, line.max_cell_pointer)
+                       line.min_cell_pointer, line.max_cell_pointer, items)
 
 
 def summarize(doc: dict[str, Any], lines: tuple[Line, Line] | None = None) -> ModelSummary:
     cfg = config(doc)
     prod, serv = lines or (build_line(doc, PRODUCTION), build_line(doc, SERVICE))
+    accessories = equipment.place(doc, prod if prod.usable else None, serv if serv.usable else None)
     return ModelSummary(
         system=str(doc.get("sistema", "MULTIFASICO")),
         transient=cfg.get("transiente") is True,
         fluid_key=fluid_key(doc),
         service_enabled=serv.enabled,
-        lines=[_line_summary(prod)] + ([_line_summary(serv)] if serv.enabled else []),
+        lines=[_line_summary(prod, accessories)] + ([_line_summary(serv, accessories)] if serv.enabled else []),
     )
 
 
