@@ -11,9 +11,9 @@ from pathlib import Path
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QListView, QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea, QSlider, QSplitter, QTableView,
-    QTabWidget, QTreeView, QVBoxLayout, QWidget,
+    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView, QLabel,
+    QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea, QSlider, QSplitter,
+    QTableView, QTabWidget, QTreeView, QVBoxLayout, QWidget,
 )
 
 from ..core import dat
@@ -26,7 +26,7 @@ from .plotting import save_image_dialog
 from .run_controller import export_tplppl
 from .services import services
 from .table_tools import TableTools
-from .widgets import PaneSplitter, Panel, alive, context_menu
+from .widgets import ElidingComboBox, PaneSplitter, Panel, alive, context_menu
 
 LINES = ("production", "service")
 
@@ -297,6 +297,8 @@ class ResultsPage(QWidget):
         self.folder_edit.setText(str(folder))
         if folder.is_dir():
             self.add_folders([folder], quiet=True)
+        elif job is None:  # never run: nothing is missing, the results do not exist yet
+            self.cases_hint.setText(tr("results.notRunYet", path=folder))
         else:
             self.cases_hint.setText(tr("results.missingFolder", path=folder))
 
@@ -527,7 +529,7 @@ class _ChartTab(QWidget):
         lay.addWidget(self.split, 1)
         self.image_btn = QPushButton(tr("export.image"))
         self.image_btn.clicked.connect(self.export_image)
-        self.display = QComboBox(self)  # placed by Tendências and Perfis; owned here in any case
+        self.display = ElidingComboBox(self)  # placed by Tendências and Perfis; owned here in any case
         for key in DISPLAYS:
             self.display.addItem(tr("results.display." + key), key)
         saved = services().prefs.value("results/display", "same")
@@ -540,6 +542,9 @@ class _ChartTab(QWidget):
         self.panes: PaneSplitter | None = None
         self.options_panel: Panel | None = None
         self.options: QVBoxLayout | None = None
+        self.options_body: QWidget | None = None
+        self.option_labels: list[tuple[QLabel, str]] = []
+        self._fit_options = False  # Opções gets the height of its controls when first shown
 
     # ---- Produção / Serviço / Opções
 
@@ -562,9 +567,11 @@ class _ChartTab(QWidget):
         self.options = QVBoxLayout(body)
         self.options.setContentsMargins(12, 8, 12, 12)
         self.options.setSpacing(10)
+        self.options_body = body
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # the controls narrow with the pane
         scroll.setWidget(body)
         self.options_panel.body_layout.addWidget(scroll)
         self.panes.add_pane("options", self.options_panel, 0)
@@ -573,7 +580,9 @@ class _ChartTab(QWidget):
         self.controls_panel.setParent(self)  # kept (unused) so retranslate stays simple
         key = type(self).__name__
         prefs = services().prefs
-        self.panes.restore(prefs.value(f"layout/results.{key}/sizes"), prefs.value(f"layout/results.{key}/collapsed"))
+        restored = self.panes.restore(prefs.value(f"layout/results.{key}/sizes"),
+                                      prefs.value(f"layout/results.{key}/collapsed"))
+        self._fit_options = not restored  # sizes the user chose are kept as they are
         self.panes.splitterMoved.connect(lambda *_a: self._save_panes())
         self.panes.collapsedChanged.connect(lambda *_a: self._save_panes())
 
@@ -585,14 +594,33 @@ class _ChartTab(QWidget):
         services().prefs.setValue(f"layout/results.{key}/sizes", st["sizes"])
         services().prefs.setValue(f"layout/results.{key}/collapsed", st["collapsed"])
 
-    def finish_options(self, *widgets) -> None:
-        """Opções: what the view adds (Eixo X), then Exibição, markers and the image button."""
-        for w in widgets:
-            self.options.addLayout(w) if isinstance(w, QVBoxLayout) else self.options.addWidget(w)
-        self.options.addLayout(_labelled("results.display", self.display))
+    def finish_options(self, *rows: tuple[str, QWidget]) -> None:
+        """Opções: the view's rows (``(label key, field)``, e.g. Eixo X), then Exibição, markers and the image.
+
+        Labels sit beside their fields (below them when the pane is too narrow), so the pane stays short.
+        """
+        form = _form()
+        for key, field in (*rows, ("results.display", self.display)):
+            label = QLabel(tr(key), objectName="muted")
+            label.setBuddy(field)
+            self.option_labels.append((label, key))
+            form.addRow(label, field)
+        self.options.addLayout(form)
         self.options.addWidget(self.markers)
         self.options.addStretch(1)
         self.options.addWidget(self.image_btn)
+
+    def showEvent(self, e) -> None:  # noqa: N802 - Qt API
+        super().showEvent(e)
+        if self._fit_options:
+            self._fit_options = False
+            QTimer.singleShot(0, self.fit_options)  # once the panes have their real height
+
+    def fit_options(self) -> None:
+        """Give Opções the height of its controls, as far as the Produção and Serviço panes allow."""
+        if self.panes is not None and alive(self.panes):
+            need = self.options_panel.header.sizeHint().height() + self.options_body.sizeHint().height()
+            self.panes.fit("options", need)
 
     def enabled_lines(self) -> list[str]:
         return [line for line, box in self.boxes.items() if box.variables.selectedItems()]
@@ -644,6 +672,8 @@ class _ChartTab(QWidget):
             box.retranslate()
         if self.options_panel is not None:
             self.options_panel.set_title(tr("results.options"))
+        for label, key in self.option_labels:
+            label.setText(tr(key))
         if self.panes is not None:
             self.panes.refresh_labels()
         self.markers.setText(tr("results.markers"))
@@ -705,13 +735,16 @@ def _variables_list() -> QListWidget:
     return lw
 
 
-def _labelled(key: str, *widgets: QWidget) -> QVBoxLayout:
-    box = QVBoxLayout()
-    box.setAlignment(Qt.AlignTop)
-    box.addWidget(QLabel(tr(key), objectName="muted"))
-    for w in widgets:
-        box.addWidget(w)
-    return box
+def _form() -> QFormLayout:
+    """Label beside its field; the field moves below the label when the pane is too narrow for both."""
+    form = QFormLayout()
+    form.setContentsMargins(0, 0, 0, 0)
+    form.setHorizontalSpacing(8)
+    form.setVerticalSpacing(8)
+    form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+    form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+    form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+    return form
 
 
 class LinePane(Panel):
@@ -731,12 +764,12 @@ class LinePane(Panel):
         self.position: QComboBox | None = None
         self.position_label: QLabel | None = None
         if with_position:
-            self.position = QComboBox()
-            self.position.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            self.position.setMinimumContentsLength(12)
+            self.position = ElidingComboBox(chars=12)
             self.position_label = QLabel(objectName="muted")
-            lay.addWidget(self.position_label)
-            lay.addWidget(self.position)
+            self.position_label.setBuddy(self.position)
+            form = _form()
+            form.addRow(self.position_label, self.position)
+            lay.addLayout(form)
         self.filter = QLineEdit()
         self.filter.setClearButtonEnabled(True)
         self.filter.textChanged.connect(self.apply_filter)
@@ -747,6 +780,7 @@ class LinePane(Panel):
         self.clear_btn.clicked.connect(self.variables.clearSelection)
         row = QHBoxLayout()
         self.count_label = QLabel(objectName="muted")
+        self.count_label.setWordWrap(True)  # never cut off beside Limpar
         row.addWidget(self.count_label, 1)
         row.addWidget(self.clear_btn)
         lay.addLayout(row)
@@ -765,6 +799,7 @@ class LinePane(Panel):
     def _update_count(self) -> None:
         n = len(self.variables.selectedItems())
         self.count_label.setText(tr("results.variablesChosen", n=n) if n else tr("results.noneChosen"))
+        self.count_label.setToolTip("" if n else tr("results.noneChosen.tip"))
         self.clear_btn.setEnabled(n > 0)
 
     def retranslate(self) -> None:
@@ -786,8 +821,8 @@ class TrendsView(_ChartTab):
     def __init__(self, page: ResultsPage):
         super().__init__(page)
         self.add_line_boxes(with_position=True)
-        self.x_axis = QComboBox()
-        self.finish_options(_labelled("results.xaxis", self.x_axis))
+        self.x_axis = ElidingComboBox()
+        self.finish_options(("results.xaxis", self.x_axis))
         self.x_axis.currentIndexChanged.connect(self.draw)
         self.positions: dict[str, list[list[rs.TrendPosition]]] = {line: [] for line in LINES}
         self.loaded: dict[str, dat.Dataset] = {}

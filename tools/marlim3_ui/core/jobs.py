@@ -26,6 +26,7 @@ import codecs
 import datetime as _dt
 import hashlib
 import json
+import logging
 import os
 import re
 import signal
@@ -56,6 +57,7 @@ RESULT_RE = re.compile(
 )
 _CONTROL = re.compile(r"[\x00-\x1f]")
 STOP_GRACE_SECONDS = 5.0
+logger = logging.getLogger(__name__)
 IS_WINDOWS = sys.platform.startswith("win")
 
 
@@ -576,6 +578,7 @@ class JobService:
             job.state = "failed" if job.state not in TERMINAL else job.state
             job.error = job.error or tr("status.unreconciled")
             self._persist(job)
+        logger.info("job %s: recovered by the user (%s)", job_id, job.state)
         self.on_change(job)
 
     def clear_finished(self) -> int:
@@ -613,6 +616,10 @@ class JobService:
         key = path_key(Path(input_file))
         return [j for j in self._snapshot() if j.state not in TERMINAL and path_key(Path(j.input)) == key
                 and (engine_id is None or j.engine.get("id") == engine_id)]
+
+    def active_inputs(self) -> set[str]:
+        """``path_key`` of every input that has a job still queued or running."""
+        return {path_key(Path(j.input)) for j in self._snapshot() if j.state not in TERMINAL}
 
     def tail(self, job_id: str, channel: str) -> str:
         t = self._tails.get(job_id, {}).get(channel)
@@ -689,6 +696,7 @@ class JobService:
             self._tails[job.id] = {"stdout": _Tail(), "stderr": _Tail()}
             self._persist(job)
             self._queue.append((job.id, plan))
+        logger.info("job %s queued: %s with %s -> %s", job.id, job.input, engine.name, job.output)
         self.on_change(job)
         self._schedule()
         return job
@@ -734,6 +742,7 @@ class JobService:
                 job.state = "stopping"
             proc = self._procs.get(job_id)
             self._persist(job)
+        logger.info("job %s: stop requested (%s)", job_id, job.state)
         self.on_change(job)
         if proc is not None:
             t = threading.Thread(target=self._terminate_job, args=(job_id, proc), daemon=True)
@@ -810,6 +819,9 @@ class JobService:
     # ---- worker
 
     def _update(self, job: Job, **changes: Any) -> None:
+        if "state" in changes and changes["state"] != job.state:
+            details = ", ".join(f"{k}={changes[k]}" for k in ("pid", "exitCode", "signal", "error") if changes.get(k))
+            logger.info("job %s: %s -> %s%s", job.id, job.state, changes["state"], f" ({details})" if details else "")
         with self._lock:
             for k, v in changes.items():
                 setattr(job, k, v)
@@ -1000,6 +1012,8 @@ class JobService:
         except _Cancelled:
             self._update(job, state="cancelled", finishedAt=_now())
         except Exception as e:  # noqa: BLE001 - any failure must end the job, never leave it "running"
+            if not isinstance(e, (RunError, OSError)):
+                logger.exception("job %s: unexpected error", job.id)
             with self._lock:
                 proc = self._procs.pop(job.id, None)
             if proc is not None and proc.poll() is None:

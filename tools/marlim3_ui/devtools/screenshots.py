@@ -1,0 +1,212 @@
+"""Reference screenshots of the main screens, in both themes, at a fixed size.
+
+Run from the repository root (CI uploads the folder for review on every pull request)::
+
+    QT_QPA_PLATFORM=offscreen uv run --group ui python -m marlim3_ui.devtools.screenshots shots/
+
+Each image is ``<theme>-<screen>.png``. ``manifest.json`` records the versions, the font, the window
+size and the window's minimum size (``minimumSizeHint``), so two sets can be compared. Settings,
+recent files and the batch are isolated in a temporary folder: the user's own are never read or
+changed. Fonts come from the system until the design system bundles its own, so images taken on
+different machines can differ slightly.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import sys
+import tempfile
+import time
+from pathlib import Path
+from collections.abc import Callable
+
+THEMES = ("dark", "light")
+DEFAULT_SIZE = (1480, 900)
+DEFAULT_MODEL = Path(__file__).resolve().parents[3] / "demos" / "MultiESP" / "MultiBCS.mr3"
+
+
+def _pump(app, seconds: float) -> None:
+    """Process events for ``seconds`` (background work delivers its results meanwhile)."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.02)
+
+
+def _screens(window, model: Path) -> list[tuple[str, Callable[[], object]]]:
+    """``(name, action)`` in capture order; an action may return the widget to grab (default: the window)."""
+    from ..ui.errors import ErrorDialog
+
+    def open_model():
+        window.open_path(model)
+
+    def view(name: str):
+        def show():
+            window.show_page("models")
+            window.current_tab().show_view(name)
+        return show
+
+    def problems():
+        view("overview")()
+        window.set_bottom_visible(True)
+        window.bottom.show_problems()
+
+    def preferences():
+        window.preferences.open_section(None)
+        return window.preferences
+
+    def error():
+        dialog = ErrorDialog(window)
+        dialog.add("ValueError: exemplo de erro inesperado",
+                   'Traceback (most recent call last):\n  File "exemplo.py", line 1, in <module>\n'
+                   "ValueError: exemplo de erro inesperado")
+        dialog.show()
+        return dialog
+
+    def page(name: str):
+        def show():
+            window.set_bottom_visible(False)
+            window.show_page(name)
+        return show
+
+    def tramo():
+        open_model()
+        view("overview")()
+
+    return [
+        ("simulation-empty", page("simulation")),
+        ("start", page("models")),
+        ("results-empty", page("results")),
+        ("tools", page("tools")),
+        ("tramo", tramo),
+        ("table", view("table")),
+        ("summary", view("summary")),
+        ("text", view("text")),
+        ("sections", view("sections")),
+        ("problems", problems),
+        ("simulation-model", page("simulation")),
+        ("results-model", page("results")),
+        ("preferences", preferences),
+        ("error-dialog", error),
+    ]
+
+
+def _close(window) -> None:
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from ..ui.main_window import CLOSED, WINDOWS
+
+    for w in list(WINDOWS) or [window]:
+        for t in w.documents.all_tabs():
+            t.docs.doc = None  # no unsaved-changes prompt
+        w.close()
+        w.deleteLater()
+    WINDOWS.clear()
+    CLOSED.clear()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def capture(out: Path, themes=THEMES, size=DEFAULT_SIZE, model: Path = DEFAULT_MODEL,
+            only: set[str] | None = None, settle: float = 0.8) -> dict:
+    """Save the screens in ``out`` for each theme; returns (and writes) the manifest.
+
+    Needs a ``QApplication``; its settings and services are replaced while capturing and restored afterwards.
+    """
+    import PySide6
+    from PySide6.QtCore import QSettings, QStandardPaths, qVersion
+    from PySide6.QtWidgets import QApplication
+
+    from .. import __version__
+    from ..core import i18n
+    from ..ui import tasks, theme
+    from ..ui.main_window import MainWindow
+    from ..ui.services import Services, set_services
+
+    app = QApplication.instance()
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    language = i18n.language()
+    manifest: dict = {
+        "app": __version__, "python": platform.python_version(), "pyside6": PySide6.__version__,
+        "qt": qVersion(), "platform": platform.platform(), "qpa": app.platformName(),
+        "font": None, "size": list(size), "scale": None, "model": model.name, "screens": [],
+    }
+    QStandardPaths.setTestModeEnabled(True)
+    tasks.bridge()
+    i18n.set_language("pt-BR")
+    try:
+        for name in themes:
+            with tempfile.TemporaryDirectory(prefix="marlim3-ui-shots-") as tmp:
+                tmp = Path(tmp)
+                prefs = QSettings(str(tmp / "prefs.ini"), QSettings.IniFormat)
+                set_services(Services(prefs, tmp / "storage", tmp / "settings.json"))
+                theme.apply(app, name, 0)
+                window = MainWindow(prefs)
+                window.resize(*size)
+                window.show()
+                _pump(app, settle * 2)
+                manifest["font"] = f"{app.font().family()} {app.font().pointSizeF():g} pt"
+                manifest["scale"] = window.devicePixelRatioF()
+                hint = window.minimumSizeHint()
+                manifest["minimumSizeHint"] = [hint.width(), hint.height()]
+                try:
+                    for screen, action in _screens(window, model):
+                        target = action() or window
+                        if only and screen not in only:
+                            continue
+                        _pump(app, settle)
+                        file = f"{name}-{screen}.png"
+                        image = target.grab()
+                        image.save(str(out / file))
+                        manifest["screens"].append({"file": file, "theme": name, "screen": screen,
+                                                    "width": image.width(), "height": image.height()})
+                        if target is not window:
+                            target.close()
+                finally:
+                    _close(window)
+                    set_services(None)
+    finally:
+        i18n.set_language(language)
+        theme.apply(app, theme.DARK, 0)
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return manifest
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m marlim3_ui.devtools.screenshots",
+                                     description=__doc__.split("\n")[0])
+    parser.add_argument("out", type=Path, help="folder for the PNG files and manifest.json")
+    parser.add_argument("--themes", default=",".join(THEMES), help="comma-separated: dark,light")
+    parser.add_argument("--size", default="x".join(map(str, DEFAULT_SIZE)), help="window size, e.g. 1480x900")
+    parser.add_argument("--scale", type=float, default=1.0, help="device pixel ratio, e.g. 2 for HiDPI images")
+    parser.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="model opened for the model screens")
+    parser.add_argument("--only", default="", help="comma-separated screen names (default: all)")
+    parser.add_argument("--settle", type=float, default=0.8, help="seconds to wait before each capture")
+    args = parser.parse_args(argv)
+    width, height = (int(v) for v in args.size.lower().split("x"))
+    if args.scale != 1:
+        os.environ["QT_SCALE_FACTOR"] = f"{args.scale:g}"
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    if not args.model.is_file():
+        parser.error(f"model not found: {args.model}")
+
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication(sys.argv[:1])
+    app.setOrganizationName("Marlim3Screenshots")
+    app.setApplicationName("Marlim3 UI")
+    themes = [t for t in args.themes.split(",") if t]
+    only = {s for s in args.only.split(",") if s} or None
+    manifest = capture(args.out, themes, (width, height), args.model.resolve(), only, args.settle)
+    print(f"{len(manifest['screens'])} screenshots in {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    code = main()
+    sys.stdout.flush()
+    os._exit(code)  # skips the interpreter's teardown of Qt objects that pyqtgraph still holds

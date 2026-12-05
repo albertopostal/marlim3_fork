@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from ..core import results as results_mod
 from ..core.i18n import tr
-from ..core.jobs import Job
+from ..core.jobs import Job, path_key
 from ..core.results import LOG_TAIL_BYTES, read_tail
 from .launcher import launch
 from .services import services
@@ -151,6 +151,7 @@ class SimulationPage(QWidget):
         self.svc.jobsChanged.connect(lambda _j: self._refresh_jobs())
         self.svc.batchChanged.connect(self._refresh_batch)
         docs.pathChanged.connect(self._doc_path)
+        self.case_edit.textChanged.connect(self._refresh_buttons)
         self._doc_path()
         self._refresh_batch()
         self._refresh_jobs()
@@ -217,6 +218,14 @@ class SimulationPage(QWidget):
         for job in self.svc.jobs.active_for(case):
             self.svc.jobs.stop(job.id)
 
+    def _refresh_buttons(self) -> None:
+        """Rodar needs a case; Interromper and Interromper lote are enabled only while their runs are active."""
+        case = self.case_edit.text().strip()
+        active = self.svc.jobs.active_inputs()
+        self.run_btn.setEnabled(bool(case))
+        self.stop_btn.setEnabled(bool(case) and path_key(Path(case)) in active)
+        self.stop_batch_btn.setEnabled(any(path_key(Path(f)) in active for f in self.svc.batch()))
+
     # ---------------------------------------------------------------- Lote
 
     def _batch_tab(self) -> QWidget:
@@ -242,9 +251,10 @@ class SimulationPage(QWidget):
         lay.addLayout(path_row)
         self.batch_list = BatchList()
         lay.addWidget(self.batch_list, 1)
-        bottom = QHBoxLayout()
-        self.batch_count = QLabel(objectName="muted")
+        self.batch_count = QLabel(objectName="muted")  # a row of its own: it wraps as a sentence
         self.batch_count.setWordWrap(True)
+        lay.addWidget(self.batch_count)
+        bottom = QHBoxLayout()
         self.run_batch_btn = QPushButton("▶ " + tr("batch.run"))
         self.run_batch_btn.setProperty("role", "primary")
         self.run_batch_btn.clicked.connect(self.run_batch)
@@ -255,7 +265,7 @@ class SimulationPage(QWidget):
         self.batch_list.delete_pressed = self._remove_selected
         context_menu(self.batch_list, self.build_batch_menu)
         bottom.addWidget(self.remove_batch_btn)
-        bottom.addWidget(self.batch_count, 1)
+        bottom.addStretch(1)
         bottom.addWidget(self.run_batch_btn)
         bottom.addWidget(self.stop_batch_btn)
         lay.addLayout(bottom)
@@ -272,6 +282,7 @@ class SimulationPage(QWidget):
         self.batch_count.setText(tr("batch.count", count=len(files)) if files else tr("batch.empty"))
         self.run_batch_btn.setEnabled(bool(files))
         self.remove_batch_btn.setEnabled(bool(files))
+        self._refresh_buttons()
 
     def _remove_selected(self) -> None:
         for item in self.batch_list.selectedItems():
@@ -535,6 +546,7 @@ class SimulationPage(QWidget):
         if self.isVisible():
             self._fill_log_jobs()
         self._show_job()
+        self._refresh_buttons()
 
     def _selected_job(self) -> Job | None:
         rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []

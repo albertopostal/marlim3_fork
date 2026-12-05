@@ -5,10 +5,10 @@ from __future__ import annotations
 import html
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QPainter, QPalette
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QSizePolicy, QSplitter, QTextBrowser, QToolButton,
-    QVBoxLayout, QWidget,
+    QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QSizePolicy, QSplitter, QStyle,
+    QStyleOptionComboBox, QStylePainter, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ..core import jsonpointer as jp
@@ -185,6 +185,53 @@ class Panel(QFrame):
     def set_title(self, title: str) -> None:
         self.raw_title = title
         self.title.setText(title.upper())
+
+
+class ElidingComboBox(QComboBox):
+    """A combo box that can be narrower than its items: the current text ends in "…" and the tooltip shows it whole.
+
+    Its minimum width is ``chars`` characters, whatever the length of the items, so a narrow pane
+    never needs a horizontal scroll bar.
+    """
+
+    def __init__(self, parent: QWidget | None = None, chars: int = 10):
+        super().__init__(parent)
+        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(chars)
+        self.currentTextChanged.connect(lambda _t: self._update_tip())
+
+    def _label_width(self, opt: QStyleOptionComboBox) -> int:
+        field = self.style().subControlRect(QStyle.CC_ComboBox, opt, QStyle.SC_ComboBoxEditField, self)
+        icon = self.iconSize().width() + 4 if not opt.currentIcon.isNull() else 0
+        return max(0, field.width() - icon - 2)
+
+    def elided_text(self) -> str:
+        """The current text as it is shown (ending in "…" when it does not fit)."""
+        opt = QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        return self.fontMetrics().elidedText(opt.currentText, Qt.ElideRight, self._label_width(opt))
+
+    def _update_tip(self) -> None:
+        text = self.currentText()
+        self.setToolTip(text if not self.isEditable() and self.elided_text() != text else "")
+
+    def resizeEvent(self, e) -> None:  # noqa: N802 - Qt API
+        super().resizeEvent(e)
+        self._update_tip()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802 - Qt API
+        painter = QStylePainter(self)
+        opt = QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        painter.drawComplexControl(QStyle.CC_ComboBox, opt)
+        if self.currentIndex() < 0 and self.placeholderText():
+            palette = QPalette(opt.palette)  # the option's palette may be a copy: change one and set it back
+            palette.setBrush(QPalette.ButtonText, palette.placeholderText())
+            opt.palette = palette
+            opt.currentText = self.placeholderText()
+        if not self.isEditable():
+            opt.currentText = self.fontMetrics().elidedText(opt.currentText, Qt.ElideRight, self._label_width(opt))
+        painter.drawControl(QStyle.CE_ComboBoxLabel, opt)
 
 
 def alive(obj) -> bool:
@@ -523,12 +570,14 @@ class PaneSplitter(QSplitter):
                 sizes[self.indexOf(p)] = self._saved[key]
         return {"sizes": sizes, "collapsed": [k for k, p in self.panes.items() if p.collapsed]}
 
-    def restore(self, sizes, collapsed) -> None:
+    def restore(self, sizes, collapsed) -> bool:
+        """Apply saved sizes and collapsed panes; True when the sizes were usable."""
         try:
             sizes = [int(s) for s in (sizes or [])]
         except (TypeError, ValueError):
             sizes = []
-        if len(sizes) == self.count() and sum(sizes) > 0:
+        usable = len(sizes) == self.count() and sum(sizes) > 0
+        if usable:
             self.setSizes(sizes)
             for key, p in self.panes.items():
                 self._saved[key] = sizes[self.indexOf(p)]
@@ -537,3 +586,24 @@ class PaneSplitter(QSplitter):
         for p in self.panes.values():  # sizes above may predate the collapse
             if p.collapsed:
                 self._shrink(self.indexOf(p), RAIL_WIDTH if self.horizontal else p.header.sizeHint().height())
+        return usable
+
+    def fit(self, key: str, size: int) -> None:
+        """Grow pane ``key`` towards ``size`` px; the other open panes share the rest, never below their minimum."""
+        p = self.panes[key]
+        i = self.indexOf(p)
+        others = self._open_others(i)
+        sizes = self.sizes()
+        if p.collapsed or not others or sum(sizes) <= 0:
+            return
+
+        def minimum(w: QWidget) -> int:
+            hint, least = w.minimumSizeHint(), w.minimumSize()
+            return max(hint.width(), least.width()) if self.horizontal else max(hint.height(), least.height())
+
+        free = sizes[i] + sum(sizes[j] for j in others)
+        sizes[i] = max(sizes[i], min(size, free - sum(minimum(self.widget(j)) for j in others)))
+        share, extra = divmod(free - sizes[i], len(others))
+        for n, j in enumerate(others):
+            sizes[j] = share + (1 if n < extra else 0)
+        self.setSizes(sizes)

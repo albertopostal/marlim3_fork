@@ -441,3 +441,32 @@ Quick fixes for phase 0 (each under a day):
 5. Is a code-signing certificate available for the Windows installer?
 6. Order: design system first (visible sooner) or application layer first? Recommended: phase 0,
    then phases 1 and 2 together.
+
+## 8. Progress
+
+### Phase 0: done
+
+| Item | Where |
+|---|---|
+| Qt tests and ruff in CI | `.github/workflows/ui.yml`: ruff, then every `tools/tests/test_ui_*.py` off-screen on Linux for each pull request that touches the interface; Windows nightly. |
+| Reference screenshots | `python -m marlim3_ui.devtools.screenshots`: 14 screens × 2 themes at 1480×900 with a `manifest.json` (versions, font, minimum window size); uploaded by CI as `ui-screenshots`. |
+| Logging and crash dialog | `diagnostics.py` (rotating log, `MARLIM3_UI_LOG`, never fatal: the temporary folder when the data folder cannot be written; hooks for the main thread, other threads and background tasks), `ui/errors.py` (*Erro inesperado* dialog, *Ajuda › Abrir pasta de logs* / *Copiar informações de diagnóstico*). |
+| Quick fix 1–2 (Simulação) | The batch message has its own row; Rodar needs a case; Interromper and Interromper lote are enabled only while their runs are active. |
+| Quick fix 3 (controls) | `control_border`, `text_subtle` and `disabled` tokens, all AA on every background (tested); `ui/style.py` draws checkboxes and radio buttons; combo and spin boxes are styled, with themed chevrons. |
+| Quick fix 4 (Resultados) | "Nenhuma selecionada" with an explaining tooltip; Opções shows all its controls at 1480×900 (labels beside fields, long items elided); "ainda não tem resultados" for a model never run. |
+
+Measures after phase 0: lowest text contrast 4.6:1, lowest control-edge contrast 3.1:1, Qt tests in
+CI on every PR, unhandled exceptions logged and shown. The minimum window size is phase 3's; the
+screenshot manifest now records it on every run.
+
+Left for later phases:
+
+- Import sorting and `ruff format`: ruff's isort would put every name of a wrapped import on its own
+  line, and formatting would rewrite most files. Both are worth one dedicated change once phase 1 has
+  settled the code. `B905` (`zip()` without `strict=`) and the naming rules (`N`, many Qt method
+  names) are not enabled yet.
+- At the smallest window height (about 850 px) the Opções pane still scrolls for its last row; the
+  options drawer of phase 4 removes the pane.
+- Qt's own translations (`qtbase_pt_BR`) are not loaded, so standard dialog buttons are in English
+  (phase 2, with the translations).
+- `QSortFilterProxyModel.invalidateFilter()` (Gerador de casos) is deprecated in PySide6 6.12.

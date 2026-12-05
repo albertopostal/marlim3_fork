@@ -46,7 +46,7 @@ def pixmap(name: str, size: int, color: str, knockout: str) -> QPixmap:
 
 
 def icon(name: str, color: str | None = None, active: str | None = None, knockout: str | None = None) -> QIcon:
-    """A themed icon: ``color`` normally, ``active`` when checked/selected, faint when disabled."""
+    """A themed icon: ``color`` normally, ``active`` when checked/selected, ``disabled`` when disabled."""
     t = tokens()
     color = color or t.muted
     active = active or t.text
@@ -58,7 +58,7 @@ def icon(name: str, color: str | None = None, active: str | None = None, knockou
         ico.addPixmap(pixmap(name, s, active, knockout), QIcon.Active, QIcon.Off)
         ico.addPixmap(pixmap(name, s, active, knockout), QIcon.Active, QIcon.On)
         ico.addPixmap(pixmap(name, s, active, knockout), QIcon.Selected, QIcon.Off)
-        ico.addPixmap(pixmap(name, s, t.faint, knockout), QIcon.Disabled, QIcon.Off)
+        ico.addPixmap(pixmap(name, s, t.disabled, knockout), QIcon.Disabled, QIcon.Off)
     return ico
 
 
