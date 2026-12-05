@@ -35,6 +35,8 @@ from PySide6.QtWidgets import (
     QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
+from ..app import preferences as pref
+from ..app.preferences import Preferences
 from ..core.i18n import tr
 from .controller import DocumentController
 from .edit.text_view import TextView
@@ -69,12 +71,6 @@ VIEW_PANES = {
 def reveal_in_folder(path: Path) -> None:
     """Open the folder that holds ``path`` in the system file manager."""
     QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
-
-
-def _bool(value, default: bool) -> bool:
-    if value is None:
-        return default
-    return value if isinstance(value, bool) else str(value).lower() not in ("false", "0")
 
 
 class OverviewView(QWidget):
@@ -123,9 +119,9 @@ class DocumentTab(QWidget):
     remember = Signal(object)  # Path to add to the recent files
     panelToggled = Signal(str, bool)  # "explorer" | "inspector", visible
 
-    def __init__(self, prefs: QSettings | None = None, parent: QWidget | None = None):
+    def __init__(self, prefs: Preferences | QSettings | None = None, parent: QWidget | None = None):
         super().__init__(parent)
-        self.prefs = prefs
+        self.prefs = Preferences.of(prefs) if prefs is not None else None
         self.docs = DocumentController(self)
         self.docs.confirm = self._confirm
         self.runs = RunController(self.docs, self)
@@ -337,7 +333,7 @@ class DocumentTab(QWidget):
             self.docs.flush()
         if name is not None:
             if self.prefs is not None:
-                self.prefs.setValue(f"layout/{name}", not collapsed)
+                self.prefs.set(pref.PANEL_VISIBLE.of(name), not collapsed)
             self.panelToggled.emit(name, not collapsed)
         self._save_sizes()
 
@@ -345,15 +341,12 @@ class DocumentTab(QWidget):
         p = self.prefs
         self._pending_layout = {}
         for name, sp in self._splitters.items():
-            sizes = p.value(f"layout/{name}/sizes") if p is not None else None
-            collapsed = p.value(f"layout/{name}/collapsed") if p is not None else None
-            if isinstance(collapsed, str):
-                collapsed = [collapsed] if collapsed else []
-            collapsed = list(collapsed or [])
+            sizes = p.get(pref.PANE_SIZES.of(name)) if p is not None else None
+            collapsed = list(p.get(pref.PANE_COLLAPSED.of(name)) if p is not None else [])
             if isinstance(sp, PaneSplitter):
                 for panel_name, (s_name, key) in PANEL_KEYS.items():  # the View menu toggles win
                     if s_name == name:
-                        visible = _bool(p.value(f"layout/{panel_name}") if p is not None else None, True)
+                        visible = p.get(pref.PANEL_VISIBLE.of(panel_name)) if p is not None else True
                         collapsed = [k for k in collapsed if k != key] + ([] if visible else [key])
             self._pending_layout[name] = (sizes or DEFAULT_SIZES[name], collapsed)
         self._restoring = True
@@ -388,10 +381,10 @@ class DocumentTab(QWidget):
         for name, sp in self._splitters.items():
             if isinstance(sp, PaneSplitter):
                 state = sp.state()
-                self.prefs.setValue(f"layout/{name}/sizes", state["sizes"])
-                self.prefs.setValue(f"layout/{name}/collapsed", state["collapsed"])
+                self.prefs.set(pref.PANE_SIZES.of(name), state["sizes"])
+                self.prefs.set(pref.PANE_COLLAPSED.of(name), state["collapsed"])
             else:
-                self.prefs.setValue(f"layout/{name}/sizes", sp.sizes())
+                self.prefs.set(pref.PANE_SIZES.of(name), sp.sizes())
 
     # ---- navigation
 

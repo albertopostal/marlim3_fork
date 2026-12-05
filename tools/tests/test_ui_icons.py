@@ -19,7 +19,7 @@ pytest.importorskip("pytestqt")
 from PySide6.QtCore import QSize  # noqa: E402
 from PySide6.QtGui import QColor, QIcon  # noqa: E402
 
-from marlim3_ui.core import i18n, i18n_full  # noqa: E402
+from marlim3_ui.core import i18n  # noqa: E402
 from marlim3_ui.core import results as results_mod  # noqa: E402
 from marlim3_ui.ui import icons, theme  # noqa: E402
 
@@ -107,8 +107,8 @@ def test_no_text_glyph_stands_in_for_an_icon():
         for line, text in _string_literals(path):
             if GLYPHS & set(text):
                 found.append(f"{path.relative_to(PACKAGE)}:{line}: {text[:60]}")
-    for lang in (i18n._PT, i18n._EN, i18n_full.PT, i18n_full.EN):
-        for key, value in lang.items():
+    for code in i18n.LANGUAGES:
+        for key, value in i18n.catalogue(code).items():
             if GLYPHS & set(value):
                 found.append(f"translation {key}: {value[:60]}")
     assert not found, "\n".join(found)

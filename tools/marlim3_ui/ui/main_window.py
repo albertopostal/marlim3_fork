@@ -28,6 +28,8 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__
+from ..app import preferences as pref
+from ..app.preferences import MAX_RECENT, Preferences
 from ..core import i18n
 from ..core import results as results_mod
 from ..core.i18n import tr
@@ -52,7 +54,6 @@ from .tools_page import ToolsPage
 from .widgets import Banner
 
 log = logging.getLogger(__name__)
-MAX_RECENT = 10
 MAX_CLOSED = 20
 WINDOWS: list[MainWindow] = []
 _THEME_WATCHED = False  # theme_changed is connected once for the app
@@ -68,12 +69,6 @@ PAGES = (
 )
 SETTINGS_PAGE = ("settings", "preferences", "prefs.title")  # opens the Preferências dialog
 MODEL_SUFFIXES = (".mr3", ".json")
-
-
-def _bool(value, default: bool) -> bool:
-    if value is None:
-        return default
-    return value if isinstance(value, bool) else str(value).lower() not in ("false", "0")
 
 
 def _same_file(a: Path, b: Path) -> bool:
@@ -212,9 +207,9 @@ class StartPage(QWidget):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, prefs: QSettings):
+    def __init__(self, prefs: Preferences | QSettings | None = None):
         super().__init__()
-        self.prefs = prefs
+        self.prefs = Preferences.of(prefs) if prefs is not None else services().prefs
         self.svc = services()
         self.docs = ActiveDocument(self)
         self._idle_runs = RunController(self.docs, self)  # stands in when no tab is open
@@ -268,14 +263,14 @@ class MainWindow(QMainWindow):
         self.vsplit.addWidget(self.bottom)
         self.vsplit.setStretchFactor(0, 1)
         self.bottom.setMinimumHeight(90)
-        sizes = prefs.value("layout/bottomSplitter")
+        sizes = self.prefs.get(pref.BOTTOM_SPLITTER)
         try:
             self.vsplit.setSizes([int(x) for x in sizes] if sizes else [700, 200])
         except (TypeError, ValueError):
             self.vsplit.setSizes([700, 200])
         self.vsplit.splitterMoved.connect(
-            lambda *_: self.prefs.setValue("layout/bottomSplitter", self.vsplit.sizes()))
-        self.bottom.setVisible(_bool(prefs.value("layout/bottom"), False))
+            lambda *_: self.prefs.set(pref.BOTTOM_SPLITTER, self.vsplit.sizes()))
+        self.bottom.setVisible(self.prefs.get(pref.BOTTOM_VISIBLE))
         col.addWidget(self.vsplit, 1)
         self.setCentralWidget(central)
         for name, b in self.activity.buttons.items():
@@ -301,7 +296,7 @@ class MainWindow(QMainWindow):
         self.svc.settingsChanged.connect(self._update_toolbar)
         if self.svc.settings_error:
             self.banner.show_message("error", tr("settings.invalidFile", error=self.svc.settings_error))
-        geometry = prefs.value("window/geometry")
+        geometry = self.prefs.get(pref.WINDOW_GEOMETRY)
         if geometry is None or not self.restoreGeometry(geometry):
             self._fit_to_screen()
         self.show_page("simulation")  # without a document the window opens on Simulação
@@ -496,7 +491,7 @@ class MainWindow(QMainWindow):
             a.setCheckable(True)
         v.addSeparator()
         restore = QAction(tr("menu.restoreSession"), self, checkable=True, checked=self.restore_enabled())
-        restore.toggled.connect(lambda on: self.prefs.setValue("ui/restoreSession", bool(on)))
+        restore.toggled.connect(lambda on: self.prefs.set(pref.RESTORE_SESSION, bool(on)))
         v.addAction(restore)
         self._action(v, tr("menu.fullScreen"), self._toggle_full_screen, QKeySequence.FullScreen)
 
@@ -592,17 +587,16 @@ class MainWindow(QMainWindow):
                                   lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))))
 
     def recent_files(self) -> list[str]:
-        value = self.prefs.value("files/recent", [])
-        return [value] if isinstance(value, str) else list(value or [])
+        return self.prefs.get(pref.RECENT_FILES)
 
     def _remember(self, path: Path) -> None:
         recent = [str(path)] + [p for p in self.recent_files() if p != str(path)]
-        self.prefs.setValue("files/recent", recent[:MAX_RECENT])
+        self.prefs.set(pref.RECENT_FILES, recent[:MAX_RECENT])
         for w in WINDOWS:
             w.start.refresh()
 
     def forget_recent(self, path: str) -> None:
-        self.prefs.setValue("files/recent", [p for p in self.recent_files() if p != path])
+        self.prefs.set(pref.RECENT_FILES, [p for p in self.recent_files() if p != path])
         for w in WINDOWS:
             w.start.refresh()
 
@@ -761,7 +755,7 @@ class MainWindow(QMainWindow):
         if not visible:
             self.docs.flush()
         self.bottom.setVisible(visible)
-        self.prefs.setValue("layout/bottom", bool(visible))
+        self.prefs.set(pref.BOTTOM_VISIBLE, bool(visible))
         if hasattr(self, "act_bottom"):
             self.act_bottom.setChecked(visible)
 
@@ -1013,22 +1007,22 @@ class MainWindow(QMainWindow):
 
     def set_theme(self, name: str) -> None:
         """Theme mode (``theme.SYSTEM``, ``DARK`` or ``LIGHT``), for every window, at once."""
-        self.prefs.setValue("ui/theme", name)
+        self.prefs.set(pref.THEME, name)
         self._reapply_theme()
 
     def set_font_size(self, points: float) -> None:
         """Interface font size in points (0 = system default), for every window, at once."""
-        self.prefs.setValue("ui/fontSize", points)
+        self.prefs.set(pref.FONT_SIZE, float(points or 0))
         self._reapply_theme()
 
     def set_density(self, density: str) -> None:
         """``theme.COMFORTABLE`` or ``theme.COMPACT``, for every window, at once."""
-        self.prefs.setValue("ui/density", density)
+        self.prefs.set(pref.DENSITY, density)
         self._reapply_theme()
 
     def _reapply_theme(self) -> None:
-        theme.apply(QApplication.instance(), self.prefs.value("ui/theme", theme.SYSTEM),
-                    self.prefs.value("ui/fontSize", 0), self.prefs.value("ui/density", theme.COMFORTABLE))
+        theme.apply(QApplication.instance(), self.prefs.get(pref.THEME), self.prefs.get(pref.FONT_SIZE),
+                    self.prefs.get(pref.DENSITY))
         theme_changed()
 
     def apply_theme(self) -> None:
@@ -1042,7 +1036,7 @@ class MainWindow(QMainWindow):
 
     def set_language(self, code: str) -> None:
         i18n.set_language(code)
-        self.prefs.setValue("ui/language", code)
+        self.prefs.set(pref.LANGUAGE, code)
         for w in WINDOWS:
             w._retranslate()
 
@@ -1070,20 +1064,18 @@ class MainWindow(QMainWindow):
     # ---- session
 
     def restore_enabled(self) -> bool:
-        value = self.prefs.value("ui/restoreSession", True)
-        return value if isinstance(value, bool) else str(value).lower() not in ("false", "0")
+        return self.prefs.get(pref.RESTORE_SESSION)
 
     def save_session(self, paths: list[str] | None = None) -> None:
         if paths is None:
             paths = [str(t.path) for w in WINDOWS for t in w.documents.all_tabs() if t.path is not None]
-        self.prefs.setValue("files/session", paths)
+        self.prefs.set(pref.SESSION_FILES, paths)
 
     def restore_session(self) -> int:
         """Reopen the tabs of the previous session. Returns how many opened."""
         if not self.restore_enabled():
             return 0
-        value = self.prefs.value("files/session", [])
-        paths = [value] if isinstance(value, str) else list(value or [])
+        paths = self.prefs.get(pref.SESSION_FILES)
         opened = 0
         for p in paths:
             if Path(p).is_file() and self.open_path(p, focus=False) is not None:
@@ -1137,7 +1129,7 @@ class MainWindow(QMainWindow):
                     return
             if not QUITTING:
                 self.save_session([str(t.path) for t in self.documents.all_tabs() if t.path is not None])
-        self.prefs.setValue("window/geometry", self.saveGeometry())
+        self.prefs.set(pref.WINDOW_GEOMETRY, self.saveGeometry())
         for t in self.documents.all_tabs():
             t.shutdown()
         self._idle_runs.shutdown()
