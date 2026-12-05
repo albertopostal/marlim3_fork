@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..app import preferences as pref
+from ..app.context import context
 from ..app.preferences import MAX_RECENT, Preferences
 from ..core import i18n
 from ..core import results as results_mod
@@ -54,11 +55,11 @@ from .tools_page import ToolsPage
 from .widgets import Banner
 
 log = logging.getLogger(__name__)
-MAX_CLOSED = 20
-WINDOWS: list[MainWindow] = []
-_THEME_WATCHED = False  # theme_changed is connected once for the app
-CLOSED: list[str] = []  # recently closed tabs, application-wide (Reabrir aba fechada)
-QUITTING = False  # Sair closes every window; the session is saved once, before
+
+
+def windows() -> list[MainWindow]:
+    """Every open window, in the order they opened (``context().workspace``)."""
+    return context().workspace.windows
 
 # (page name, icon, label key)
 PAGES = (
@@ -77,7 +78,7 @@ def _same_file(a: Path, b: Path) -> bool:
 
 def find_tab(path: Path) -> tuple[MainWindow, DocumentTab] | None:
     """The window and tab that already show ``path``, in any window."""
-    for w in WINDOWS:
+    for w in windows():
         for t in w.documents.all_tabs():
             if t.path is not None and _same_file(t.path, path):
                 return w, t
@@ -86,7 +87,7 @@ def find_tab(path: Path) -> tuple[MainWindow, DocumentTab] | None:
 
 def theme_changed() -> None:
     """Restyle every window after the theme, font size or density changed (or the OS scheme did)."""
-    for w in WINDOWS:
+    for w in windows():
         for name, action in getattr(w, "theme_actions", {}).items():
             action.setChecked(name == theme.mode())
         w.apply_theme()
@@ -211,6 +212,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.prefs = Preferences.of(prefs) if prefs is not None else services().prefs
         self.svc = services()
+        self.workspace = context().workspace
         self.docs = ActiveDocument(self)
         self._idle_runs = RunController(self.docs, self)  # stands in when no tab is open
         self.engine_id: str | None = None  # this window's engine choice (None = default)
@@ -301,11 +303,11 @@ class MainWindow(QMainWindow):
             self._fit_to_screen()
         self.show_page("simulation")  # without a document the window opens on Simulação
         self._update_all()
-        global _THEME_WATCHED
-        if not _THEME_WATCHED:  # once for the app: the OS scheme changed while following the system
-            theme.notifier().changed.connect(theme_changed)
-            _THEME_WATCHED = True
-        WINDOWS.append(self)
+        notifier = theme.notifier()
+        if not notifier.property("windowsFollow"):  # once: the OS scheme changed while following the system
+            notifier.changed.connect(theme_changed)
+            notifier.setProperty("windowsFollow", True)
+        self.workspace.add_window(self)
 
     def _fit_to_screen(self) -> None:
         """First run: the default size, shrunk to the work area (taskbar excluded) and centred."""
@@ -592,12 +594,12 @@ class MainWindow(QMainWindow):
     def _remember(self, path: Path) -> None:
         recent = [str(path)] + [p for p in self.recent_files() if p != str(path)]
         self.prefs.set(pref.RECENT_FILES, recent[:MAX_RECENT])
-        for w in WINDOWS:
+        for w in windows():
             w.start.refresh()
 
     def forget_recent(self, path: str) -> None:
         self.prefs.set(pref.RECENT_FILES, [p for p in self.recent_files() if p != path])
-        for w in WINDOWS:
+        for w in windows():
             w.start.refresh()
 
     # ---- state shown in the chrome
@@ -626,7 +628,7 @@ class MainWindow(QMainWindow):
             a.setEnabled(has)
         self.act_move.setEnabled(has)
         self.act_save_all.setEnabled(any(t.is_dirty_now() for t in self.documents.all_tabs()))
-        self.act_reopen.setEnabled(bool(CLOSED))
+        self.act_reopen.setEnabled(bool(self.workspace.closed))
         for a in (self.act_batch, self.act_external, self.act_reveal):
             a.setEnabled(bool(doc and doc.path))
         self.act_undo.setEnabled(bool(doc and doc.can_undo))
@@ -779,11 +781,7 @@ class MainWindow(QMainWindow):
         if ask and not tab.maybe_close():
             return False
         if tab.path is not None:
-            path = str(tab.path)
-            if path in CLOSED:
-                CLOSED.remove(path)
-            CLOSED.append(path)
-            del CLOSED[:-MAX_CLOSED]
+            self.workspace.remember_closed(str(tab.path))
         self._take(tab)
         tab.shutdown()
         tab.setParent(None)
@@ -806,8 +804,7 @@ class MainWindow(QMainWindow):
                 return
 
     def reopen_closed(self) -> None:
-        while CLOSED:
-            path = CLOSED.pop()
+        while (path := self.workspace.pop_closed()) is not None:
             if Path(path).is_file():
                 self.open_path(path)
                 break
@@ -869,7 +866,7 @@ class MainWindow(QMainWindow):
 
     def _global(self, message: str, error: bool) -> None:
         """Application-wide messages go to the active window (or the only one)."""
-        if not (self.isActiveWindow() or len(WINDOWS) <= 1 or QApplication.activeWindow() is None):
+        if not (self.isActiveWindow() or len(windows()) <= 1 or QApplication.activeWindow() is None):
             return
         if error:
             log.warning("error shown: %s", message)
@@ -1037,7 +1034,7 @@ class MainWindow(QMainWindow):
     def set_language(self, code: str) -> None:
         i18n.set_language(code)
         self.prefs.set(pref.LANGUAGE, code)
-        for w in WINDOWS:
+        for w in windows():
             w._retranslate()
 
     def _retranslate(self) -> None:
@@ -1068,7 +1065,7 @@ class MainWindow(QMainWindow):
 
     def save_session(self, paths: list[str] | None = None) -> None:
         if paths is None:
-            paths = [str(t.path) for w in WINDOWS for t in w.documents.all_tabs() if t.path is not None]
+            paths = [str(t.path) for w in windows() for t in w.documents.all_tabs() if t.path is not None]
         self.prefs.set(pref.SESSION_FILES, paths)
 
     def restore_session(self) -> int:
@@ -1086,13 +1083,12 @@ class MainWindow(QMainWindow):
         return opened
 
     def quit_all(self) -> None:
-        global QUITTING
         self.save_session()
-        QUITTING = True
+        self.workspace.quitting = True
         try:
             QApplication.closeAllWindows()
         finally:
-            QUITTING = False
+            self.workspace.quitting = False
 
     def _confirm_unsaved(self) -> bool:
         """One prompt for every unsaved tab of this window. ``True`` when closing may go on."""
@@ -1118,7 +1114,7 @@ class MainWindow(QMainWindow):
         if not self._confirm_unsaved():
             event.ignore()
             return
-        last = len(WINDOWS) == 1
+        last = len(windows()) == 1
         if last:
             active = [j for j in self.svc.jobs.jobs.values() if j.state in ("queued", "preparing", "running")]
             if active:
@@ -1127,14 +1123,13 @@ class MainWindow(QMainWindow):
                 if answer != QMessageBox.Yes:
                     event.ignore()
                     return
-            if not QUITTING:
+            if not self.workspace.quitting:
                 self.save_session([str(t.path) for t in self.documents.all_tabs() if t.path is not None])
         self.prefs.set(pref.WINDOW_GEOMETRY, self.saveGeometry())
         for t in self.documents.all_tabs():
             t.shutdown()
         self._idle_runs.shutdown()
-        if self in WINDOWS:
-            WINDOWS.remove(self)
-        if not WINDOWS:
+        self.workspace.remove_window(self)
+        if not windows():
             self.svc.shutdown()  # cancel operations and stop jobs when the last window closes
         event.accept()

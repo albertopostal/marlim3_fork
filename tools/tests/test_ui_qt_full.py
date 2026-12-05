@@ -30,9 +30,10 @@ from marlim3_ui.core import tplppl  # noqa: E402
 from marlim3_ui.ui import theme  # noqa: E402
 from marlim3_ui.ui import tree_actions  # noqa: E402
 from marlim3_ui.ui.launcher import launch  # noqa: E402
-from marlim3_ui.ui.main_window import WINDOWS, MainWindow  # noqa: E402
+from marlim3_ui.ui.main_window import MainWindow, windows  # noqa: E402
 from marlim3_ui.ui.run_controller import export_tplppl  # noqa: E402
-from marlim3_ui.ui.services import Services, services, set_services  # noqa: E402
+from marlim3_ui.app.context import AppContext, install  # noqa: E402
+from marlim3_ui.ui.services import Services, services  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 DEMO = REPO / "demos" / "simplifiedProduction" / "producaoSimplificado.mr3"
@@ -46,18 +47,20 @@ def prefs(tmp_path):
     app.setApplicationName(f"full-{tmp_path.name}")
     theme.apply(app, theme.DARK)
     p = QSettings(str(tmp_path / "prefs.ini"), QSettings.IniFormat)
-    set_services(Services(p, tmp_path / "storage", tmp_path / "settings.json"))
+    ctx = install(AppContext())  # fresh windows, closed tabs and tasks per test
+    ctx.set_services(Services(p, tmp_path / "storage", tmp_path / "settings.json", tasks=ctx.tasks))
     yield p
     services().jobs.stop_all()
-    for w in list(WINDOWS):
+    for w in list(windows()):
         for t in w.documents.all_tabs():
             t.docs.doc = None
-    WINDOWS.clear()
+    ctx.workspace.clear()
     for w in QApplication.topLevelWidgets():  # closed windows are not deleted by Qt: free them
         if isinstance(w, MainWindow):
             w.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
-    set_services(None)
+    ctx.tasks.shutdown()
+    install(AppContext())  # nothing of this test reaches the next
 
 
 @pytest.fixture
@@ -508,7 +511,7 @@ def test_generator_preview_matches_plan_and_generation_adds_batch(window, model,
     assert gen.preview.count() == 2
     assert gen.preview.item(0).text().startswith("1. producaoSimplificado_1_linhaGas-true.mr3")
     gen.generate()
-    qtbot.waitUntil(lambda: "study" not in services().tool_cancel, timeout=10000)
+    qtbot.waitUntil(lambda: not services().tool_busy("study"), timeout=10000)
     batch = services().batch()
     assert len(batch) == 2 and batch[0].endswith("producaoSimplificado_1_linhaGas-true.mr3")
     assert json.loads(model.read_text())["configuracaoInicial"]["linhaGas"] is True  # base untouched

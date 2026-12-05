@@ -858,7 +858,7 @@ class TrendsView(_ChartTab):
             self.status.setText("" if found else tr("results.noTrends"))
             self.draw()
 
-        tasks.run(work, done, lambda e: self.status.setText(str(e)))
+        tasks.run(work, done, lambda e: self.status.setText(str(e)), owner=self)
 
     def _datasets(self, positions: list[rs.TrendPosition]) -> list[dat.Dataset]:
         out = []
@@ -895,7 +895,7 @@ class TrendsView(_ChartTab):
                 return
             self._render(loaded, comparing)
 
-        tasks.run(work, done, lambda e: self.status.setText(str(e)))
+        tasks.run(work, done, lambda e: self.status.setText(str(e)), owner=self)
 
     def _update_choices(self, loaded) -> str:
         """Variables per line and the shared X axis from what was loaded; returns the X column name."""
@@ -1037,7 +1037,7 @@ class ProfilesView(_ChartTab):
             self.status.setText("" if times else tr("results.noProfiles"))
             self.draw()
 
-        tasks.run(work, done, lambda e: self.status.setText(str(e)))
+        tasks.run(work, done, lambda e: self.status.setText(str(e)), owner=self)
 
     def draw(self) -> None:
         req = self.next_request()
@@ -1068,7 +1068,7 @@ class ProfilesView(_ChartTab):
                 return  # an older, slower answer never replaces the current selection (A32)
             self._render(loaded, wanted_time, wanted, comparing)
 
-        tasks.run(work, done, lambda e: self.status.setText(str(e)))
+        tasks.run(work, done, lambda e: self.status.setText(str(e)), owner=self)
 
     def _render(self, loaded, wanted_time, wanted, comparing) -> None:
         self.reset_plots(tr("results.lengthAxis"), "m")
@@ -1165,7 +1165,7 @@ class SummaryResultsView(_ChartTab):
                            f"<td>{m.value:.10g} {m.unit}</td></tr>" for m in ds.metrics)
             self.metrics.setText(f"<table>{rows}</table>" if rows else "")
 
-        tasks.run(lambda: dat.read(path), done, lambda e: self.status.setText(str(e)))
+        tasks.run(lambda: dat.read(path), done, lambda e: self.status.setText(str(e)), owner=self)
 
 
 def case_model(folder: Path) -> Path | None:

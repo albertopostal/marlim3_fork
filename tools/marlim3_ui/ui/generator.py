@@ -871,7 +871,7 @@ class GeneratorPage(QWidget):
     # ---------------------------------------------------------------- generation
 
     def _tool_state(self) -> None:
-        busy = "study" in self.svc.tool_cancel
+        busy = self.svc.tool_busy("study")
         self.generate_btn.setEnabled(not busy)
         self.cancel_btn.setVisible(busy)
         for w in (self.grid, self.insp, self.save_btn, self.open_btn):

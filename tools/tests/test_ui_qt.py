@@ -24,8 +24,9 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QMessageBox  # noqa: E402
 
 from marlim3_ui.core import settings as settings_mod  # noqa: E402
 from marlim3_ui.ui import theme  # noqa: E402
-from marlim3_ui.ui.main_window import WINDOWS, MainWindow  # noqa: E402
-from marlim3_ui.ui.services import Services, services, set_services  # noqa: E402
+from marlim3_ui.app.context import AppContext, install  # noqa: E402
+from marlim3_ui.ui.main_window import MainWindow, windows  # noqa: E402
+from marlim3_ui.ui.services import Services, services  # noqa: E402
 from marlim3_ui.ui.overview.tree_view import POINTER_ROLE  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -41,23 +42,25 @@ def window(qtbot, tmp_path, monkeypatch):
     theme.apply(app, theme.DARK)
     prefs = QSettings(str(tmp_path / "prefs.ini"), QSettings.IniFormat)
     # Isolated shared services (settings, job history, batch) per test.
-    set_services(Services(prefs, tmp_path / "storage", tmp_path / "settings.json"))
+    ctx = install(AppContext())  # fresh windows, closed tabs and tasks per test
+    ctx.set_services(Services(prefs, tmp_path / "storage", tmp_path / "settings.json", tasks=ctx.tasks))
     w = MainWindow(prefs)
     qtbot.addWidget(w)
     w.resize(1500, 900)
     w.show()
     monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.Yes))
     yield w
-    for win in list(WINDOWS):  # skip the unsaved-changes prompt on close
+    for win in list(windows()):  # skip the unsaved-changes prompt on close
         for t in win.documents.all_tabs():
             t.docs.doc = None
     services().jobs.stop_all()
-    WINDOWS.clear()
+    ctx.workspace.clear()
     for w in QApplication.topLevelWidgets():  # closed windows are not deleted by Qt: free them
         if isinstance(w, MainWindow):
             w.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
-    set_services(None)
+    ctx.tasks.shutdown()
+    install(AppContext())  # nothing of this test reaches the next
 
 
 def open_overview(window, path):

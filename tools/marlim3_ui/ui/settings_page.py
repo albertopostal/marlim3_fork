@@ -619,6 +619,6 @@ class PreferencesDialog(QDialog):
 
 
 def _open_docs():
-    from .launcher import OPEN_CONTROLLERS
+    from ..app.context import context
 
-    return list(OPEN_CONTROLLERS)
+    return list(context().workspace.controllers)

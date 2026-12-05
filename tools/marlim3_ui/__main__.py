@@ -18,12 +18,12 @@ LOGGER = "marlim3_ui.main"  # not __name__: run with -m, that is "__main__", out
 def _active_window(fallback):
     from PySide6.QtWidgets import QApplication
 
-    from .ui.main_window import WINDOWS
+    from .ui.main_window import windows
 
     active = QApplication.activeWindow()
-    if active in WINDOWS:
+    if active in windows():
         return active
-    return WINDOWS[-1] if WINDOWS else fallback
+    return windows()[-1] if windows() else fallback
 
 
 def open_request(window, models: list[str], batch: list[str]) -> None:
@@ -56,10 +56,10 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication
 
     from .app import preferences as pref
+    from .app.context import AppContext, install
     from .core import i18n
-    from .ui import tasks, theme
-    from .ui.main_window import WINDOWS, MainWindow
-    from .ui.services import services
+    from .ui import theme
+    from .ui.main_window import MainWindow, windows
 
     app = QApplication(sys.argv[:1])
     app.setOrganizationName("Marlim3")
@@ -75,12 +75,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     _start_diagnostics(app)
-    prefs = services().prefs  # migrated to the current version when the services start
+    ctx = install(AppContext())  # the composition root, on the GUI thread before any background work
+    prefs = ctx.prefs  # migrated to the current version when the services start
     theme_name = args.theme or prefs.get(pref.THEME)  # follows the system by default
     theme.apply(app, theme_name, prefs.get(pref.FONT_SIZE), prefs.get(pref.DENSITY))
     i18n.set_language(args.lang or prefs.get(pref.LANGUAGE))
-    tasks.bridge()  # created on the GUI thread
-    services().ensure_local_engine()  # first start: the engine in <UI folder>/engine
+    ctx.services.ensure_local_engine()  # first start: the engine in <UI folder>/engine
     window = MainWindow(prefs)
     window.setAttribute(Qt.WA_DeleteOnClose)  # closing it while other windows stay open frees it
     window.show()
@@ -93,11 +93,11 @@ def main(argv: list[str] | None = None) -> int:
 
         from .ui import association
 
-        QTimer.singleShot(800, lambda: association.offer_once(_active_window(window), prefs) if WINDOWS else None)
+        QTimer.singleShot(800, lambda: association.offer_once(_active_window(window), prefs) if windows() else None)
     code = app.exec()
     if server is not None:
         server.close()
-    tasks.shutdown()
+    ctx.tasks.shutdown()
     logging.getLogger(LOGGER).info("exiting with code %s", code)
     from . import diagnostics
 
