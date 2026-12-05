@@ -60,7 +60,7 @@ def window(qtbot, prefs):
     # Not registered with qtbot: it would close the windows (and prompt for
     # unsaved tabs) before the ``prefs`` teardown discards the documents.
     w = MainWindow(prefs)
-    w.resize(1400, 850)
+    w.resize(1700, 850)  # wide: the three-column Tramo (narrower widths: test_ui_layout.py)
     w.show()
     yield w
     if w not in windows() and shiboken6.isValid(w):  # closed by the test: the prefs teardown would miss it
@@ -1029,7 +1029,7 @@ def test_every_pane_collapses_restores_and_is_remembered(window, models, prefs):
     assert tab.panel_visible("explorer")
     other = MainWindow(prefs)
     try:
-        other.resize(1400, 850)
+        other.resize(1700, 850)
         other.show()
         again = other.open_path(models[1])
         QApplication.processEvents()

@@ -469,6 +469,15 @@ QToolButton#statusButton {{ background: transparent; border: none; color: {t.mut
 QToolButton#statusButton:hover {{ color: {t.text}; background: {t.raised}; }}
 QFrame#palette {{ background: {t.surface}; border: 1px solid {t.border_strong}; border-radius: 10px; }}
 QListWidget#paletteList {{ background: transparent; border: none; }}
+QScrollArea#panelScroll, QScrollArea#panelScroll > QWidget > QWidget {{ background: transparent; }}
+QToolButton#chip {{ background: {t.raised}; border: 1px solid {t.separator}; border-radius: 11px;
+    padding: 2px 6px 2px 10px; color: {t.text}; }}
+QToolButton#chip:hover {{ border-color: {t.border_strong}; }}
+QToolButton#multiSelect {{ background: transparent; border: 1px solid {t.control_border}; border-radius: 6px;
+    padding: 3px 10px; color: {t.text}; }}
+QToolButton#multiSelect::menu-indicator {{ image: none; width: 0; }}
+QToolButton#multiSelect:hover {{ border-color: {t.accent}; }}
+QFrame#drawer {{ background: {t.bg}; }}
 QFrame#activityPopover {{ background: {t.surface}; border: 1px solid {t.border_strong}; border-radius: 8px; }}
 
 QListWidget#toolsNav {{ background: transparent; border: 1px solid transparent; }}

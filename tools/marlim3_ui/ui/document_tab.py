@@ -52,7 +52,9 @@ from .overview.tree_view import TreePanel
 from .run_controller import RunController
 from .tree_actions import build_menu
 from . import icons
-from .widgets import Banner, BannerSlot, PaneSplitter, ghost_button, icon_button
+from .components.segmented import SegmentedControl
+from .overview.responsive import MEDIUM, NARROW, WIDE, TramoLayout
+from .widgets import Banner, BannerSlot, PaneSplitter, Rail, ghost_button, icon_button
 
 VIEWS = ("overview", "table", "summary", "text", "sections")
 VIEW_KEYS = {"overview": "app.tab.overview", "table": "edit.tab.table", "summary": "edit.tab.summary",
@@ -94,10 +96,27 @@ class OverviewView(Retranslatable, QWidget):
         self.split.setCollapsible(1, False)  # the XY column can be dragged closed; the workbench cannot
         self.split.setStretchFactor(0, 1)
         self.split.setStretchFactor(1, 1)
-        lay.addWidget(self.split, 1)
+        # narrow windows: the two columns as tabs; medium: the rail that opens Ajuda Contextual
+        self.columns = SegmentedControl((("plot", tr("tramo.plot")), ("model", tr("tramo.model"))), "plot",
+                                        accessible=tr("tramo.columns"))
+        self.columns.hide()
+        self.rail = Rail()
+        self.rail.hide()
+        lay.addWidget(self.columns, 0, Qt.AlignLeft)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        row.addWidget(self.split, 1)
+        row.addWidget(self.rail)
+        lay.addLayout(row, 1)
 
     def retranslate(self) -> None:
         self.full.split.refresh_labels()
+        self.columns.set_text("plot", tr("tramo.plot"))
+        self.columns.set_text("model", tr("tramo.model"))
+        self.columns.setAccessibleName(tr("tramo.columns"))
+        self.rail.setText(tr("inspector.title"))
+        self.rail.setToolTip(tr("panel.expand", name=tr("inspector.title")))
 
 
 class _Slot(QWidget):
@@ -194,6 +213,8 @@ class DocumentTab(Retranslatable, Themed, QWidget):
             if isinstance(sp, PaneSplitter):
                 sp.collapsedChanged.connect(lambda key, on, name=name: self._collapsed(key, on, name))
         self._restore_layout()
+        self.overview.retranslate()
+        self.tramo = TramoLayout(self)
         self.view_group.idClicked.connect(self.show_view_index)
         self.show_view(DEFAULT_VIEW)
 
@@ -306,6 +327,8 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.panels_btn.setVisible(bool(VIEW_PANES.get(name)))
         if name == "text":
             self.text.reveal(self.docs.selection)
+        if hasattr(self, "tramo"):
+            self.tramo.update()
         self.viewChanged.emit(name)
 
     def current_view(self) -> str:
@@ -327,7 +350,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         if collapsed and key == "table":
             self.docs.flush()
         if name is not None:
-            if self.prefs is not None:
+            if self.prefs is not None and not getattr(self, splitter).is_detached(key):  # a drawer: not saved
                 self.prefs.set(pref.PANEL_VISIBLE.of(name), not collapsed)
             self.panelToggled.emit(name, not collapsed)
         self._save_sizes()
@@ -373,13 +396,35 @@ class DocumentTab(Retranslatable, Themed, QWidget):
     def _save_sizes(self, *_a) -> None:
         if self.prefs is None or getattr(self, "_restoring", True) or self._pending_layout:
             return
+        if getattr(self, "tramo", None) is not None and self.tramo.applying:
+            return
         for name, sp in self._splitters.items():
             if isinstance(sp, PaneSplitter):
                 state = sp.state()
                 self.prefs.set(pref.PANE_SIZES.of(name), state["sizes"])
                 self.prefs.set(pref.PANE_COLLAPSED.of(name), state["collapsed"])
+            elif name == "overview" and getattr(self, "tramo", None) is not None and self.tramo.mode == NARROW:
+                continue  # one column shown: nothing to remember
             else:
-                self.prefs.set(pref.PANE_SIZES.of(name), sp.sizes())
+                self.prefs.set(pref.PANE_SIZES.of(self._size_key(name)), sp.sizes())
+
+    def _size_key(self, name: str, mode: str | None = None) -> str:
+        """The XY/workbench split is remembered per width class (``overview/responsive.py``)."""
+        mode = mode or (self.tramo.mode if getattr(self, "tramo", None) is not None else WIDE)
+        return f"{name}.{mode}" if name == "overview" and mode == MEDIUM else name
+
+    def layout_changed(self, old: str, new: str) -> None:
+        """Tramo changed width class: the split takes the sizes remembered for the new one."""
+        if self.prefs is None or new == NARROW:
+            return
+        sizes = self.prefs.get(pref.PANE_SIZES.of(self._size_key("overview", new)))
+        if sizes and len(sizes) == 2 and sum(sizes) > 0:
+            self.overview.split.setSizes([int(x) for x in sizes])
+
+    def resizeEvent(self, e) -> None:  # noqa: N802 - Qt API
+        super().resizeEvent(e)
+        if hasattr(self, "tramo"):
+            self.tramo.update()
 
     # ---- navigation
 
@@ -564,7 +609,6 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.panels_btn.setToolTip(tr("panel.choose"))
         self.panels_btn.setAccessibleName(tr("panel.choose"))
         self.table.set_title(tr("table.title"))
-        self.xy.ambient.set_title(tr("ambient.title"))
         for sp in (self.work, self.work_top, self.text_split):
             sp.refresh_labels()
         self.more_btn.setToolTip(tr("doc.more"))
