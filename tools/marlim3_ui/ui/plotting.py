@@ -20,10 +20,11 @@ import csv
 import io
 import math
 from collections.abc import Callable
+from pathlib import Path
 
 import pyqtgraph as pg
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QAction, QActionGroup, QGuiApplication, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QWidget
 
 from ..core import units as units_mod
@@ -39,13 +40,57 @@ def _fmt(v: float) -> str:
 
 
 def export_plot(item, path: str, width: int = 1200, height: int = 700) -> None:
-    """Export a pyqtgraph plot item as PNG or SVG (size fixed by the specification)."""
-    from pyqtgraph.exporters import ImageExporter, SVGExporter
+    """Export a pyqtgraph plot item at ``width`` × ``height``: SVG as vectors, PNG at twice that
+    (``design.charts.EXPORT_SCALE``) so the image stays sharp in reports and on HiDPI screens.
 
-    exporter = SVGExporter(item) if path.lower().endswith(".svg") else ImageExporter(item)
-    exporter.params["width"] = width
-    exporter.params["height"] = height
-    exporter.export(path)
+    Both are drawn here rather than by pyqtgraph's exporters: its SVG exporter cannot read the
+    path data recent Qt versions write (it fails on every chart), and its image exporter scales
+    the axis text but not the lines and the legend."""
+    from PySide6.QtCore import QRect, QSize
+    from PySide6.QtGui import QImage
+    from PySide6.QtSvg import QSvgGenerator
+
+    from .design.charts import EXPORT_SCALE
+
+    if path.lower().endswith(".svg"):
+        device = QSvgGenerator()
+        device.setFileName(path)
+        device.setSize(QSize(width, height))
+        device.setViewBox(QRect(0, 0, width, height))
+        device.setResolution(96)  # CSS pixels: the file says width × height px at the standard 96 dpi
+        device.setTitle(Path(path).stem)
+        _paint_plot(item, device, width, height)
+        return
+    device = QImage(width * EXPORT_SCALE, height * EXPORT_SCALE, QImage.Format_ARGB32_Premultiplied)
+    device.setDevicePixelRatio(EXPORT_SCALE)
+    _paint_plot(item, device, width, height)
+    if not device.save(path):
+        raise OSError(tr("export.failed", path=path))
+
+
+def _paint_plot(item, device, width: int, height: int) -> None:
+    """Lay ``item`` out at ``width`` × ``height`` for a moment and draw its scene region on ``device``."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QPainter
+
+    scene = item.scene()
+    old = item.geometry()
+    painter = QPainter(device)
+    items = [i for i in scene.items() if hasattr(i, "setExportMode")]
+    try:
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.TextAntialiasing)
+        target = QRectF(0, 0, width, height)
+        painter.fillRect(target, QColor(tokens().surface))
+        item.setGeometry(QRectF(old.topLeft(), target.size()))
+        for i in items:  # markers as vectors, not cached pixmaps
+            i.setExportMode(True, {"painter": painter, "antialias": True, "background": tokens().surface})
+        scene.render(painter, target, item.sceneBoundingRect())
+    finally:
+        for i in items:
+            i.setExportMode(False, {})
+        painter.end()
+        item.setGeometry(old)
 
 
 def report(parent: QWidget, message: str) -> None:

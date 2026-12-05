@@ -16,7 +16,7 @@ from ..core import results as results_mod
 from ..core.i18n import tr
 from ..core.jsondoc import parse
 from ..core.schema import for_language
-from . import tasks
+from . import icons, tasks
 from .generator import GeneratorPage
 from .run_controller import export_tplppl
 from .services import services
@@ -46,7 +46,7 @@ class ConverterBox(QGroupBox):
         self.form.addRow(tr("conv.source"), _file_row(self.source, tr("common.browse"), self._pick_source))
         self.form.addRow(tr("conv.dest"), _file_row(self.dest, tr("common.browse"), self._pick_dest))
         self.buttons = QHBoxLayout()
-        self.run_btn = QPushButton("▶ " + tr("conv.run"))
+        self.run_btn = QPushButton(icons.icon("run"), tr("conv.run"))
         self.run_btn.setProperty("role", "primary")
         self.run_btn.clicked.connect(self.run)
         self.cancel_btn = QPushButton(tr("common.cancel"))
@@ -237,7 +237,7 @@ class TplPplBox(QGroupBox):
         row.addWidget(self.folder, 1)
         self.pick_btn = QPushButton(tr("results.pick"))
         self.pick_btn.clicked.connect(self._pick)
-        self.convert_btn = QPushButton("▶ " + tr("tplppl.convert"))
+        self.convert_btn = QPushButton(icons.icon("run"), tr("tplppl.convert"))
         self.convert_btn.setProperty("role", "primary")
         self.convert_btn.clicked.connect(self._convert)
         row.addWidget(self.pick_btn)
@@ -248,7 +248,7 @@ class TplPplBox(QGroupBox):
         mrow = QHBoxLayout()
         self.add_btn = QPushButton(tr("tplppl.addFolders"))
         self.add_btn.clicked.connect(self._add_folders)
-        self.batch_btn = QPushButton("▶ " + tr("tplppl.convertAll"))
+        self.batch_btn = QPushButton(icons.icon("run"), tr("tplppl.convertAll"))
         self.batch_btn.clicked.connect(self._convert_all)
         self.cancel_btn = QPushButton(tr("bar.tplpplCancel"))
         self.cancel_btn.clicked.connect(self.svc.cancel_tplppl)
@@ -320,7 +320,9 @@ class TplPplBox(QGroupBox):
             h.setContentsMargins(8, 4, 8, 4)
             label = QLabel(f)
             label.setWordWrap(True)
-            rm = QToolButton(text="✕")
+            rm = QToolButton()
+            rm.setIcon(icons.icon("remove", "muted", active="text"))
+            rm.setAccessibleName(tr("batch.remove"))
             rm.setEnabled(not busy)
             rm.setToolTip(tr("batch.remove"))
             rm.clicked.connect(lambda _c=False, p=f: self._remove(p))

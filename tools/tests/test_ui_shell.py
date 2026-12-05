@@ -36,7 +36,7 @@ def prefs(tmp_path):
     app = QApplication.instance()
     app.setOrganizationName("Marlim3Test")
     app.setApplicationName(f"shell-{tmp_path.name}")
-    theme.apply(app, theme.DARK)
+    theme.apply(app, theme.DARK, 0, theme.COMFORTABLE)
     p = QSettings(str(tmp_path / "prefs.ini"), QSettings.IniFormat)
     set_services(Services(p, tmp_path / "storage", tmp_path / "settings.json"))
     CLOSED.clear()
@@ -120,7 +120,7 @@ def test_unreadable_file_opens_no_tab(window, tmp_path):
 def test_unsaved_marker_on_tab_and_title(window, models):
     tab = window.open_path(models[0])
     _edit(tab)
-    assert window.documents.tabText(0).startswith("●")
+    assert window.documents.is_marked_unsaved(0)
     assert window.windowTitle().startswith("•")
     assert window.act_save_all.isEnabled()
     assert tab.save()
@@ -231,8 +231,8 @@ def test_detach_moves_the_document_with_its_history(window, models, qtbot):
     assert tab.docs.doc.value["sistema"] == "MULTIFASICO" and not tab.is_dirty_now()
     # The old window no longer reacts to the moved tab.
     _edit(tab, "INJETOR")
-    assert not window.documents.tabText(0).startswith("●")
-    assert new.documents.tabText(0).startswith("●")
+    assert not window.documents.is_marked_unsaved(0)
+    assert new.documents.is_marked_unsaved(0)
     new.docs.undo()
 
 
@@ -395,7 +395,7 @@ def test_problems_follow_the_current_tab(window, models, tmp_path):
     broken = window.open_path(bad)
     assert window.bottom.problem_count > clean_count
     assert f"({window.bottom.problem_count})" in window.bottom.tabs.tabText(0)
-    assert window.problems_btn.text() == f"⚠ {window.bottom.problem_count}"
+    assert window.problems_btn.text() == str(window.bottom.problem_count) and not window.problems_btn.icon().isNull()
     window.documents.setCurrentWidget(clean)
     assert window.bottom.problem_count == clean_count
     window.documents.setCurrentWidget(broken)
@@ -1407,10 +1407,29 @@ def test_interface_font_size_preference(window, qapp):
     assert theme_mod.default_points() >= 11.5  # system size (≥ 9.5) + 2
     combo.setCurrentIndex(combo.findData(14.0))
     assert qapp.font().pointSizeF() == 14 and float(window.prefs.value("ui/fontSize")) == 14
-    assert f"font-size: {round(26 * 14 / 9.5)}px" in qapp.styleSheet()  # titles scale with it
+    assert f"font-size: {theme_mod.type_points('display', 14)}pt" in qapp.styleSheet()  # titles scale with it
     combo.setCurrentIndex(0)
     assert float(window.prefs.value("ui/fontSize")) == 0
     assert qapp.font().pointSizeF() == theme_mod.default_points()
+
+
+def test_theme_mode_and_density_from_the_menu_and_preferences(window, qapp):
+    from marlim3_ui.ui import theme as theme_mod
+
+    page = window.preferences.page
+    assert list(window.theme_actions) == [theme_mod.SYSTEM, theme_mod.DARK, theme_mod.LIGHT]
+    assert [page.theme_mode.itemData(i) for i in range(page.theme_mode.count())] == list(window.theme_actions)
+    window.theme_actions[theme_mod.LIGHT].trigger()
+    assert window.prefs.value("ui/theme") == theme_mod.LIGHT and theme_mod.tokens().name == theme_mod.LIGHT
+    assert page.theme_mode.currentData() == theme_mod.LIGHT  # Preferências follows the menu
+    page.theme_mode.setCurrentIndex(page.theme_mode.findData(theme_mod.SYSTEM))
+    assert window.prefs.value("ui/theme") == theme_mod.SYSTEM and window.theme_actions[theme_mod.SYSTEM].isChecked()
+    assert theme_mod.tokens().name == theme_mod.DARK  # off-screen the system states no scheme
+    page.density.setCurrentIndex(page.density.findData(theme_mod.COMPACT))
+    assert window.prefs.value("ui/density") == theme_mod.COMPACT and theme_mod.metrics().density == theme_mod.COMPACT
+    assert f"min-height: {theme_mod.metrics().row}px" in qapp.styleSheet()
+    page.density.setCurrentIndex(page.density.findData(theme_mod.COMFORTABLE))
+    assert theme_mod.metrics().density == theme_mod.COMFORTABLE
 
 
 def test_empty_engines_are_removed_on_close_and_apply(window):
@@ -1614,3 +1633,47 @@ def test_help_menu_opens_logs_and_copies_diagnostics(window):
     for name in ("Marlim 3 UI:", "Python:", "PySide6:", "Qt:", "Engines:"):
         assert name in text
     assert window.statusBar().currentMessage() == main_window.tr("notice.diagnosticsCopied")
+
+
+#: Qt classes the stylesheet need not name: plain containers that draw nothing of their own,
+#: and Qt's private helpers (styled through their owner's sub-control, e.g. ``QSplitter::handle``)
+UNSTYLED_OK = {"QWidget", "QMainWindow", "QDialog", "QAbstractButton", "QSplitterHandle", "QRubberBand",
+               "QFocusFrame", "QSizeGrip", "QAbstractScrollArea"}
+
+
+GENERIC_BASES = {"QFrame", "QAbstractScrollArea", "QWidget"}
+
+
+def _qt_classes(widget) -> list[str]:
+    """The PySide6 classes of ``widget``, most derived first (``QTableWidget``, ``QTableView``, …)."""
+    return [c.__name__ for c in type(widget).__mro__ if c.__module__.startswith("PySide6")]
+
+
+def test_every_control_class_in_use_has_a_style_rule(window, models, qtbot):
+    import re
+
+    tab = window.open_path(models[0])
+    for page in ("simulation", "results", "tools", "models"):
+        window.show_page(page)
+        qtbot.wait(10)
+    for view in ("tramo", "table", "summary", "text", "sections"):
+        try:
+            tab.show_view(view)
+        except Exception:  # noqa: BLE001 - a view this model does not have
+            continue
+    window.preferences.show()
+    qtbot.wait(10)
+    sheet = QApplication.instance().styleSheet()
+    named = {n for n in re.findall(r"(?<![\w#\-:])(Q[A-Za-z]+)", sheet)}
+    missing = {}
+    for w in QApplication.allWidgets():
+        classes = _qt_classes(w)
+        if not classes or classes[0] in UNSTYLED_OK:
+            continue
+        # Generic bases are named only with an object name (``QFrame#panel``): they style nothing else.
+        cut = next((i for i, c in enumerate(classes) if c in GENERIC_BASES), len(classes))
+        own = classes[:max(cut, 1)]
+        if not named & set(own):
+            missing[classes[0]] = missing.get(classes[0], 0) + 1
+    window.preferences.hide()
+    assert not missing, f"no stylesheet rule for: {missing}"

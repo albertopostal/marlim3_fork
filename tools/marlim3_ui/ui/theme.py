@@ -1,6 +1,14 @@
-"""Design tokens and Qt styling. Dark is the default theme.
+"""Qt styling from the design tokens (``design/tokens.py``): palette, stylesheet and style.
 
-Layout follows one spacing scale (4 / 8 / 12 / 16 px, see ``SPACE``). Panels
+The theme is chosen as ``SYSTEM`` (the default: dark or light as the operating
+system says, dark when it says nothing), ``DARK`` or ``LIGHT``. In ``SYSTEM`` mode a
+change of the OS scheme re-applies the theme and emits ``notifier().changed``.
+
+The density (``COMFORTABLE`` or ``COMPACT``) and the font size set the component
+sizes (``metrics()``): controls 32 or 28 px tall and rows 28 or 24 px at the
+default font, growing with it.
+
+Layout follows one spacing scale (4 / 8 / 12 / 16 / 24 px, see ``SPACE``). Panels
 are told apart by background tone (``bg`` behind, ``surface`` for panels,
 ``raised`` for cards), with hairline separators only where content meets.
 Every focusable control shows an accent-coloured focus ring.
@@ -11,8 +19,8 @@ paired with a symbol and text (never colour alone).
 
 Contrast (WCAG 2.2 AA, checked by the tests): ``text``, ``muted`` and
 ``text_subtle`` reach 4.5:1 on every background; ``control_border`` reaches
-3:1, so the edge of a field, combo box or checkbox stays visible. ``border``
-is only for decorative separators and ``disabled`` only for disabled items.
+3:1, so the edge of a field, combo box or checkbox stays visible. ``separator``
+is only for decorative lines and ``disabled`` only for disabled items.
 
 A styled combo box or spin box loses the arrows Qt draws, so ``apply()``
 writes themed chevrons (SVG) to the user's cache folder and the stylesheet
@@ -24,85 +32,99 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
-from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths
-from PySide6.QtGui import QColor, QFont, QPalette
+from PySide6.QtCore import QObject, QStandardPaths, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication
+
+from .design.tokens import (  # noqa: F401 - re-exported: the rest of the UI imports them from here
+    COMFORTABLE, COMPACT, DARK, DARK_TOKENS, DENSITIES, LIGHT, LIGHT_TOKENS, MODES, RADIUS_L, RADIUS_M,
+    RADIUS_S, SPACE, SYSTEM, TYPE_SCALE, Metrics, Tokens, density_name, metrics_for, tokens_for, type_points,
+)
 
 log = logging.getLogger(__name__)
 
-DARK = "dark"
-LIGHT = "light"
-SPACE = (4, 8, 12, 16)  # the only margins and gaps the widgets use
 
 
-@dataclass(frozen=True)
-class Tokens:
-    name: str
-    bg: str
-    surface: str
-    raised: str
-    sunken: str
-    border: str
-    border_strong: str
-    control_border: str
-    text: str
-    muted: str
-    text_subtle: str
-    disabled: str
-    accent: str
-    accent_text: str
-    selection: str
-    production: str
-    service: str
-    success: str
-    warning: str
-    error: str
-    info: str
-    neutral: str
-    grid: str
-
-    def status(self, role: str) -> str:
-        return {
-            "success": self.success, "warning": self.warning, "error": self.error,
-            "info": self.info, "neutral": self.neutral,
-        }.get(role, self.neutral)
+_mode = SYSTEM  # the theme chosen: SYSTEM, DARK or LIGHT
+_current = DARK_TOKENS
+_metrics = metrics_for(19)
+_watching_system = False
+_applying = False  # scheme changes signalled while apply() runs are its own
 
 
-_DARK = Tokens(
-    name=DARK,
-    bg="#121418", surface="#181b21", raised="#20242c", sunken="#0f1115",
-    border="#2a2f39", border_strong="#3a4150", control_border="#667081",
-    text="#e4e7ed", muted="#9199a8", text_subtle="#848d9c", disabled="#646c7b",
-    accent="#5b9cff", accent_text="#0b1220", selection="#24406e",
-    production="#4f9dff", service="#f2c14e",
-    success="#46c07a", warning="#e5b647", error="#f2665c", info="#64b0ff", neutral="#8f98a8",
-    grid="#262b34",
-)
+class _Notifier(QObject):
+    """``changed`` after the theme was re-applied because the operating system's scheme changed."""
 
-_LIGHT = Tokens(
-    name=LIGHT,
-    bg="#f4f5f7", surface="#ffffff", raised="#eef0f3", sunken="#e7e9ee",
-    border="#d8dce3", border_strong="#c2c8d2", control_border="#7a8496",
-    text="#1b2130", muted="#586173", text_subtle="#616877", disabled="#8a92a1",
-    accent="#2563eb", accent_text="#ffffff", selection="#cfe0ff",
-    production="#1f6feb", service="#b7791f",
-    success="#1a7f37", warning="#9a6700", error="#cf222e", info="#0969da", neutral="#5f6b7c",
-    grid="#e6e8ec",
-)
+    changed = Signal()
 
-_current = _DARK
+
+_notifier: _Notifier | None = None
+
+
+def notifier() -> _Notifier:
+    global _notifier
+    if _notifier is None:
+        _notifier = _Notifier()
+    return _notifier
 
 
 def tokens() -> Tokens:
     return _current
 
 
-def tokens_for(name: str) -> Tokens:
-    """The tokens of theme ``name`` (dark for an unknown name)."""
-    return _LIGHT if name == LIGHT else _DARK
+def metrics() -> Metrics:
+    """Component sizes for the current density and font size."""
+    return _metrics
+
+
+def mode() -> str:
+    """The theme chosen: ``SYSTEM``, ``DARK`` or ``LIGHT``."""
+    return _mode
+
+
+def mode_name(value) -> str:
+    """A valid mode for a stored value (``SYSTEM`` when missing or unknown)."""
+    return value if value in MODES else SYSTEM
+
+
+def system_scheme() -> str:
+    """The operating system's colour scheme, ``DARK`` when it states none."""
+    hints = QGuiApplication.styleHints()
+    return LIGHT if hints is not None and hints.colorScheme() == Qt.ColorScheme.Light else DARK
+
+
+def resolve(value) -> str:
+    """The theme shown for mode ``value``: ``DARK`` or ``LIGHT``."""
+    value = mode_name(value)
+    return system_scheme() if value == SYSTEM else value
+
+
+def _follow_system_scheme(app: QApplication, value: str) -> str:
+    """The theme to show for mode ``value``. Native parts (the Windows 11 title bar…) follow an explicit
+    choice; in SYSTEM mode the OS scheme is read, and its changes are watched."""
+    global _watching_system
+    hints = app.styleHints()
+    if hints is not None and value == SYSTEM:
+        hints.unsetColorScheme()  # an earlier explicit choice would hide the operating system's scheme
+    shown = resolve(value)
+    if hints is not None:
+        if value != SYSTEM:
+            hints.setColorScheme(Qt.ColorScheme.Light if shown == LIGHT else Qt.ColorScheme.Dark)
+        if not _watching_system:
+            _watching_system = True
+            hints.colorSchemeChanged.connect(_system_scheme_changed)
+    return shown
+
+
+def _system_scheme_changed(_scheme=None) -> None:
+    app = QApplication.instance()
+    if app is None or _applying or _mode != SYSTEM or resolve(SYSTEM) == _current.name:
+        return
+    apply(app, SYSTEM, _points_choice, _metrics.density)
+    log.info("the system colour scheme changed; theme %s", _current.name)
+    notifier().changed.emit()
 
 
 def _palette(t: Tokens) -> QPalette:
@@ -122,7 +144,7 @@ def _palette(t: Tokens) -> QPalette:
     p.setColor(QPalette.Highlight, c(t.selection))
     p.setColor(QPalette.HighlightedText, c(t.text))
     p.setColor(QPalette.Link, c(t.accent))
-    p.setColor(QPalette.Mid, c(t.border))
+    p.setColor(QPalette.Mid, c(t.separator))
     p.setColor(QPalette.Dark, c(t.sunken))
     p.setColor(QPalette.Light, c(t.border_strong))
     for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
@@ -138,11 +160,17 @@ FONT_SIZES = (8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24)
 _system_points: float | None = None
 _points: float = BASE_POINTS
 _app_style = None  # the AppStyle installed by apply()
+_points_choice = None  # the font size asked for (0/None: the default)
 
 
 def _px(n: int) -> int:
     """Pixel sizes in the stylesheet follow the chosen font size."""
     return round(n * _points / BASE_POINTS)
+
+
+def type_font(role: str) -> str:
+    """The stylesheet declarations of type role ``role`` (``caption``… ``display``), at the current size."""
+    return f"font-size: {type_points(role, _points)}pt; font-weight: {TYPE_SCALE[role][1]};"
 
 
 def indicator_px() -> int:
@@ -201,21 +229,32 @@ def _arrows(t: Tokens) -> dict[str, str]:
     return images
 
 
+def _status_chip_rules(t: Tokens) -> str:
+    """The run-state chip: edge and text in the colour of its role (the icon carries the same colour)."""
+    rules = [f"QFrame#statusChip {{ background: transparent; border: 1px solid {t.neutral}; border-radius: 11px; }}",
+             f"QFrame#statusChip QLabel {{ color: {t.neutral}; font-weight: 600; }}"]
+    for role in ("success", "warning", "error", "info"):
+        c = t.status(role)
+        rules.append(f'QFrame#statusChip[role="{role}"] {{ border-color: {c}; }}')
+        rules.append(f'QFrame#statusChip[role="{role}"] QLabel {{ color: {c}; }}')
+    return "\n".join(rules)
+
+
 def _stylesheet(t: Tokens, arrows: dict[str, str]) -> str:
-    a = arrows
-    return f"""
+    a, m = arrows, _metrics
+    return _status_chip_rules(t) + f"""
 QWidget {{ color: {t.text}; }}
 QMainWindow, QDialog {{ background: {t.bg}; }}
 QToolTip {{ background: {t.raised}; color: {t.text}; border: 1px solid {t.border_strong};
             padding: 6px 8px; border-radius: 6px; }}
-QMenuBar {{ background: {t.bg}; border-bottom: 1px solid {t.border}; padding: 2px 4px; }}
+QMenuBar {{ background: {t.bg}; border-bottom: 1px solid {t.separator}; padding: 2px 4px; }}
 QMenuBar::item {{ padding: 4px 10px; border-radius: 4px; background: transparent; }}
 QMenuBar::item:selected {{ background: {t.raised}; }}
 QMenu {{ background: {t.surface}; border: 1px solid {t.border_strong}; padding: 4px; }}
 QMenu::item {{ padding: 6px 24px 6px 12px; border-radius: 4px; }}
 QMenu::item:disabled {{ color: {t.disabled}; }}
 QMenu::item:selected {{ background: {t.selection}; }}
-QMenu::separator {{ height: 1px; background: {t.border}; margin: 4px 6px; }}
+QMenu::separator {{ height: 1px; background: {t.separator}; margin: 4px 6px; }}
 
 QTabWidget::pane {{ border: none; }}
 QTabBar::tab {{ background: transparent; color: {t.muted}; padding: 8px 16px; border: none;
@@ -225,28 +264,30 @@ QTabBar::tab:hover {{ color: {t.text}; }}
 
 QPushButton, QToolButton {{ background: {t.raised}; border: 1px solid {t.border_strong};
     border-radius: 6px; padding: 5px 12px; }}
+QPushButton {{ padding-top: 2px; padding-bottom: 2px; min-height: {m.inner(2)}px; }}
 QPushButton:hover, QToolButton:hover {{ border-color: {t.accent}; }}
 QPushButton:pressed, QToolButton:pressed {{ background: {t.sunken}; }}
-QPushButton:disabled, QToolButton:disabled {{ color: {t.disabled}; border-color: {t.border}; background: {t.surface}; }}
+QPushButton:disabled, QToolButton:disabled {{ color: {t.disabled}; border-color: {t.separator}; background: {t.surface}; }}
 QPushButton:focus, QToolButton:focus {{ outline: none; border-color: {t.accent}; }}
 QPushButton[role="primary"] {{ background: {t.accent}; color: {t.accent_text}; border-color: {t.accent}; font-weight: 600; }}
-QPushButton[role="primary"]:disabled {{ background: {t.raised}; color: {t.disabled}; border-color: {t.border}; }}
+QPushButton[role="primary"]:disabled {{ background: {t.raised}; color: {t.disabled}; border-color: {t.separator}; }}
 QPushButton[role="danger"] {{ color: {t.error}; }}
 QToolButton[role="ghost"] {{ background: transparent; border: 1px solid transparent; padding: 2px 6px; color: {t.muted}; }}
 QToolButton[role="ghost"]:hover {{ color: {t.text}; border-color: {t.border_strong}; }}
 QToolButton[role="ghost"]:focus {{ border-color: {t.accent}; }}
 QToolButton[role="ghost"]:disabled {{ color: {t.disabled}; border-color: transparent; background: transparent; }}
 
-QLineEdit {{ background: {t.sunken}; border: 1px solid {t.control_border}; border-radius: 6px; padding: 5px 8px;
+QLineEdit {{ background: {t.sunken}; border: 1px solid {t.control_border}; border-radius: 6px; padding: 2px 8px;
+             min-height: {m.inner(2)}px;
              selection-background-color: {t.selection}; }}
 QLineEdit:focus {{ border-color: {t.accent}; }}
-QLineEdit:disabled {{ color: {t.disabled}; border-color: {t.border}; background: {t.surface}; }}
+QLineEdit:disabled {{ color: {t.disabled}; border-color: {t.separator}; background: {t.surface}; }}
 
 QComboBox, QAbstractSpinBox {{ background: {t.sunken}; border: 1px solid {t.control_border}; border-radius: 6px;
-    padding: 4px 8px; selection-background-color: {t.selection}; }}
+    padding: 2px 8px; min-height: {m.inner(2)}px; selection-background-color: {t.selection}; }}
 QComboBox:hover, QAbstractSpinBox:hover {{ border-color: {t.muted}; }}
 QComboBox:focus, QComboBox:on, QAbstractSpinBox:focus {{ border-color: {t.accent}; }}
-QComboBox:disabled, QAbstractSpinBox:disabled {{ color: {t.disabled}; border-color: {t.border}; background: {t.surface}; }}
+QComboBox:disabled, QAbstractSpinBox:disabled {{ color: {t.disabled}; border-color: {t.separator}; background: {t.surface}; }}
 QComboBox {{ padding-right: 0; }}
 QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; border: none;
     width: {_px(20)}px; }}
@@ -256,7 +297,7 @@ QComboBox::down-arrow:disabled {{ image: url("{a['down_off']}"); }}
 QComboBox QAbstractItemView {{ background: {t.surface}; border: 1px solid {t.border_strong}; padding: 4px;
     selection-background-color: {t.selection}; selection-color: {t.text}; outline: 0; }}
 QComboBox QLineEdit, QAbstractSpinBox QLineEdit {{ background: transparent; border: none; padding: 0; border-radius: 0; }}
-QAbstractSpinBox {{ padding-right: 0; }}
+QAbstractSpinBox {{ padding-right: 0; max-height: {m.inner(2)}px; }}
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{ background: transparent; border: none;
     width: {_px(18)}px; }}
 QAbstractSpinBox::up-button {{ subcontrol-origin: border; subcontrol-position: top right; }}
@@ -271,14 +312,14 @@ QCheckBox:disabled, QRadioButton:disabled {{ color: {t.disabled}; }}
 
 QTreeView, QTableView, QListView {{ background: {t.surface}; alternate-background-color: {t.raised};
     border: 1px solid transparent; border-radius: 4px; selection-background-color: {t.selection};
-    selection-color: {t.text}; gridline-color: {t.border}; outline: 0; }}
+    selection-color: {t.text}; gridline-color: {t.separator}; outline: 0; }}
 QTreeView:focus, QTableView:focus, QListView:focus {{ border-color: {t.accent}; }}
-QTreeView::item, QListView::item {{ padding: 3px 2px; }}
+QTreeView::item, QListView::item {{ padding: 0 2px; min-height: {m.row}px; }}
 QTreeView::item:hover {{ background: {t.raised}; }}
 QTableView QLineEdit {{ border-radius: 0; padding: 2px 4px; }}
 QHeaderView::section {{ background: {t.raised}; color: {t.muted}; border: none;
-    border-right: 1px solid {t.border}; border-bottom: 1px solid {t.border}; padding: 5px 8px; font-weight: 600; }}
-QTableCornerButton::section {{ background: {t.raised}; border: none; border-bottom: 1px solid {t.border}; }}
+    border-right: 1px solid {t.separator}; border-bottom: 1px solid {t.separator}; padding: 5px 8px; font-weight: 600; }}
+QTableCornerButton::section {{ background: {t.raised}; border: none; border-bottom: 1px solid {t.separator}; }}
 
 QScrollBar:vertical {{ background: transparent; width: 11px; margin: 0; }}
 QScrollBar::handle:vertical {{ background: {t.border_strong}; border-radius: 4px; min-height: 28px; margin: 2px; }}
@@ -288,13 +329,43 @@ QScrollBar::handle:hover {{ background: {t.control_border}; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 
+QPlainTextEdit, QTextEdit {{ background: {t.sunken}; border: 1px solid {t.control_border}; border-radius: 6px;
+    padding: 4px; selection-background-color: {t.selection}; selection-color: {t.text}; }}
+QPlainTextEdit:focus, QTextEdit:focus {{ border-color: {t.accent}; }}
+QPlainTextEdit:disabled, QTextEdit:disabled {{ color: {t.disabled}; border-color: {t.separator}; }}
+
+QGroupBox {{ background: transparent; border: 1px solid {t.separator}; border-radius: 8px;
+    margin-top: {_px(10)}px; padding: {_px(8)}px 8px 8px 8px; }}
+QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 10px; padding: 0 4px;
+    color: {t.muted}; }}
+QGroupBox:disabled {{ color: {t.disabled}; }}
+
+QSlider {{ background: transparent; min-height: {m.inner(0)}px; }}
+QSlider::groove:horizontal {{ height: 4px; background: {t.border_strong}; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {t.accent}; border-radius: 2px; }}
+QSlider::handle:horizontal {{ background: {t.text}; border: 2px solid {t.accent}; width: 10px; height: 10px;
+    margin: -6px 0; border-radius: 7px; }}
+QSlider::handle:horizontal:hover {{ background: {t.accent}; }}
+QSlider::groove:vertical {{ width: 4px; background: {t.border_strong}; border-radius: 2px; }}
+QSlider::handle:vertical {{ background: {t.text}; border: 2px solid {t.accent}; width: 10px; height: 10px;
+    margin: 0 -6px; border-radius: 7px; }}
+QSlider::sub-page:disabled, QSlider::handle:disabled {{ background: {t.disabled}; border-color: {t.disabled}; }}
+
+QProgressBar {{ background: {t.sunken}; border: 1px solid {t.separator}; border-radius: 4px; text-align: center;
+    min-height: 6px; }}
+QProgressBar::chunk {{ background: {t.accent}; border-radius: 3px; }}
+
+QScrollArea, QStackedWidget {{ background: transparent; border: none; }}
+QGraphicsView {{ background: transparent; border: none; }}
+
 QSplitter::handle {{ background: {t.bg}; }}
 QSplitter::handle:hover {{ background: {t.accent}; }}
 
 QFrame#panel {{ background: {t.surface}; border: none; border-radius: 8px; }}
-QFrame#panelHeader {{ background: transparent; border: none; border-bottom: 1px solid {t.border};
+QFrame#panelHeader {{ background: transparent; border: none; border-bottom: 1px solid {t.separator};
                       border-top-left-radius: 8px; border-top-right-radius: 8px; }}
-QLabel#panelTitle {{ color: {t.muted}; font-weight: 700; letter-spacing: 0.4px; }}
+QLabel#panelTitle {{ color: {t.muted}; {type_font("strong")} }}
+QLabel#caption {{ color: {t.muted}; {type_font("caption")} }}
 QFrame#topBar {{ background: {t.surface}; border: none; border-radius: 8px; }}
 QFrame#helpCard {{ background: {t.raised}; border: none; border-radius: 8px; }}
 QLabel#helpLabel {{ color: {t.muted}; }}
@@ -307,43 +378,43 @@ QFrame#banner[kind="error"] {{ border-color: {t.error}; }}
 QFrame#banner[kind="warning"] {{ border-color: {t.warning}; }}
 QFrame#banner[kind="info"] {{ border-color: {t.info}; }}
 QFrame#banner[kind="success"] {{ border-color: {t.success}; }}
-QLabel#emptyTitle {{ color: {t.text}; font-size: {_px(18)}px; font-weight: 600; }}
+QLabel#emptyTitle {{ color: {t.text}; {type_font("heading")} }}
 QLabel#emptyHint {{ color: {t.muted}; }}
-QLabel#errorSummary {{ color: {t.error}; font-size: {_px(14)}px; font-weight: 600; }}
+QLabel#errorSummary {{ color: {t.error}; {type_font("title")} }}
 
 /* Application shell: activity bar, toolbar, document tabs, start page */
-QFrame#activityBar {{ background: {t.sunken}; border: none; border-right: 1px solid {t.border}; }}
+QFrame#activityBar {{ background: {t.sunken}; border: none; border-right: 1px solid {t.separator}; }}
 QToolButton#activity {{ background: transparent; border: none; border-left: 2px solid transparent;
     border-radius: 0; padding: 0; }}
 QToolButton#activity:hover {{ background: {t.surface}; }}
 QToolButton#activity:checked {{ border-left: 2px solid {t.accent}; background: {t.bg}; }}
 QToolButton#activity:focus {{ background: {t.surface}; }}
-QToolBar#mainToolbar {{ background: {t.bg}; border: none; border-bottom: 1px solid {t.border};
+QToolBar#mainToolbar {{ background: {t.bg}; border: none; border-bottom: 1px solid {t.separator};
     padding: 4px 8px; spacing: 4px; }}
-QToolBar#mainToolbar::separator {{ background: {t.border}; width: 1px; margin: 4px 8px; }}
+QToolBar#mainToolbar::separator {{ background: {t.separator}; width: 1px; margin: 4px 8px; }}
 QToolBar#mainToolbar QToolButton {{ background: transparent; border: 1px solid transparent; padding: 4px 10px; }}
-QToolBar#mainToolbar QToolButton:hover {{ background: {t.raised}; border-color: {t.border}; }}
+QToolBar#mainToolbar QToolButton:hover {{ background: {t.raised}; border-color: {t.separator}; }}
 QToolBar#mainToolbar QToolButton:disabled {{ background: transparent; border-color: transparent; }}
 QToolButton#runButton {{ font-weight: 600; padding-right: 22px; }}
-QToolButton#runButton::menu-button {{ border: none; border-left: 1px solid {t.border}; width: 18px; }}
+QToolButton#runButton::menu-button {{ border: none; border-left: 1px solid {t.separator}; width: 18px; }}
 QToolButton#stopButton {{ color: {t.error}; }}
-QStatusBar {{ background: {t.sunken}; border-top: 1px solid {t.border}; color: {t.muted}; }}
+QStatusBar {{ background: {t.sunken}; border-top: 1px solid {t.separator}; color: {t.muted}; }}
 QStatusBar QLabel {{ padding: 0 8px; }}
 QStatusBar::item {{ border: none; }}
 
 QTabWidget#documentTabs > QTabBar {{ background: {t.sunken}; }}
 QTabWidget#documentTabs > QTabBar::tab {{ background: {t.sunken}; color: {t.muted}; font-weight: 500;
-    padding: 8px 8px 8px 16px; border: none; border-right: 1px solid {t.border};
+    padding: 8px 8px 8px 16px; border: none; border-right: 1px solid {t.separator};
     border-top: 2px solid transparent; min-width: 80px; max-width: 260px; }}
 QTabWidget#documentTabs > QTabBar::tab:selected {{ background: {t.bg}; color: {t.text};
     border-top: 2px solid {t.accent}; }}
 QTabWidget#documentTabs > QTabBar::tab:hover:!selected {{ background: {t.surface}; color: {t.text}; }}
 
 QToolButton#tabClose {{ background: transparent; border: none; border-radius: 4px; color: {t.text_subtle};
-    padding: 0; min-width: 18px; max-width: 18px; min-height: 18px; max-height: 18px; font-size: {_px(15)}px; }}
+    padding: 0; min-width: 18px; max-width: 18px; min-height: 18px; max-height: 18px; }}
 QToolButton#tabClose:hover {{ background: {t.raised}; color: {t.text}; }}
 QWidget#viewBar {{ background: {t.bg}; }}
-QToolButton#segment {{ background: {t.surface}; color: {t.muted}; border: 1px solid {t.border};
+QToolButton#segment {{ background: {t.surface}; color: {t.muted}; border: 1px solid {t.separator};
     border-radius: 0; padding: 4px 16px; font-weight: 600; }}
 QToolButton#segment[position="first"] {{ border-top-left-radius: 6px; border-bottom-left-radius: 6px; }}
 QToolButton#segment[position="last"] {{ border-top-right-radius: 6px; border-bottom-right-radius: 6px;
@@ -358,7 +429,7 @@ QToolButton#panelToggle {{ background: transparent; color: {t.text_subtle}; bord
     border-radius: 6px; padding: 4px 8px; font-weight: 600; }}
 QToolButton#panelToggle:hover {{ color: {t.text}; background: {t.raised}; }}
 QToolButton#panelToggle:checked {{ color: {t.text}; }}
-QFrame#bottomPanel {{ background: {t.surface}; border-top: 1px solid {t.border}; }}
+QFrame#bottomPanel {{ background: {t.surface}; border-top: 1px solid {t.separator}; }}
 QTabWidget#bottomTabs > QTabBar::tab {{ padding: 8px 16px; font-weight: 600; }}
 QToolButton#statusButton {{ background: transparent; border: none; color: {t.muted}; padding: 0 8px; }}
 QToolButton#statusButton:hover {{ color: {t.text}; background: {t.raised}; }}
@@ -368,8 +439,8 @@ QListWidget#toolsNav::item {{ padding: 8px 12px; border-radius: 6px; color: {t.m
 QListWidget#toolsNav::item:hover {{ background: {t.raised}; color: {t.text}; }}
 QListWidget#toolsNav::item:selected {{ background: {t.selection}; color: {t.text}; }}
 
-QLabel#startTitle {{ color: {t.text}; font-size: {_px(26)}px; font-weight: 600; }}
-QLabel#sectionTitle {{ color: {t.muted}; font-weight: 700; letter-spacing: 0.4px; }}
+QLabel#startTitle {{ color: {t.text}; {type_font("display")} }}
+QLabel#sectionTitle {{ color: {t.muted}; {type_font("strong")} }}
 QListWidget#recentList {{ background: transparent; }}
 QListWidget#recentList::item {{ padding: 8px; border-radius: 6px; }}
 QListWidget#recentList::item:hover {{ background: {t.raised}; }}
@@ -392,25 +463,35 @@ def default_points() -> float:
     return max(MIN_SYSTEM_POINTS, _system_points or MIN_SYSTEM_POINTS) + DEFAULT_EXTRA
 
 
-def apply(app: QApplication, name: str = DARK, font_size=None) -> Tokens:
-    """Theme and interface font size (``font_size`` in points; 0/None = system default)."""
+def apply(app: QApplication, name: str = SYSTEM, font_size=None, density=None) -> Tokens:
+    """Theme mode (``SYSTEM``, ``DARK`` or ``LIGHT``), font size (points; 0/None = system default)
+    and density (``COMFORTABLE``/``COMPACT``; None keeps the current one)."""
     from shiboken6 import isValid
 
-    from .style import AppStyle
+    from .style import AppStyle, refresh_tabular_figures
 
-    global _current, _system_points, _points, _app_style
+    global _current, _system_points, _points, _app_style, _mode, _metrics, _points_choice, _applying
     if _system_points is None:
         _system_points = app.font().pointSizeF()
-    _current = tokens_for(name)
+    _mode = mode_name(name)
+    _applying = True
+    try:
+        shown = _follow_system_scheme(app, _mode)
+    finally:
+        _applying = False
+    _current = tokens_for(shown)
+    _points_choice = font_size
     _points = font_points(font_size)
     font = app.font()
     font.setPointSizeF(_points)
     app.setFont(font)
+    _metrics = metrics_for(QFontMetrics(font).height(), density_name(density if density else _metrics.density))
     if _app_style is None or not isValid(_app_style):  # installed once: it reads the tokens when drawing
         _app_style = AppStyle()
         app.setStyle(_app_style)  # the application owns it from here on
     app.setPalette(_palette(_current))
     app.setStyleSheet(_stylesheet(_current, _arrows(_current)))
+    refresh_tabular_figures()
     return _current
 
 

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPoint, Qt, Signal
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt, Signal
+from PySide6.QtGui import QIcon, QMouseEvent
 from PySide6.QtWidgets import QTabBar, QTabWidget, QToolButton, QWidget
 
+from ..core.i18n import tr
+from . import icons
 from .document_tab import DocumentTab
 
 DETACH_DISTANCE = 40  # px the pointer must leave the tab bar vertically to tear a tab off
@@ -32,7 +34,10 @@ class DocumentTabBar(QTabBar):
     def tabInserted(self, index: int) -> None:  # noqa: N802 - Qt API
         super().tabInserted(index)
         btn = QToolButton(objectName="tabClose")
-        btn.setText("×")
+        btn.setIcon(icons.icon("close", "text_subtle", active="text"))
+        btn.setIconSize(QSize(14, 14))
+        btn.setToolTip(tr("tab.close"))
+        btn.setAccessibleName(tr("tab.close"))
         btn.setAutoRaise(True)
         btn.setCursor(Qt.ArrowCursor)
         btn.setFocusPolicy(Qt.NoFocus)
@@ -85,6 +90,7 @@ class DocumentTabWidget(QTabWidget):
         self.setTabBar(self.bar)
         self.setDocumentMode(True)
         self.setObjectName("documentTabs")
+        self.setIconSize(QSize(8, 8))  # the unsaved mark: a small dot before the name
 
     def tab(self, index: int) -> DocumentTab | None:
         w = self.widget(index)
@@ -102,5 +108,14 @@ class DocumentTabWidget(QTabWidget):
         if index < 0:
             return
         text = tab.title()
-        self.setTabText(index, ("● " if tab.is_dirty_now() else "") + text)
-        self.setTabToolTip(index, str(tab.path) if tab.path else text)
+        dirty = tab.is_dirty_now()
+        self.setTabText(index, text)
+        # Unsaved: a filled dot before the name (and said in the tooltip, never by the dot alone).
+        self.setTabIcon(index, icons.icon("unsaved", "warning", filled=True) if dirty else QIcon())
+        tip = str(tab.path) if tab.path else text
+        self.setTabToolTip(index, f"{tip}\n{tr('app.unsaved')}" if dirty else tip)
+        self.tabBar().setTabData(index, "unsaved" if dirty else None)
+
+    def is_marked_unsaved(self, index: int) -> bool:
+        """Whether tab ``index`` shows the unsaved mark."""
+        return self.tabBar().tabData(index) == "unsaved"

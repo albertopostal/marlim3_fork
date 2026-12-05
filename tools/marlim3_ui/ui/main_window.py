@@ -39,7 +39,7 @@ from .bottom_panel import BottomPanel
 from .document_tab import DocumentTab, reveal_in_folder
 from .document_tabs import DocumentTabWidget
 from .icons import icon
-from .overview.top_bar import StatusChip
+from .components.status_chip import StatusChip
 from .plotting import submenu
 from .results_page import ResultsPage
 from .run_controller import RunController
@@ -53,23 +53,19 @@ log = logging.getLogger(__name__)
 MAX_RECENT = 10
 MAX_CLOSED = 20
 WINDOWS: list[MainWindow] = []
+_THEME_WATCHED = False  # theme_changed is connected once for the app
 CLOSED: list[str] = []  # recently closed tabs, application-wide (Reabrir aba fechada)
 QUITTING = False  # Sair closes every window; the session is saved once, before
 
 # (page name, icon, label key)
 PAGES = (
-    ("models", "inicio", "nav.models"),
-    ("simulation", "gerenciadorSimulacoes", "app.tab.simulation"),
-    ("results", "resultados", "app.tab.results"),
-    ("tools", "ferramentas", "app.tab.tools"),
+    ("models", "home", "nav.models"),
+    ("simulation", "simulation", "app.tab.simulation"),
+    ("results", "results", "app.tab.results"),
+    ("tools", "tools", "app.tab.tools"),
 )
-SETTINGS_PAGE = ("settings", "configuracoes", "prefs.title")  # opens the Preferências dialog
+SETTINGS_PAGE = ("settings", "preferences", "prefs.title")  # opens the Preferências dialog
 MODEL_SUFFIXES = (".mr3", ".json")
-
-
-def _plain(text: str) -> str:
-    """Label without its leading symbol (the toolbar shows an icon instead)."""
-    return text.lstrip("▶■↗ ").strip()
 
 
 def _bool(value, default: bool) -> bool:
@@ -89,6 +85,14 @@ def find_tab(path: Path) -> tuple[MainWindow, DocumentTab] | None:
             if t.path is not None and _same_file(t.path, path):
                 return w, t
     return None
+
+
+def theme_changed() -> None:
+    """Restyle every window after the theme, font size or density changed (or the OS scheme did)."""
+    for w in WINDOWS:
+        for name, action in getattr(w, "theme_actions", {}).items():
+            action.setChecked(name == theme.mode())
+        w.apply_theme()
 
 
 class ActivityBar(QFrame):
@@ -111,7 +115,7 @@ class ActivityBar(QFrame):
 
     def _add(self, name: str, ico: str, page: bool = True) -> None:
         b = QToolButton(objectName="activity", checkable=page)
-        b.setIconSize(QSize(26, 26))
+        b.setIconSize(QSize(24, 24))
         b.setFixedSize(QSize(44, 44))
         b.setAutoRaise(True)
         if page:
@@ -121,9 +125,8 @@ class ActivityBar(QFrame):
         self.lay.addWidget(b, 0, Qt.AlignHCenter)
 
     def apply_theme(self) -> None:
-        t = theme.tokens()
         for name, b in self.buttons.items():
-            b.setIcon(icon(self.icons[name], color=t.text_subtle, active=t.text, knockout=t.sunken))
+            b.setIcon(icon(self.icons[name], color="text_subtle", active="text"))
 
 
 class StartPage(QWidget):
@@ -301,6 +304,10 @@ class MainWindow(QMainWindow):
             self._fit_to_screen()
         self.show_page("simulation")  # without a document the window opens on Simulação
         self._update_all()
+        global _THEME_WATCHED
+        if not _THEME_WATCHED:  # once for the app: the OS scheme changed while following the system
+            theme.notifier().changed.connect(theme_changed)
+            _THEME_WATCHED = True
         WINDOWS.append(self)
 
     def _fit_to_screen(self) -> None:
@@ -421,6 +428,8 @@ class MainWindow(QMainWindow):
         self.sb_running = QLabel(objectName="muted")
         self.sb_engine = QLabel(objectName="muted")
         self.problems_btn = QToolButton(objectName="statusButton")
+        self.problems_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.problems_btn.setIconSize(QSize(14, 14))
         self.problems_btn.setAutoRaise(True)
         self.problems_btn.clicked.connect(self.toggle_problems)
         sb.addPermanentWidget(self.problems_btn)  # permanent: never drawn over the messages
@@ -464,12 +473,15 @@ class MainWindow(QMainWindow):
         v = submenu(mb, tr("menu.view"))
         tm = submenu(v, tr("menu.theme"))
         group = QActionGroup(self)
-        current = self.prefs.value("ui/theme", theme.DARK)
-        for name, key in ((theme.DARK, "menu.theme.dark"), (theme.LIGHT, "menu.theme.light")):
+        current = theme.mode()
+        self.theme_actions: dict[str, QAction] = {}
+        for name, key in ((theme.SYSTEM, "menu.theme.system"), (theme.DARK, "menu.theme.dark"),
+                          (theme.LIGHT, "menu.theme.light")):
             a = QAction(tr(key), self, checkable=True, checked=current == name)
             a.triggered.connect(lambda _c=False, n=name: self.set_theme(n))
             group.addAction(a)
             tm.addAction(a)
+            self.theme_actions[name] = a
         lm = submenu(v, tr("menu.language"))
         lgroup = QActionGroup(self)
         for code, label in (("pt-BR", "Português (Brasil)"), ("en", "English")):
@@ -663,7 +675,7 @@ class MainWindow(QMainWindow):
         self.sb_running.setText(tr("status.running", count=len(active)) if active else "")
         if hasattr(self, "bottom"):
             n = self.bottom.problem_count
-            self.problems_btn.setText(f"⚠ {n}" if self.current_tab() else "")
+            self.problems_btn.setText(str(n) if self.current_tab() else "")
             self.problems_btn.setVisible(self.current_tab() is not None)
 
     def _retranslate_chrome(self) -> None:
@@ -676,14 +688,15 @@ class MainWindow(QMainWindow):
         self.tb_undo.setText(tr("menu.undo").replace("&", ""))
         self.tb_redo.setText(tr("menu.redo").replace("&", ""))
         self.problems_btn.setToolTip(tr("bottom.toggleProblems"))
-        self.run_btn.setText(_plain(tr("bar.run")))
+        self.run_btn.setText(tr("bar.run"))
         self.stop_btn.setText(tr("bar.stop"))
         self.start.retranslate()
         self._apply_icons()
 
     def _apply_icons(self) -> None:
-        t = theme.tokens()
-        self.run_btn.setIcon(icon("execucao", color=t.success, active=t.success, knockout=t.bg))
+        self.run_btn.setIcon(icon("run", "success", active="success"))
+        self.stop_btn.setIcon(icon("stop", "error", active="error"))
+        self.problems_btn.setIcon(icon("warning", "warning", active="warning"))
         self.activity.apply_theme()
 
     # ---- tabs
@@ -1001,20 +1014,28 @@ class MainWindow(QMainWindow):
         return i18n.language()
 
     def set_theme(self, name: str) -> None:
+        """Theme mode (``theme.SYSTEM``, ``DARK`` or ``LIGHT``), for every window, at once."""
         self.prefs.setValue("ui/theme", name)
-        theme.apply(QApplication.instance(), name, self.prefs.value("ui/fontSize", 0))
-        for w in WINDOWS:
-            w.apply_theme()
+        self._reapply_theme()
 
     def set_font_size(self, points: float) -> None:
         """Interface font size in points (0 = system default), for every window, at once."""
         self.prefs.setValue("ui/fontSize", points)
-        theme.apply(QApplication.instance(), self.prefs.value("ui/theme", theme.DARK), points)
-        for w in WINDOWS:
-            w.apply_theme()
+        self._reapply_theme()
+
+    def set_density(self, density: str) -> None:
+        """``theme.COMFORTABLE`` or ``theme.COMPACT``, for every window, at once."""
+        self.prefs.setValue("ui/density", density)
+        self._reapply_theme()
+
+    def _reapply_theme(self) -> None:
+        theme.apply(QApplication.instance(), self.prefs.value("ui/theme", theme.SYSTEM),
+                    self.prefs.value("ui/fontSize", 0), self.prefs.value("ui/density", theme.COMFORTABLE))
+        theme_changed()
 
     def apply_theme(self) -> None:
         self._apply_icons()
+        self.settings_page._fill_appearance()  # the menu and Preferências show the same choice
         for t in self.documents.all_tabs():
             t.apply_theme()
         self.results.apply_theme()

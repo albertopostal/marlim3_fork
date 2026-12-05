@@ -168,7 +168,7 @@ class Panel(QFrame):
         h.setContentsMargins(12, 8, 8, 8)
         h.setSpacing(8)
         self.raw_title = title
-        self.title = QLabel(title.upper(), objectName="panelTitle")
+        self.title = QLabel(title, objectName="panelTitle")
         h.addWidget(self.title)
         h.addStretch(1)
         self.actions = h
@@ -184,7 +184,7 @@ class Panel(QFrame):
 
     def set_title(self, title: str) -> None:
         self.raw_title = title
-        self.title.setText(title.upper())
+        self.title.setText(title)
 
 
 class ElidingComboBox(QComboBox):
@@ -257,6 +257,25 @@ def context_menu(widget: QWidget, builder) -> None:
     widget.customContextMenuRequested.connect(show)
 
 
+def _chevron(name: str):
+    from . import icons
+
+    return icons.icon(name, "muted", active="text")
+
+
+def icon_button(name: str, tooltip: str = "", accessible: str | None = None, color: str = "muted",
+                size: int = 16) -> QToolButton:
+    """A borderless button showing only icon ``name`` (``icons.SEMANTIC``); the tooltip names it and is its
+    accessible name too, since there is no text."""
+    from . import icons
+
+    b = ghost_button("", tooltip, accessible or tooltip)
+    b.setIcon(icons.icon(name, color, active="text"))
+    b.setIconSize(icons.icon_size(size))
+    b.setProperty("icon", name)
+    return b
+
+
 def ghost_button(text: str, tooltip: str = "", accessible: str | None = None) -> QToolButton:
     b = QToolButton()
     b.setText(text)
@@ -271,20 +290,20 @@ def ghost_button(text: str, tooltip: str = "", accessible: str | None = None) ->
 class Banner(QFrame):
     """Visible, dismissible message area (errors stay until dismissed)."""
 
-    SYMBOLS = {"error": "✕", "warning": "⚠", "info": "ℹ", "success": "✓"}
-
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("banner")
         lay = QHBoxLayout(self)
         lay.setContentsMargins(12, 8, 8, 8)
-        self.icon = QLabel()
+        from .components.icon_label import IconView
+
+        self.icon = IconView(size=18)
         self.text = QLabel()
         self.text.setWordWrap(True)
         self.text.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.text.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.extra = QHBoxLayout()
-        self.close_btn = ghost_button("✕", tr("app.dismiss"))
+        self.close_btn = icon_button("close", tr("app.dismiss"))
         self.close_btn.clicked.connect(self.hide)
         lay.addWidget(self.icon, 0, Qt.AlignTop)
         lay.addWidget(self.text, 1)
@@ -293,7 +312,7 @@ class Banner(QFrame):
         self.hide()
 
     def show_message(self, kind: str, message: str, actions: list[QWidget] | None = None) -> None:
-        from .theme import tokens
+        from . import icons
 
         while self.extra.count():
             w = self.extra.takeAt(0).widget()
@@ -302,8 +321,8 @@ class Banner(QFrame):
         for a in actions or []:
             self.extra.addWidget(a)
         self.setProperty("kind", kind)
-        self.icon.setText(self.SYMBOLS.get(kind, "ℹ"))
-        self.icon.setStyleSheet(f"color: {tokens().status(kind if kind != 'info' else 'info')}; font-weight: 700;")
+        self.icon.setIcon(icons.status_icon(kind))
+        self.kind = kind
         self.text.setText(message)
         self.style().unpolish(self)
         self.style().polish(self)
@@ -320,8 +339,8 @@ class HelpCard(QFrame):
         lay.setContentsMargins(12, 8, 8, 8)
         lay.setSpacing(4)
         head = QHBoxLayout()
-        self.title = QLabel(tr("help.title").upper(), objectName="panelTitle")
-        self.toggle = ghost_button("⌃", tr("help.collapse"))
+        self.title = QLabel(tr("help.title"), objectName="panelTitle")
+        self.toggle = icon_button("collapse", tr("help.collapse"))
         self.toggle.clicked.connect(self._toggle)
         head.addWidget(self.title)
         head.addStretch(1)
@@ -356,13 +375,13 @@ class HelpCard(QFrame):
     def _toggle(self) -> None:
         self._collapsed = not self._collapsed
         self.content.setVisible(not self._collapsed)
-        self.toggle.setText("⌄" if self._collapsed else "⌃")
+        self.toggle.setIcon(_chevron("expand" if self._collapsed else "collapse"))
         name = tr("help.expand") if self._collapsed else tr("help.collapse")
         self.toggle.setToolTip(name)
         self.toggle.setAccessibleName(name)
 
     def retranslate(self) -> None:
-        self.title.setText(tr("help.title").upper())
+        self.title.setText(tr("help.title"))
         self.labels["path"].setText(tr("help.path"))
         self.labels["unit"].setText(tr("help.unit"))
         self.labels["default"].setText(tr("help.default"))
@@ -431,8 +450,10 @@ class _Rail(QToolButton):
         p.setPen(self.palette().color(self.foregroundRole()))
         p.translate(0, self.height())
         p.rotate(-90)
-        p.drawText(QRect(12, 0, self.height() - 16, self.width()), int(Qt.AlignLeft | Qt.AlignVCenter),
-                   "›  " + self.text())
+        side = 14
+        _chevron("collapsed").paint(p, QRect(10, (self.width() - side) // 2, side, side))  # rotated with the text
+        p.drawText(QRect(10 + side + 6, 0, self.height() - side - 22, self.width()),
+                   int(Qt.AlignLeft | Qt.AlignVCenter), self.text())
 
 
 class PaneSplitter(QSplitter):
@@ -551,10 +572,11 @@ class PaneSplitter(QSplitter):
             name = p.raw_title
             first = self.indexOf(p) == 0
             if self.horizontal:
-                glyph = "‹" if first else "›"
+                name_ = "collapse-left" if first else "collapse-right"
             else:
-                glyph = "⌄" if p.collapsed else "⌃"
-            p.collapse_btn.setText(glyph)
+                name_ = "expand" if p.collapsed else "collapse"
+            p.collapse_btn.setIcon(_chevron(name_))
+            p.collapse_btn.setProperty("icon", name_)
             tip = tr("panel.expand" if p.collapsed else "panel.collapse", name=name)
             p.collapse_btn.setToolTip(tip)
             p.collapse_btn.setAccessibleName(tip)

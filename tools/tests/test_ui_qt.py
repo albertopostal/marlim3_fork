@@ -82,7 +82,7 @@ def test_open_shows_tree_table_and_xy(window, model):  # A01
     assert window.current_tab().table.model.layout.mode == "object"
     assert ov.xy._curves and ov.xy.icons
     assert any(i.accessory.key == "fonteGasLift" for i in ov.xy.icons)
-    assert not window.documents.tabText(0).startswith("●")
+    assert not window.documents.is_marked_unsaved(0)
 
 
 def test_icon_click_reveals_node_even_after_collapse_all(window, model, qtbot):  # A09, A10
@@ -170,11 +170,12 @@ def test_invalid_json_suspends_views(window, tmp_path):  # A05
     assert window.current_tab().banner.isVisible()
 
 
-def test_status_chip_uses_symbol_and_text(window, model, qtbot):
+def test_status_chip_uses_icon_and_text(window, model, qtbot):
     open_overview(window, model)
     chip = window.current_tab().overview.top_bar.status
     qtbot.waitUntil(lambda: window.runs.state != "pending", timeout=5000)
-    assert chip.text().startswith("○") and "Simulação pendente" in chip.text()
+    assert chip.text() == "Simulação pendente" and chip.icon_name() == "absent"
+    assert chip.property("role") == "neutral" and not chip.spinner.icon().isNull()
 
 
 def test_run_button_needs_engine_and_runs_default(window, model, qtbot, tmp_path, monkeypatch):  # A22
@@ -193,7 +194,7 @@ def test_run_button_needs_engine_and_runs_default(window, model, qtbot, tmp_path
         settings_mod.Engine("other", "Other", "/nonexistent", default=False),
         settings_mod.Engine("fake", "Fake", str(exe), default=True),
     ]))
-    assert bar.run_btn.isEnabled() and bar.run_btn.text() == "▶ Rodar"  # no engine name
+    assert bar.run_btn.isEnabled() and bar.run_btn.text() == "Rodar"  # no engine name
     monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: QMessageBox.Yes))
     bar.run_btn.click()
     qtbot.waitUntil(lambda: window.runs.state == "completed", timeout=20000)

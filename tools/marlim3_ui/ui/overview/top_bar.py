@@ -4,39 +4,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QUrl, Qt
+from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget
 
 from ...core import results as results_mod
 from ...core.i18n import tr
-from ..theme import tokens
-from ..widgets import ElidedLabel, ghost_button
+from .. import icons
+from ..components.status_chip import StatusChip  # noqa: F401 - also imported from here
+from ..widgets import ElidedLabel, icon_button
 
 
-class StatusChip(QLabel):
-    """Symbol + colour + text, never colour alone."""
-
-    def __init__(self, parent: QWidget | None = None):
-        super().__init__(parent)
-        self.setTextFormat(Qt.PlainText)
-        self.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
-
-    def set_state(self, state: str, error: str | None = None) -> None:
-        symbol, role, key = results_mod.DISPLAY.get(state, results_mod.DISPLAY["pending"])
-        text = f"{symbol}  {tr(key)}"
-        color = tokens().status(role)
-        self.setText(text)
-        self.setAccessibleName(tr(key))
-        tip = tr(key) + (f"\n{tr('status.error', error=error)}" if error else "")
-        self.setToolTip(tip)
-        self.setStyleSheet(
-            f"QLabel {{ color: {color}; border: 1px solid {color}; border-radius: 11px;"
-            f" padding: 2px 10px; font-weight: 600; background: transparent; }}"
-        )
-
-
-RESULT_MENU_STATES = ("completed", "failed", "cancelled", "results")  # the chip gets a ▾ menu
+RESULT_MENU_STATES = ("completed", "failed", "cancelled", "results")  # the chip gets a menu button
 
 
 class TopBar(QFrame):
@@ -54,22 +33,22 @@ class TopBar(QFrame):
         outer.addLayout(lay)
         outer.addLayout(path_row)
 
-        self.run_btn = QPushButton()
+        self.run_btn = QPushButton(icons.icon("run", "accent_text"), "")
         self.run_btn.setProperty("role", "primary")
         self.run_btn.clicked.connect(lambda: runs.run(window))
-        self.stop_btn = QPushButton()
+        self.stop_btn = QPushButton(icons.icon("stop", "error"), "")
         self.stop_btn.setProperty("role", "danger")
         self.stop_btn.clicked.connect(runs.stop)
         self.status = StatusChip()
         # Concluída / falhou: a menu beside the chip (log, Resultados, folder, TPL/PPL, copy…)
-        self.result_btn = ghost_button("▾", "")
+        self.result_btn = icon_button("menu", tr("bar.resultMenu"))
         self.result_btn.setObjectName("statusMenu")
         self.result_btn.setPopupMode(QToolButton.InstantPopup)
         self.result_menu = QMenu(self.result_btn)
         self.result_menu.aboutToShow.connect(self._fill_result_menu)
         self.result_btn.setMenu(self.result_menu)
         self.results_label = ElidedLabel(objectName="muted")
-        self.open_folder = ghost_button("↗", tr("bar.openFolder"))
+        self.open_folder = icon_button("open-folder", tr("bar.openFolder"))
         self.open_folder.clicked.connect(self._open_folder)
         self.tpl_btn = QPushButton()
         self.tpl_btn.clicked.connect(lambda: runs.export_tplppl(window))
@@ -143,7 +122,7 @@ class TopBar(QFrame):
         if self.runs.folder:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.runs.folder)))
 
-    # ---- ▾ menu of a finished simulation
+    # ---- menu of a finished simulation
 
     def _main_window(self):
         return self.window_.window()

@@ -21,11 +21,12 @@ from ..core import results as results_mod
 from ..core import results_service as rs
 from ..core.i18n import tr
 from . import tasks
-from .charts import PALETTE, MultiAxisPlot
+from .charts import MultiAxisPlot, series_style
 from .plotting import save_image_dialog
 from .run_controller import export_tplppl
 from .services import services
 from .table_tools import TableTools
+from .components.icon_label import IconLabel
 from .widgets import ElidingComboBox, PaneSplitter, Panel, alive, context_menu
 
 LINES = ("production", "service")
@@ -107,8 +108,7 @@ class DatasetDetails(QWidget):
         self.meta = QLabel(objectName="muted")
         self.meta.setWordWrap(True)
         self.meta.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.partial = QLabel()
-        self.partial.setWordWrap(True)
+        self.partial = IconLabel(wrap=True)
         self.csv_btn = QPushButton(tr("results.csv"))
         self.csv_btn.clicked.connect(self._csv)
         row.addWidget(self.meta, 1)
@@ -151,13 +151,12 @@ class DatasetDetails(QWidget):
         self.meta.setText("  ·  ".join(bits))
         self.meta.setToolTip(ds.file + "\n" + "\n".join(md.lines[:20]))
         if ds.partial or ds.error:
-            text = "⚠ " + tr("results.partial", rows=ds.incomplete_rows)
+            text = tr("results.partial", rows=ds.incomplete_rows)
             if ds.error:
                 text += f" — {ds.error}"
             if state_note:
                 text += f" — {state_note}"
-            self.partial.setText(text)
-            self.partial.setStyleSheet("color: palette(link);")
+            self.partial.set_message("warning", text)
             self.partial.show()
         else:
             self.partial.hide()
@@ -180,8 +179,8 @@ def _job_note(folder: Path) -> str:
     """When the folder's last job did not complete, say so next to partial data."""
     for job in services().jobs.visible():
         if Path(job.output) == folder and job.state != "completed":
-            symbol, _r, key = results_mod.DISPLAY.get(job.state, results_mod.DISPLAY["pending"])
-            return f"{symbol} {tr(key)}"
+            _icon, _r, key = results_mod.DISPLAY.get(job.state, results_mod.DISPLAY["pending"])
+            return tr(key)
     return ""
 
 
@@ -950,8 +949,9 @@ class TrendsView(_ChartTab):
                         parts.append(dat.variable_name(ds.columns[yi]))
                     xs = [r[xi] for r in ds.rows]  # original samples, no temporal interpolation
                     ys = [r[yi] for r in ds.rows]
-                    plot.add_curve(xs, ys, ds.columns[yi].unit, self.curve_name(line, parts),
-                                   PALETTE[n % len(PALETTE)], dashed=dashed, symbol=self.symbol())
+                    style = series_style(n)  # past six series the line changes: dashes, then markers
+                    plot.add_curve(xs, ys, ds.columns[yi].unit, self.curve_name(line, parts), style.color,
+                                   dashed="dash" if dashed else style.dash, symbol=self.symbol() or style.symbol)
                     n += 1
         self.finish_plots()
         drawn = self.enabled_lines()
@@ -1102,8 +1102,9 @@ class ProfilesView(_ChartTab):
                     parts.append(tr("results.timeUsed", time=f"{t:.1f}", diff=f"{t - wanted_time:+.1f}"))
                 xs = [r[xi] for r in ds.rows]
                 ys = [r[yi] for r in ds.rows]
-                plot.add_curve(xs, ys, ds.columns[yi].unit, self.curve_name(line, parts),
-                               PALETTE[n % len(PALETTE)], dashed=dashed, symbol=self.symbol())
+                style = series_style(n)  # past six series the line changes: dashes, then markers
+                plot.add_curve(xs, ys, ds.columns[yi].unit, self.curve_name(line, parts), style.color,
+                               dashed="dash" if dashed else style.dash, symbol=self.symbol() or style.symbol)
                 n += 1
         self.finish_plots()
         first = loaded[0][3] if loaded else None

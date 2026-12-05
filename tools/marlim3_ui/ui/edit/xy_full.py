@@ -12,12 +12,12 @@ from PySide6.QtWidgets import (
 
 from ...core import ambient, geometry
 from ...core.i18n import tr
-from ..charts import MultiAxisPlot
+from ..charts import MultiAxisPlot, series_color
 from ..overview.xy_view import XYOptions, XYPanel
 from ..plotting import save_image_dialog, submenu
+from ..components.icon_label import IconLabel
 from ..widgets import FlowLayout, LazyRefresh, Panel, PaneSplitter
 
-_AXIS_COLORS = ("#e8915c", "#4c9be8", "#5cc489", "#e76f8a", "#a98be8", "#3fc1c9", "#f2b134", "#9aa5b1", "#c47fd6")
 
 
 def _pair(label: QLabel, field: QWidget) -> QWidget:
@@ -51,7 +51,7 @@ class AmbientChart(LazyRefresh, Panel):
         self.export_btn.clicked.connect(lambda: save_image_dialog(self, self.plot.getPlotItem(), "ambiente.png"))
         bl.add_trailing(self.export_btn)
         self.plot = MultiAxisPlot(export_name="ambiente")
-        self.note = QLabel(objectName="muted")
+        self.note = IconLabel(objectName="muted", wrap=True)
         content = QWidget()
         lay = QVBoxLayout(content)
         lay.setContentsMargins(8, 0, 8, 8)
@@ -82,7 +82,7 @@ class AmbientChart(LazyRefresh, Panel):
         issues = []
         keys = [k for k in ambient.AMBIENT_FIELDS + ambient.WALL_FIELDS if k in self.selected]
         for n, key in enumerate(keys):
-            color = _AXIS_COLORS[n % len(_AXIS_COLORS)]
+            color = series_color(n)
             for line in (prod, serv):
                 if not line.usable:
                     continue
@@ -94,7 +94,7 @@ class AmbientChart(LazyRefresh, Panel):
                 self.plot.add_curve(s.s, s.values, ambient.UNITS.get(key, ""), name, color, dashed=line is serv)
         self.plot.finish()
         if issues:
-            self.note.setText("⚠ " + "; ".join(issues[:4]))
+            self.note.set_message("warning", "; ".join(issues[:4]))
 
 
 class FullXYView(QWidget):

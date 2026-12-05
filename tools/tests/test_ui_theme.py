@@ -20,8 +20,9 @@ from PySide6.QtSvg import QSvgRenderer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QSpinBox, QStyle  # noqa: E402
 
 from marlim3_ui.ui import style, theme  # noqa: E402
+from marlim3_ui.ui.design import tokens as design  # noqa: E402
 
-BACKGROUNDS = ("bg", "surface", "raised", "sunken")
+BACKGROUNDS = design.BACKGROUNDS
 THEMES = (theme.DARK, theme.LIGHT)
 
 
@@ -39,16 +40,16 @@ def contrast(a: str, b: str) -> float:
 
 @pytest.fixture
 def app(qapp):
-    """The application with the dark theme at the default size; restored afterwards."""
-    theme.apply(qapp, theme.DARK)
+    """The application with the dark theme at the default size, comfortable; restored afterwards."""
+    theme.apply(qapp, theme.DARK, 0, theme.COMFORTABLE)
     yield qapp
-    theme.apply(qapp, theme.DARK)
+    theme.apply(qapp, theme.DARK, 0, theme.COMFORTABLE)
 
 
 @pytest.mark.parametrize("name", THEMES)
 def test_text_reaches_4_5_to_1_on_every_background(name):
     t = theme.tokens_for(name)
-    for fg in ("text", "muted", "text_subtle"):
+    for fg in design.TEXT_ROLES:
         for bg in BACKGROUNDS:
             assert contrast(getattr(t, fg), getattr(t, bg)) >= 4.5, f"{name}: {fg} on {bg}"
     assert contrast(t.accent_text, t.accent) >= 4.5, f"{name}: primary button text"
@@ -58,7 +59,7 @@ def test_text_reaches_4_5_to_1_on_every_background(name):
 @pytest.mark.parametrize("name", THEMES)
 def test_control_edges_focus_and_status_reach_3_to_1(name):
     t = theme.tokens_for(name)
-    for fg in ("control_border", "accent", "success", "warning", "error", "info"):
+    for fg in design.EDGE_ROLES:
         for bg in BACKGROUNDS:
             assert contrast(getattr(t, fg), getattr(t, bg)) >= 3.0, f"{name}: {fg} on {bg}"
 
@@ -87,7 +88,7 @@ def test_indicator_colours_by_state(app):
     assert style.indicator_colors(enabled | QStyle.State_MouseOver)[1] == t.accent
     assert style.indicator_colors(enabled | on) == (t.accent, t.accent, t.accent_text)
     assert style.indicator_colors(enabled | QStyle.State_NoChange)[2] == t.accent_text
-    assert style.indicator_colors(QStyle.State_Off) == (t.surface, t.border, None)
+    assert style.indicator_colors(QStyle.State_Off) == (t.surface, t.separator, None)
     assert style.indicator_colors(on) == (t.border_strong, t.border_strong, t.disabled)
 
 
@@ -181,3 +182,118 @@ def test_the_stylesheet_survives_an_unwritable_folder(app, tmp_path, monkeypatch
         theme.apply(app, theme.LIGHT)
     assert "could not write the theme image" in caplog.text
     assert QApplication.instance().styleSheet()
+
+
+# ---- tokens v2: layers, theme modes, density (phase 1)
+
+def test_every_role_of_both_themes_is_a_colour_from_the_primitives():
+    primitives = {v for ramp in (design.NEUTRAL_DARK, design.NEUTRAL_LIGHT, design.BLUE, design.GREEN,
+                                 design.AMBER, design.RED) for v in ramp.values()}
+    for t in (design.DARK_TOKENS, design.LIGHT_TOKENS):
+        for field, value in vars(t).items():
+            if field != "name":
+                assert value in primitives, f"{t.name}.{field} = {value} is not a primitive"
+
+
+@pytest.mark.parametrize("value, shown", [
+    (theme.DARK, theme.DARK), (theme.LIGHT, theme.LIGHT), ("blue", theme.DARK), (None, theme.DARK),
+])
+def test_modes_resolve_to_a_theme(value, shown):
+    # Off-screen the system states no scheme: "follow the system" falls back to dark.
+    assert theme.resolve(value) == shown
+
+
+def test_follow_system_is_the_default_and_tracks_the_os(app, monkeypatch):
+    seen = []
+    theme.notifier().changed.connect(lambda: seen.append(theme.tokens().name))
+    assert theme.mode_name(None) == theme.SYSTEM
+    theme.apply(app, theme.SYSTEM)
+    assert theme.mode() == theme.SYSTEM and theme.tokens() is design.DARK_TOKENS
+    monkeypatch.setattr(theme, "system_scheme", lambda: theme.LIGHT)
+    theme._system_scheme_changed()  # what the OS signal calls
+    assert theme.tokens() is design.LIGHT_TOKENS and seen == [theme.LIGHT]
+    theme._system_scheme_changed()  # no change, no new notice
+    assert seen == [theme.LIGHT]
+    theme.apply(app, theme.DARK)  # an explicit choice ignores the OS from here on
+    theme._system_scheme_changed()
+    assert theme.tokens() is design.DARK_TOKENS and seen == [theme.LIGHT]
+
+
+def test_an_explicit_theme_is_given_to_native_parts():
+    # The off-screen platform ignores colour schemes, so the hints are a stand-in here.
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import Qt
+
+    calls = []
+    hints = SimpleNamespace(setColorScheme=lambda s: calls.append(s), unsetColorScheme=lambda: calls.append("unset"),
+                            colorSchemeChanged=SimpleNamespace(connect=lambda slot: None))
+    app = SimpleNamespace(styleHints=lambda: hints)
+    assert theme._follow_system_scheme(app, theme.LIGHT) == theme.LIGHT
+    assert theme._follow_system_scheme(app, theme.DARK) == theme.DARK
+    assert theme._follow_system_scheme(app, theme.SYSTEM) == theme.DARK  # no OS preference off-screen
+    assert calls == [Qt.ColorScheme.Light, Qt.ColorScheme.Dark, "unset"]
+
+
+def test_density_sets_control_and_row_heights(app, qtbot):
+    from PySide6.QtGui import QStandardItemModel
+    from PySide6.QtWidgets import QLineEdit, QPushButton, QTableView, QVBoxLayout, QWidget
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    lay = QVBoxLayout(host)
+    controls = [QPushButton("Rodar"), QLineEdit("x"), QComboBox(), QSpinBox()]
+    table = QTableView()
+    table.setModel(QStandardItemModel(3, 2))
+    for w in (*controls, table):
+        lay.addWidget(w)
+    host.show()
+    heights = {}
+    for density in (theme.COMPACT, theme.COMFORTABLE):
+        theme.apply(app, theme.DARK, 0, density)
+        m = theme.metrics()
+        assert m.density == density and m.control == m.line + (9 if density == theme.COMPACT else 13)
+        QApplication.processEvents()
+        host.adjustSize()
+        QApplication.processEvents()
+        for w in controls:
+            assert abs(w.height() - m.control) <= 1, f"{density}: {type(w).__name__} is {w.height()} px"
+        assert table.verticalHeader().defaultSectionSize() == m.row
+        heights[density] = m.control
+    assert heights[theme.COMPACT] == heights[theme.COMFORTABLE] - 4
+    theme.apply(app, theme.DARK, 0)  # no density given: the current one stays
+    assert theme.metrics().density == theme.COMFORTABLE
+
+
+def test_metrics_grow_with_the_font():
+    small, large = design.metrics_for(15), design.metrics_for(30)
+    assert large.control - small.control == 15 and large.row - small.row == 15
+    assert design.metrics_for(19).control == 32 and design.metrics_for(19, design.COMPACT).row == 24
+
+
+def test_type_scale_follows_the_body_size(app):
+    assert design.type_points("body", 11.5) == 11.5
+    assert design.type_points("display", 13) == 24 and design.type_points("caption", 13) == 11
+    theme.apply(app, theme.DARK, 15)
+    sheet = app.styleSheet()
+    assert f"QLabel#panelTitle {{ color: {theme.tokens().muted}; font-size: 15.0pt; font-weight: 600; }}" in sheet
+    assert "letter-spacing" not in sheet  # titles are sentence case, not spaced capitals
+
+
+def test_tables_and_trees_get_tabular_digits_and_follow_the_font_size(app, qtbot):
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import QTableView, QTreeView
+
+    table, tree, own = QTableView(), QTreeView(), QTreeView()
+    mono = QFont("monospace")
+    own.setFont(mono)
+    for w in (table, tree, own):
+        qtbot.addWidget(w)
+        w.show()
+    tnum = QFont.Tag("tnum")
+    for points in (11.5, 16):
+        theme.apply(app, theme.DARK, points)
+        QApplication.processEvents()
+        for w in (table, tree, table.horizontalHeader()):
+            assert w.font().featureValue(tnum) == 1 and w.font().pointSizeF() == points
+        assert own.font().featureValue(tnum) != 1  # a view with its own font keeps it
