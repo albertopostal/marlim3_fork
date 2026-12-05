@@ -99,15 +99,15 @@ def _close(window) -> None:
     from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QApplication
 
-    from ..ui.main_window import CLOSED, WINDOWS
+    from ..app.context import context
 
-    for w in list(WINDOWS) or [window]:
+    workspace = context().workspace
+    for w in list(workspace.windows) or [window]:
         for t in w.documents.all_tabs():
             t.docs.doc = None  # no unsaved-changes prompt
         w.close()
         w.deleteLater()
-    WINDOWS.clear()
-    CLOSED.clear()
+    workspace.clear()
     QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
@@ -124,9 +124,10 @@ def capture(out: Path, themes=THEMES, size=DEFAULT_SIZE, model: Path = DEFAULT_M
 
     from .. import __version__
     from ..core import i18n
-    from ..ui import tasks, theme
+    from ..ui import theme
     from ..ui.main_window import MainWindow
-    from ..ui.services import Services, set_services
+    from ..app.context import AppContext, install
+    from ..app.services import Services
 
     app = QApplication.instance()
     out = Path(out)
@@ -138,14 +139,14 @@ def capture(out: Path, themes=THEMES, size=DEFAULT_SIZE, model: Path = DEFAULT_M
         "font": None, "size": list(size), "scale": None, "model": model.name, "screens": [],
     }
     QStandardPaths.setTestModeEnabled(True)
-    tasks.bridge()
     i18n.set_language("pt-BR")
     try:
         for name in themes:
             with tempfile.TemporaryDirectory(prefix="marlim3-ui-shots-") as tmp:
                 tmp = Path(tmp)
                 prefs = QSettings(str(tmp / "prefs.ini"), QSettings.IniFormat)
-                set_services(Services(prefs, tmp / "storage", tmp / "settings.json"))
+                ctx = install(AppContext())  # a clean workspace and task pool per theme
+                ctx.set_services(Services(prefs, tmp / "storage", tmp / "settings.json", tasks=ctx.tasks))
                 theme.apply(app, name, 0)
                 window = MainWindow(prefs)
                 window.resize(*size)
@@ -170,7 +171,7 @@ def capture(out: Path, themes=THEMES, size=DEFAULT_SIZE, model: Path = DEFAULT_M
                             target.close()
                 finally:
                     _close(window)
-                    set_services(None)
+                    ctx.services.jobs.stop_all()
                 if not only or "gallery" in only:  # every component of the design system on one page
                     from .. import gallery
 

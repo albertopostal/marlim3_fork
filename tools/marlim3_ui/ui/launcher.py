@@ -19,11 +19,10 @@ from ..core import schema as schema_mod
 from ..core.i18n import tr
 from ..core.jsondoc import parse
 from ..core.settings import Engine
+from ..app.context import context
 from . import tasks
 from .services import services
 
-# Open windows register here so unsaved inputs can be detected across windows.
-OPEN_CONTROLLERS: list = []
 
 
 def _same(a: Path, b: Path) -> bool:
@@ -31,7 +30,7 @@ def _same(a: Path, b: Path) -> bool:
 
 
 def _save_dirty(window: QWidget, inputs: list[Path]) -> bool:
-    for ctl in list(OPEN_CONTROLLERS):
+    for ctl in list(context().workspace.controllers):
         doc = getattr(ctl, "doc", None)
         if doc is None or doc.path is None:
             continue

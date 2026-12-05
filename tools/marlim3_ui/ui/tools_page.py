@@ -80,7 +80,7 @@ class ConverterBox(QGroupBox):
             self.dest.setText(path if path.lower().endswith(".mr3") else path + ".mr3")
 
     def _tool_state(self) -> None:
-        busy = self.tool in self.svc.tool_cancel
+        busy = self.svc.tool_busy(self.tool)
         self.run_btn.setEnabled(not busy)
         self.cancel_btn.setVisible(busy)
 

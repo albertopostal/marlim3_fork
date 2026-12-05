@@ -54,10 +54,9 @@ class DocumentController(QObject):
         self._watch_timer = QTimer(self, singleShot=True, interval=250)
         self._watch_timer.timeout.connect(self._check_disk)
         self._suppress_watch = False
-        from .launcher import OPEN_CONTROLLERS
+        from ..app.context import context
 
-        OPEN_CONTROLLERS.append(self)
-        self.destroyed.connect(lambda *_: OPEN_CONTROLLERS.remove(self) if self in OPEN_CONTROLLERS else None)
+        context().workspace.add_controller(self)  # unsaved inputs are found across windows before a run
 
     # ---- drafts
 

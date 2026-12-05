@@ -23,9 +23,10 @@ from PySide6.QtCore import QEvent, QSettings, QStandardPaths, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from marlim3_ui.app import preferences as pref  # noqa: E402
+from marlim3_ui.app.context import AppContext, install  # noqa: E402
 from marlim3_ui.ui import document_tab, icons, main_window, single_instance, theme  # noqa: E402
-from marlim3_ui.ui.main_window import CLOSED, WINDOWS, MainWindow  # noqa: E402
-from marlim3_ui.ui.services import Services, services, set_services  # noqa: E402
+from marlim3_ui.ui.main_window import MainWindow, windows  # noqa: E402
+from marlim3_ui.ui.services import Services, services  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 DEMO = REPO / "demos" / "simplifiedProduction" / "producaoSimplificado.mr3"
@@ -39,19 +40,19 @@ def prefs(tmp_path):
     app.setApplicationName(f"shell-{tmp_path.name}")
     theme.apply(app, theme.DARK, 0, theme.COMFORTABLE)
     p = QSettings(str(tmp_path / "prefs.ini"), QSettings.IniFormat)
-    set_services(Services(p, tmp_path / "storage", tmp_path / "settings.json"))
-    CLOSED.clear()
+    ctx = install(AppContext())  # fresh windows, closed tabs and tasks per test
+    ctx.set_services(Services(p, tmp_path / "storage", tmp_path / "settings.json", tasks=ctx.tasks))
     yield p
     services().jobs.stop_all()
-    for w in list(WINDOWS):
+    for w in list(windows()):
         for t in w.documents.all_tabs():
             t.docs.doc = None
         w.close()
         w.deleteLater()
-    WINDOWS.clear()
+    ctx.workspace.clear()
     QApplication.sendPostedEvents(None, QEvent.DeferredDelete)  # no widgets left for the next restyle
-    CLOSED.clear()
-    set_services(None)
+    ctx.tasks.shutdown()
+    install(AppContext())  # nothing of this test reaches the next
 
 
 @pytest.fixture
@@ -62,7 +63,7 @@ def window(qtbot, prefs):
     w.resize(1400, 850)
     w.show()
     yield w
-    if w not in WINDOWS and shiboken6.isValid(w):  # closed by the test: the prefs teardown would miss it
+    if w not in windows() and shiboken6.isValid(w):  # closed by the test: the prefs teardown would miss it
         w.deleteLater()
 
 
@@ -151,7 +152,7 @@ def test_closing_a_clean_tab_needs_no_prompt(window, models, monkeypatch):
     window.open_path(models[1])
     assert window.close_tab(tab)
     assert not calls and window.documents.count() == 1
-    assert CLOSED == [str(models[0])]
+    assert main_window.context().workspace.closed == [str(models[0])]
 
 
 def test_closing_an_unsaved_tab_asks(window, models, monkeypatch):
@@ -193,7 +194,7 @@ def test_window_close_lists_every_unsaved_tab_once(window, models, monkeypatch):
     _answer(monkeypatch, "warning", QMessageBox.Cancel, calls)
     assert not window.close()
     assert len(calls) == 1 and "a.mr3" in calls[0][2] and "b.mr3" in calls[0][2]
-    assert window in WINDOWS
+    assert window in windows()
     _answer(monkeypatch, "warning", QMessageBox.SaveAll)
     assert window.close()
     assert not a.docs.doc.dirty and not b.docs.doc.dirty

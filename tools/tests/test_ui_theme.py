@@ -150,7 +150,7 @@ def _arrow_pixels(widget, background: str, width: int) -> int:
 def test_arrows_are_drawn_from_a_folder_with_spaces(app, qtbot, tmp_path, monkeypatch):
     folder = tmp_path / "Marlim3 UI" / "theme"
     folder.mkdir(parents=True)
-    monkeypatch.setattr(theme, "_image_folder", folder)
+    monkeypatch.setattr(theme.state(), "image_folder", folder)
     t = theme.apply(app, theme.DARK)
     assert all(Path(p).parent == folder for p in _stylesheet_images(app))
     combo, spin = QComboBox(), QSpinBox()
@@ -165,7 +165,7 @@ def test_arrows_are_drawn_from_a_folder_with_spaces(app, qtbot, tmp_path, monkey
 
 
 def test_a_damaged_image_is_rewritten(app, tmp_path, monkeypatch):
-    monkeypatch.setattr(theme, "_image_folder", tmp_path)
+    monkeypatch.setattr(theme.state(), "image_folder", tmp_path)
     t = theme.apply(app, theme.DARK)
     path = tmp_path / f"chevron-down-{t.muted.lstrip('#')}.svg"
     path.write_text("<svg", encoding="utf-8")

@@ -32,9 +32,10 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+from functools import cache
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QStandardPaths, Qt, Signal
+from PySide6.QtCore import QCoreApplication, QObject, QStandardPaths, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication
 
@@ -47,41 +48,62 @@ log = logging.getLogger(__name__)
 
 
 
-_mode = SYSTEM  # the theme chosen: SYSTEM, DARK or LIGHT
-_current = DARK_TOKENS
-_metrics = metrics_for(19)
-_watching_system = False
-_applying = False  # scheme changes signalled while apply() runs are its own
-
-
-class _Notifier(QObject):
-    """``changed`` after the theme was re-applied because the operating system's scheme changed."""
+class ThemeState(QObject):
+    """The theme in force: one per application (``context().theme``), since it mirrors the
+    application's stylesheet. ``changed`` fires after the theme was re-applied because the
+    operating system's scheme changed."""
 
     changed = Signal()
 
+    def __init__(self, parent: QObject | None = None):
+        super().__init__(parent)
+        self.mode = SYSTEM  # the theme chosen: SYSTEM, DARK or LIGHT
+        self.current: Tokens = DARK_TOKENS
+        self.metrics: Metrics = metrics_for(19)
+        self.watching_system = False
+        self.applying = False  # scheme changes signalled while apply() runs are its own
+        self.system_points: float | None = None
+        self.points: float = BASE_POINTS
+        self.app_style = None  # the AppStyle installed by apply()
+        self.points_choice = None  # the font size asked for (0/None: the default)
+        self.image_folder: Path | None = None
 
-_notifier: _Notifier | None = None
+
+@cache
+def _defaults() -> ThemeState:
+    """Read-only defaults before a QApplication exists (nothing can be applied then)."""
+    return ThemeState()
 
 
-def notifier() -> _Notifier:
-    global _notifier
-    if _notifier is None:
-        _notifier = _Notifier()
-    return _notifier
+def state() -> ThemeState:
+    """The application's theme state (``context().theme``), made on first use."""
+    if QCoreApplication.instance() is None:
+        return _defaults()
+    from ..app.context import context
+
+    ctx = context()
+    if ctx.theme is None:
+        ctx.theme = ThemeState(ctx)
+    return ctx.theme
+
+
+def notifier() -> ThemeState:
+    """What emits ``changed`` when the OS scheme re-themes the application."""
+    return state()
 
 
 def tokens() -> Tokens:
-    return _current
+    return state().current
 
 
 def metrics() -> Metrics:
     """Component sizes for the current density and font size."""
-    return _metrics
+    return state().metrics
 
 
 def mode() -> str:
     """The theme chosen: ``SYSTEM``, ``DARK`` or ``LIGHT``."""
-    return _mode
+    return state().mode
 
 
 def mode_name(value) -> str:
@@ -104,7 +126,7 @@ def resolve(value) -> str:
 def _follow_system_scheme(app: QApplication, value: str) -> str:
     """The theme to show for mode ``value``. Native parts (the Windows 11 title bar…) follow an explicit
     choice; in SYSTEM mode the OS scheme is read, and its changes are watched."""
-    global _watching_system
+    st = state()
     hints = app.styleHints()
     if hints is not None and value == SYSTEM:
         hints.unsetColorScheme()  # an earlier explicit choice would hide the operating system's scheme
@@ -112,19 +134,22 @@ def _follow_system_scheme(app: QApplication, value: str) -> str:
     if hints is not None:
         if value != SYSTEM:
             hints.setColorScheme(Qt.ColorScheme.Light if shown == LIGHT else Qt.ColorScheme.Dark)
-        if not _watching_system:
-            _watching_system = True
+        if not st.watching_system:
+            st.watching_system = True
             hints.colorSchemeChanged.connect(_system_scheme_changed)
     return shown
 
 
 def _system_scheme_changed(_scheme=None) -> None:
     app = QApplication.instance()
-    if app is None or _applying or _mode != SYSTEM or resolve(SYSTEM) == _current.name:
+    if app is None:
         return
-    apply(app, SYSTEM, _points_choice, _metrics.density)
-    log.info("the system colour scheme changed; theme %s", _current.name)
-    notifier().changed.emit()
+    st = state()
+    if st.applying or st.mode != SYSTEM or resolve(SYSTEM) == st.current.name:
+        return
+    apply(app, SYSTEM, st.points_choice, st.metrics.density)
+    log.info("the system colour scheme changed; theme %s", st.current.name)
+    st.changed.emit()
 
 
 def _palette(t: Tokens) -> QPalette:
@@ -157,20 +182,16 @@ MIN_SYSTEM_POINTS = 9.5  # a smaller system font is raised to this
 DEFAULT_EXTRA = 2.0  # the default interface font is 2 points above the system one
 FONT_MIN, FONT_MAX = 8, 24
 FONT_SIZES = (8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24)
-_system_points: float | None = None
-_points: float = BASE_POINTS
-_app_style = None  # the AppStyle installed by apply()
-_points_choice = None  # the font size asked for (0/None: the default)
 
 
 def _px(n: int) -> int:
     """Pixel sizes in the stylesheet follow the chosen font size."""
-    return round(n * _points / BASE_POINTS)
+    return round(n * state().points / BASE_POINTS)
 
 
 def type_font(role: str) -> str:
     """The stylesheet declarations of type role ``role`` (``caption``… ``display``), at the current size."""
-    return f"font-size: {type_points(role, _points)}pt; font-weight: {TYPE_SCALE[role][1]};"
+    return f"font-size: {type_points(role, state().points)}pt; font-weight: {TYPE_SCALE[role][1]};"
 
 
 def indicator_px() -> int:
@@ -179,7 +200,6 @@ def indicator_px() -> int:
 
 
 _CHEVRONS = {"down": "M4 6 L8 10 L12 6", "up": "M4 10 L8 6 L12 10"}
-_image_folder: Path | None = None
 
 
 def chevron_svg(direction: str, color: str) -> str:
@@ -193,8 +213,8 @@ def chevron_svg(direction: str, color: str) -> str:
 
 def image_folder() -> Path:
     """Where the stylesheet's images are written: the user's cache folder, else a temporary one."""
-    global _image_folder
-    if _image_folder is None or not _image_folder.is_dir():
+    st = state()
+    if st.image_folder is None or not st.image_folder.is_dir():
         cache = QStandardPaths.writableLocation(QStandardPaths.CacheLocation)
         try:
             if not cache:
@@ -203,8 +223,8 @@ def image_folder() -> Path:
             folder.mkdir(parents=True, exist_ok=True)
         except OSError:
             folder = Path(tempfile.mkdtemp(prefix="marlim3-ui-theme-"))
-        _image_folder = folder
-    return _image_folder
+        st.image_folder = folder
+    return st.image_folder
 
 
 def _image(name: str, svg: str) -> str:
@@ -241,7 +261,7 @@ def _status_chip_rules(t: Tokens) -> str:
 
 
 def _stylesheet(t: Tokens, arrows: dict[str, str]) -> str:
-    a, m = arrows, _metrics
+    a, m = arrows, state().metrics
     return _status_chip_rules(t) + f"""
 QWidget {{ color: {t.text}; }}
 QMainWindow, QDialog {{ background: {t.bg}; }}
@@ -472,7 +492,7 @@ def font_points(choice=None) -> float:
 
 def default_points() -> float:
     """The default size: the system font (at least 9.5 pt) plus 2 points."""
-    return max(MIN_SYSTEM_POINTS, _system_points or MIN_SYSTEM_POINTS) + DEFAULT_EXTRA
+    return max(MIN_SYSTEM_POINTS, state().system_points or MIN_SYSTEM_POINTS) + DEFAULT_EXTRA
 
 
 def apply(app: QApplication, name: str = SYSTEM, font_size=None, density=None) -> Tokens:
@@ -482,29 +502,30 @@ def apply(app: QApplication, name: str = SYSTEM, font_size=None, density=None) -
 
     from .style import AppStyle, refresh_tabular_figures
 
-    global _current, _system_points, _points, _app_style, _mode, _metrics, _points_choice, _applying
-    if _system_points is None:
-        _system_points = app.font().pointSizeF()
-    _mode = mode_name(name)
-    _applying = True
+    st = state()
+    if st.system_points is None:
+        st.system_points = app.font().pointSizeF()
+    st.mode = mode_name(name)
+    st.applying = True
     try:
-        shown = _follow_system_scheme(app, _mode)
+        shown = _follow_system_scheme(app, st.mode)
     finally:
-        _applying = False
-    _current = tokens_for(shown)
-    _points_choice = font_size
-    _points = font_points(font_size)
+        st.applying = False
+    st.current = tokens_for(shown)
+    st.points_choice = font_size
+    st.points = font_points(font_size)
     font = app.font()
-    font.setPointSizeF(_points)
+    font.setPointSizeF(st.points)
     app.setFont(font)
-    _metrics = metrics_for(QFontMetrics(font).height(), density_name(density if density else _metrics.density))
-    if _app_style is None or not isValid(_app_style):  # installed once: it reads the tokens when drawing
-        _app_style = AppStyle()
-        app.setStyle(_app_style)  # the application owns it from here on
-    app.setPalette(_palette(_current))
-    app.setStyleSheet(_stylesheet(_current, _arrows(_current)))
+    st.metrics = metrics_for(QFontMetrics(font).height(),
+                             density_name(density if density else st.metrics.density))
+    if st.app_style is None or not isValid(st.app_style):  # installed once: it reads the tokens when drawing
+        st.app_style = AppStyle()
+        app.setStyle(st.app_style)  # the application owns it from here on
+    app.setPalette(_palette(st.current))
+    app.setStyleSheet(_stylesheet(st.current, _arrows(st.current)))
     refresh_tabular_figures()
-    return _current
+    return st.current
 
 
 def mono_font() -> QFont:

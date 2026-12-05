@@ -29,7 +29,7 @@ def app(qapp, tmp_path):
     qapp.setOrganizationName("Marlim3Test")
     qapp.setApplicationName(f"shots-{tmp_path.name}")
     yield qapp
-    main_window.WINDOWS.clear()
+    main_window.context().workspace.clear()
 
 
 def test_screens_are_saved_with_a_manifest(app, tmp_path):
@@ -46,7 +46,7 @@ def test_screens_are_saved_with_a_manifest(app, tmp_path):
     assert saved["size"] == [1280, 800] and saved["model"] == screenshots.DEFAULT_MODEL.name
     assert [s["screen"] for s in saved["screens"]] == ["start", "tramo", "error-dialog"]
     assert all(v > 0 for v in saved["minimumSizeHint"])
-    assert i18n.language() == language and not main_window.WINDOWS  # nothing left behind
+    assert i18n.language() == language and not main_window.windows()  # nothing left behind
 
 
 def test_screen_names_are_unique():
