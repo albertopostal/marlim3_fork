@@ -290,9 +290,9 @@ def test_two_engines_write_sibling_folders(window, model, tmp_path, qtbot):  # A
 def test_batch_tab_adds_without_duplicates_and_status_filter(window, model, tmp_path, qtbot):
     sim = window.simulation
     services().add_to_batch([model, model, tmp_path / "missing.mr3"])
-    assert sim.batch_list.count() == 1
-    sim.batch_list.item(0).setSelected(True)
-    sim._remove_selected()
+    assert sim.vm.batch.rowCount() == 1
+    sim.batch_list.selectAll()
+    sim.batch_panel.remove_selected()
     assert services().batch() == []
     assert sim.filter.currentData() == "runningOrFailed"
 
@@ -310,7 +310,7 @@ def test_logs_tab_reads_job_logs(window, model, tmp_path, qtbot):
     window.simulation.show_log(started[0].id)
     assert window.simulation.log_file.count() >= 1
     window.simulation.log_filter.setText("OK")
-    window.simulation._refresh_log()
+    window.simulation.log_panel.refresh()
     assert "ok" in window.simulation.log_view.toPlainText()
 
 

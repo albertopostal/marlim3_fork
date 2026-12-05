@@ -1,0 +1,159 @@
+"""View-models of ``app/viewmodels/`` against a fake ``Services``: no widgets, no engine.
+
+Run: ``uv run --group ui --group dev pytest tools/tests/test_ui_viewmodels.py``
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtCore import QObject, Signal  # noqa: E402
+
+from marlim3_ui.app.viewmodels.simulation import (  # noqa: E402
+    COLUMNS, JobIdRole, RunningRole, SimulationViewModel, StateRole, elapsed,
+)
+from marlim3_ui.core.jobs import Job, path_key  # noqa: E402
+
+
+class FakeJobs:
+    def __init__(self):
+        self.jobs: dict[str, Job] = {}
+        self.stopped: list[str] = []
+
+    def active_inputs(self):
+        return {path_key(Path(j.input)) for j in self.jobs.values() if j.state in ("pending", "running")}
+
+    def active_for(self, path):
+        return [j for j in self.jobs.values() if path_key(Path(j.input)) == path_key(path)
+                and j.state in ("pending", "running")]
+
+    def visible(self):
+        return sorted((j for j in self.jobs.values() if not j.hidden), key=lambda j: j.id)
+
+    def stop(self, job_id):
+        self.stopped.append(job_id)
+
+    def tail(self, _job_id, _channel):
+        return ""
+
+
+class FakeServices(QObject):
+    batchChanged = Signal()
+    jobsChanged = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        self.jobs = FakeJobs()
+        self.files: list[str] = []
+
+    def batch(self):
+        return list(self.files)
+
+    def add_to_batch(self, files):
+        new = [str(f) for f in files if Path(f).is_file() and str(f) not in self.files]
+        self.files += new
+        self.batchChanged.emit()
+        return len(new)
+
+    def remove_from_batch(self, f):
+        self.files.remove(str(f))
+        self.batchChanged.emit()
+
+
+def _job(job_id, path, state, started="2026-12-05T10:00:00", finished=None):
+    return Job(job_id, str(path), "/tmp/out", {"id": "a", "name": "A"}, state=state, startedAt=started,
+               finishedAt=finished)
+
+
+@pytest.fixture
+def svc():
+    return FakeServices()
+
+
+@pytest.fixture
+def cases(tmp_path):
+    files = []
+    for name in ("a.mr3", "b.mr3", "c.json"):
+        (tmp_path / name).write_text("{}")
+        files.append(tmp_path / name)
+    (tmp_path / "notes.txt").write_text("")
+    return files
+
+
+def test_elapsed_formats_minutes_and_hours():
+    done = _job("1", "/x.mr3", "completed", finished="2026-12-05T10:02:03")
+    assert elapsed(done) == "2:03"
+    running = _job("2", "/x.mr3", "running")
+    assert elapsed(running, now=datetime(2026, 12, 5, 11, 2, 3)) == "1:02:03"
+    assert elapsed(_job("3", "/x.mr3", "pending", started=None)) == ""
+    assert elapsed(_job("4", "/x.mr3", "failed")) == ""  # ended without a finish time
+    assert elapsed(_job("5", "/x.mr3", "completed", started="nonsense")) == ""
+
+
+def test_case_buttons_follow_the_case_and_its_runs(svc, cases):
+    vm = SimulationViewModel(svc)
+    seen = []
+    vm.changed.connect(lambda: seen.append(1))
+    assert not vm.can_run_case() and not vm.can_stop_case()
+    vm.set_case(f"  {cases[0]}  ")
+    assert vm.can_run_case() and not vm.can_stop_case() and seen
+    assert vm.case_path() == (cases[0], "")
+    vm.set_case(str(cases[0].with_name("missing.mr3")))
+    assert vm.case_path()[0] is None and vm.case_path()[1]
+    vm.set_case(str(cases[0]))
+    svc.jobs.jobs["j"] = _job("j", cases[0], "running")
+    assert vm.can_stop_case()
+    vm.stop_inputs([vm.case])
+    assert svc.jobs.stopped == ["j"]
+
+
+def test_batch_add_folders_typed_paths_and_remove(svc, cases, tmp_path):
+    vm = SimulationViewModel(svc)
+    assert not vm.can_run_batch()
+    assert vm.add([tmp_path]) == (3, 3)  # the folder's models, not the text file
+    assert vm.batch.rowCount() == 3 and vm.can_run_batch()
+    assert vm.add([cases[0]]) == (0, 1)  # already there
+    assert vm.add_typed_path(str(tmp_path / "notes.txt"))  # an error message
+    vm.remove([cases[1]])
+    assert [vm.batch.index(i).data() for i in range(vm.batch.rowCount())] == ["a.mr3", "c.json"]
+    assert not vm.can_stop_batch()
+    svc.jobs.jobs["j"] = _job("j", cases[2], "running")
+    svc.jobsChanged.emit(None)
+    assert vm.can_stop_batch()
+    assert vm.batch.index(1).data(RunningRole) and not vm.batch.index(0).data(RunningRole)
+    existing, missing = vm.batch_files()
+    assert existing == [cases[0], cases[2]] and missing == []
+
+
+def test_runs_are_filtered_and_carry_their_state(svc, cases):
+    vm = SimulationViewModel(svc)
+    for i, state in enumerate(("running", "failed", "completed")):
+        svc.jobs.jobs[f"j{i}"] = _job(f"j{i}", cases[i], state, finished=None if state == "running"
+                                      else "2026-12-05T10:00:05")
+    svc.jobsChanged.emit(None)
+    vm.runs.set_filter("all")
+    assert vm.runs.rowCount() == 3 and vm.runs.columnCount() == len(COLUMNS)
+    vm.runs.set_filter("runningOrFailed")
+    ids = {vm.runs.index(r, 0).data(JobIdRole) for r in range(vm.runs.rowCount())}
+    assert ids == {"j0", "j1"}
+    vm.runs.set_filter("completed")
+    assert vm.runs.rowCount() == 1
+    row = vm.runs.index(0, COLUMNS.index("state"))
+    icon, role, key = row.data(StateRole)
+    assert icon and role and key
+    assert vm.runs.index(0, COLUMNS.index("elapsed")).data() == "0:05"
+    assert vm.runs.row_of("j2") == 0 and vm.runs.row_of("j0") == -1
+
+
+def test_log_files_put_the_engine_log_first(tmp_path):
+    for name in ("z.txt", "stderr.log", "simulacao.log", "data.csv"):
+        (tmp_path / name).write_text("linha OK\noutra\n")
+    job = Job("j", "/x.mr3", str(tmp_path), {"id": "a", "name": "A"})
+    names = [p.name for p in SimulationViewModel.log_files(job)]
+    assert names == ["simulacao.log", "stderr.log", "z.txt"]
+    assert SimulationViewModel.log_text(tmp_path / "z.txt", "ok") == "linha OK"
