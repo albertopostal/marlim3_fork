@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from .ui.live import Themed, broadcast_theme
 from .core import results as results_mod
 from .ui import icons, theme
 from .ui.components import (
@@ -88,7 +89,7 @@ def _caption(text: str) -> QLabel:
     return QLabel(text, objectName="caption")
 
 
-class Gallery(QMainWindow):
+class Gallery(Themed, QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Marlim 3 — design system")
@@ -114,7 +115,6 @@ class Gallery(QMainWindow):
         self.scroll.setWidget(self.content)
         outer.addWidget(self.scroll, 1)
         self.setCentralWidget(root)
-        theme.notifier().changed.connect(self.apply_theme)
 
     # ---- live controls
 
@@ -146,10 +146,9 @@ class Gallery(QMainWindow):
         app = QApplication.instance()
         theme.apply(app, name if name is not None else theme.mode(), font_size if font_size is not None
                     else self.font_ctl.currentData(), density or theme.metrics().density)
-        self.apply_theme()
+        broadcast_theme()
 
     def apply_theme(self) -> None:
-        self.chart.apply_theme()
         self._draw_chart()
         self.content.update()
         for w in self.content.findChildren(QWidget):

@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from .live import Retranslatable, Themed, broadcast_language, broadcast_theme
 from .. import __version__
 from ..app import preferences as pref
 from ..app.context import context
@@ -85,15 +86,7 @@ def find_tab(path: Path) -> tuple[MainWindow, DocumentTab] | None:
     return None
 
 
-def theme_changed() -> None:
-    """Restyle every window after the theme, font size or density changed (or the OS scheme did)."""
-    for w in windows():
-        for name, action in getattr(w, "theme_actions", {}).items():
-            action.setChecked(name == theme.mode())
-        w.apply_theme()
-
-
-class ActivityBar(QFrame):
+class ActivityBar(Themed, QFrame):
     """Slim vertical navigation: one icon per page, the settings at the bottom."""
 
     def __init__(self, parent: QWidget | None = None):
@@ -127,7 +120,7 @@ class ActivityBar(QFrame):
             b.setIcon(icon(self.icons[name], color="text_subtle", active="text"))
 
 
-class StartPage(QWidget):
+class StartPage(Retranslatable, QWidget):
     """Shown when no model is open: open, add results and the recent files."""
 
     def __init__(self, window: MainWindow):
@@ -207,7 +200,7 @@ class StartPage(QWidget):
         super().showEvent(e)
 
 
-class MainWindow(QMainWindow):
+class MainWindow(Retranslatable, Themed, QMainWindow):
     def __init__(self, prefs: Preferences | QSettings | None = None):
         super().__init__()
         self.prefs = Preferences.of(prefs) if prefs is not None else services().prefs
@@ -303,10 +296,6 @@ class MainWindow(QMainWindow):
             self._fit_to_screen()
         self.show_page("simulation")  # without a document the window opens on Simulação
         self._update_all()
-        notifier = theme.notifier()
-        if not notifier.property("windowsFollow"):  # once: the OS scheme changed while following the system
-            notifier.changed.connect(theme_changed)
-            notifier.setProperty("windowsFollow", True)
         self.workspace.add_window(self)
 
     def _fit_to_screen(self) -> None:
@@ -684,14 +673,12 @@ class MainWindow(QMainWindow):
         self.problems_btn.setToolTip(tr("bottom.toggleProblems"))
         self.run_btn.setText(tr("bar.run"))
         self.stop_btn.setText(tr("bar.stop"))
-        self.start.retranslate()
         self._apply_icons()
 
     def _apply_icons(self) -> None:
         self.run_btn.setIcon(icon("run", "success", active="success"))
         self.stop_btn.setIcon(icon("stop", "error", active="error"))
         self.problems_btn.setIcon(icon("warning", "warning", active="warning"))
-        self.activity.apply_theme()
 
     # ---- tabs
 
@@ -1020,30 +1007,24 @@ class MainWindow(QMainWindow):
     def _reapply_theme(self) -> None:
         theme.apply(QApplication.instance(), self.prefs.get(pref.THEME), self.prefs.get(pref.FONT_SIZE),
                     self.prefs.get(pref.DENSITY))
-        theme_changed()
+        broadcast_theme()  # every window and widget restyles itself
 
     def apply_theme(self) -> None:
+        for name, action in getattr(self, "theme_actions", {}).items():
+            action.setChecked(name == theme.mode())
         self._apply_icons()
         self.settings_page._fill_appearance()  # the menu and Preferências show the same choice
-        for t in self.documents.all_tabs():
-            t.apply_theme()
-        self.results.apply_theme()
         self.bottom.problems.refresh()
         self._update_toolbar()
 
     def set_language(self, code: str) -> None:
         i18n.set_language(code)
         self.prefs.set(pref.LANGUAGE, code)
-        for w in windows():
-            w._retranslate()
+        broadcast_language()  # every window and widget relabels itself
 
-    def _retranslate(self) -> None:
+    def retranslate(self) -> None:
         self._build_menus()
         self._retranslate_chrome()
-        for t in self.documents.all_tabs():
-            t.retranslate()
-        for page in (self.simulation, self.results, self.tools, self.preferences, self.bottom):
-            page.retranslate()
         self._update_all()
 
     def copy_diagnostics(self) -> None:

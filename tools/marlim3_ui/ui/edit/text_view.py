@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QMenu, QPlainTextEdit, QPushButton, QTextEdit, QToolTip, QVBoxLayout, QWidget,
 )
 
+from ..live import Themed
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
 from ...core.jsondoc import Node, parse
@@ -94,7 +95,7 @@ def node_at(root: Node | None, offset: int) -> Node | None:
         node = nxt
 
 
-class TextView(QWidget):
+class TextView(Themed, QWidget):
     def __init__(self, controller, parent: QWidget | None = None):
         super().__init__(parent)
         self.controller = controller

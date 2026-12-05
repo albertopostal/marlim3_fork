@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QTableView, QTabWidget, QTreeView, QVBoxLayout, QWidget,
 )
 
+from .live import Retranslatable, Themed
 from ..app import preferences as pref
 from ..core import dat
 from ..core import results as results_mod
@@ -200,7 +201,7 @@ def _default_variable(names: list[str]) -> list[str]:
 # ---------------------------------------------------------------- page
 
 
-class ResultsPage(QWidget):
+class ResultsPage(Retranslatable, Themed, QWidget):
     def __init__(self, docs, window, parent: QWidget | None = None):
         super().__init__(parent)
         self.docs = docs
@@ -466,17 +467,13 @@ class ResultsPage(QWidget):
         for i, k in enumerate(("results.tab.trends", "results.tab.profiles", "results.tab.summary")):
             self.tabs.setTabText(i, tr(k))
         self.cases_panel.set_title(tr("results.cases"))
-        for v in (self.trends, self.profiles, self.summary):
-            v.retranslate()
         self._render_cases()
 
     def apply_theme(self) -> None:
-        for v in (self.trends, self.profiles, self.summary):
-            v.apply_theme()
-        self.update_views()
+        self.update_views()  # the charts restyle themselves; the curves are redrawn in the new colours
 
 
-class _ChartTab(QWidget):
+class _ChartTab(Retranslatable, QWidget):
     """Common layout: chart (+ details below) on the left, the Controles panel on the right.
 
     Tendências and Perfis can plot Produção and Serviço together: on one chart
@@ -669,8 +666,6 @@ class _ChartTab(QWidget):
 
     def retranslate(self) -> None:
         self.controls_panel.set_title(tr("results.controls"))
-        for box in self.boxes.values():
-            box.retranslate()
         if self.options_panel is not None:
             self.options_panel.set_title(tr("results.options"))
         for label, key in self.option_labels:
@@ -680,10 +675,6 @@ class _ChartTab(QWidget):
         self.markers.setText(tr("results.markers"))
         for i, key in enumerate(DISPLAYS):
             self.display.setItemText(i, tr("results.display." + key))
-
-    def apply_theme(self) -> None:
-        self.plot.apply_theme()
-        self.plot2.apply_theme()
 
     def variables_list(self) -> QListWidget:
         return _variables_list()
@@ -748,7 +739,7 @@ def _form() -> QFormLayout:
     return form
 
 
-class LinePane(Panel):
+class LinePane(Retranslatable, Panel):
     """One line (Produção or Serviço): filter, variables and (Tendências) position.
 
     Selecting variables draws the line; clearing the selection hides it.

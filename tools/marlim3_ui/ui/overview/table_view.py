@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QTableView, QVBoxLayout, QWidget,
 )
 
+from ..live import Retranslatable
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
 from ...core.jsondoc import Node
@@ -347,7 +348,7 @@ class _Table(QTableView):
         super().keyPressEvent(event)
 
 
-class TablePanel(Panel):
+class TablePanel(Retranslatable, Panel):
     def __init__(self, controller, parent: QWidget | None = None, compact_help: bool = True):
         super().__init__(tr("table.title"), parent)
         self.controller = controller
@@ -448,7 +449,6 @@ class TablePanel(Panel):
             b.setAccessibleName(tr(k))
         self.copy_btn.setText(tr("table.copy"))
         self.paste_btn.setText(tr("table.paste"))
-        self.help.retranslate()
         self.refresh()
 
     # ---- refresh

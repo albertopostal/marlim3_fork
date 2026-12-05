@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QStyleOptionComboBox, QStylePainter, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
 )
 
+from .live import Retranslatable
 from ..core import jsonpointer as jp
 from ..core.i18n import tr
 from ..core.schema import PropertyHelp
@@ -329,7 +330,7 @@ class Banner(QFrame):
         self.show()
 
 
-class HelpCard(QFrame):
+class HelpCard(Retranslatable, QFrame):
     """Compact help for the selected object/cell (spec §5.5, Overview)."""
 
     def __init__(self, parent: QWidget | None = None):

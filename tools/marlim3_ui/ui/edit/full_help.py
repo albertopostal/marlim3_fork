@@ -15,6 +15,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyMod
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableView, QVBoxLayout, QWidget
 
+from ..live import Retranslatable
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
 from ...core.presentation import format_cell
@@ -152,7 +153,7 @@ class HelpModel(QAbstractTableModel):
 COMPACT_COLUMNS = (0, 1, 6, 4, 5)  # property, type, unit, default, description; the rest in the tooltip
 
 
-class FullHelpPanel(Panel):
+class FullHelpPanel(Retranslatable, Panel):
     """The schema documentation table. ``compact`` keeps property/type/unit for a narrow side panel."""
 
     def __init__(self, controller, parent: QWidget | None = None, compact: bool = False):

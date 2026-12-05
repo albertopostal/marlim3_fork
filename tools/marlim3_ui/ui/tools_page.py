@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QTreeView, QVBoxLayout, QWidget,
 )
 
+from .live import Retranslatable
 from ..core import converters
 from ..core import results as results_mod
 from ..core.i18n import tr
@@ -357,7 +358,7 @@ TOOLS = (("mr2", "conv.mr2.title"), ("flowedit", "conv.flowedit.title"), ("tplpp
          ("generator", "tools.tab.generator"))
 
 
-class ToolsPage(QWidget):
+class ToolsPage(Retranslatable, QWidget):
     """Master-detail: the tool list on the left, the selected tool on the right."""
 
     def __init__(self, docs, window, parent: QWidget | None = None):
@@ -419,4 +420,3 @@ class ToolsPage(QWidget):
 
     def retranslate(self) -> None:
         self.retranslate_nav()
-        self.generator.retranslate()

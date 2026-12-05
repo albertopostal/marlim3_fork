@@ -7,6 +7,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTreeView, QVBoxLayout, QWidget
 
+from ..live import Retranslatable
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
 from ...core.jsondoc import Node
@@ -163,7 +164,7 @@ class _Filter(QSortFilterProxyModel):
         self.setFilterKeyColumn(0)
 
 
-class TreePanel(Panel):
+class TreePanel(Retranslatable, Panel):
     MAX_FILTER_EXPAND = 2000
     revealing = Signal()  # about to reveal a node: hidden containers should show the tree
 
