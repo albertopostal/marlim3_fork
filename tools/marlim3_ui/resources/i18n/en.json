@@ -1,5 +1,9 @@
 {
   "about.text": "Graphical interface for the Marlim 3 multiphase flow simulator.",
+  "activity.cancel": "Cancel",
+  "activity.count": "{count} running",
+  "activity.empty": "Nothing running",
+  "activity.title": "Activity",
   "ambient.TEC": "TEC",
   "ambient.calorEspecificoExterno": "External specific heat",
   "ambient.diametroInterno": "Inner diameter",
@@ -563,6 +567,7 @@
   "status.absent": "Simulation pending",
   "status.cancelled": "Simulation cancelled",
   "status.completed": "Simulation completed",
+  "status.cursor": "Ln {line}, Col {column}",
   "status.empty": "Folder exists without results",
   "status.engine": "Engine: {name}",
   "status.error": "Could not check results: {error}",

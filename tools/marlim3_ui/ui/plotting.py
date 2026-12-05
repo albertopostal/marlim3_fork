@@ -95,7 +95,9 @@ def _paint_plot(item, device, width: int, height: int) -> None:
 
 def report(parent: QWidget, message: str) -> None:
     win = parent.window()
-    if hasattr(win, "statusBar"):
+    if hasattr(win, "notify"):
+        win.notify(message)  # a toast over the window
+    elif hasattr(win, "statusBar"):
         win.statusBar().showMessage(message, 8000)
 
 

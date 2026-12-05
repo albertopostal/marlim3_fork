@@ -1,5 +1,9 @@
 {
   "about.text": "Interface gráfica do simulador de escoamento multifásico Marlim 3.",
+  "activity.cancel": "Cancelar",
+  "activity.count": "{count} em andamento",
+  "activity.empty": "Nada em andamento",
+  "activity.title": "Atividade",
   "ambient.TEC": "TEC",
   "ambient.calorEspecificoExterno": "Calor específico externo",
   "ambient.diametroInterno": "Diâmetro interno",
@@ -563,6 +567,7 @@
   "status.absent": "Simulação pendente",
   "status.cancelled": "Simulação cancelada",
   "status.completed": "Simulação concluída",
+  "status.cursor": "Lin {line}, Col {column}",
   "status.empty": "Pasta existente sem resultados",
   "status.engine": "Motor: {name}",
   "status.error": "Erro ao verificar resultados: {error}",

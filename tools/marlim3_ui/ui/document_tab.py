@@ -113,6 +113,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
     titleChanged = Signal()  # name, unsaved marker or path changed
     remember = Signal(object)  # Path to add to the recent files
     panelToggled = Signal(str, bool)  # "explorer" | "inspector", visible
+    viewChanged = Signal(str)  # the view now shown
 
     def __init__(self, prefs: Preferences | QSettings | None = None, parent: QWidget | None = None):
         super().__init__(parent)
@@ -305,6 +306,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.panels_btn.setVisible(bool(VIEW_PANES.get(name)))
         if name == "text":
             self.text.reveal(self.docs.selection)
+        self.viewChanged.emit(name)
 
     def current_view(self) -> str:
         return VIEWS[self.views.currentIndex()]
@@ -498,8 +500,8 @@ class DocumentTab(Retranslatable, Themed, QWidget):
 
     def _notice(self, message: str) -> None:
         win = self.window()
-        if hasattr(win, "statusBar"):
-            win.statusBar().showMessage(message, 8000)
+        if hasattr(win, "notify"):
+            win.notify(message)  # a toast: the status bar holds state, not messages
         if self.banner.isVisible() and self.banner.property("kind") == "info":
             self.banner.hide()
 
