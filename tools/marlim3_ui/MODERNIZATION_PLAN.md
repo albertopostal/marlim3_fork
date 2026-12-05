@@ -551,3 +551,52 @@ Left for later phases:
   imports no `QtWidgets`.
 - A Preferências › Atalhos page could edit the shortcuts; command ids are stable for that.
 
+
+### Phase 3: done
+
+| Item | Where |
+|---|---|
+| Command bar | `ui/shell/command_bar.py`: one row with the file commands (icons, tooltips with shortcuts), the breadcrumb of the selected JSON path (each level selects that node), the window's engine, **Rodar ▾** (`run_menu.py`), Interromper, the status chip with its results menu, and the palette button. The Tramo bar and the old top bar are gone. |
+| View switcher in the tab strip | `DocumentTab.view_bar` sits in the tab widget's corner (`DocumentTabWidget`), follows the current tab and moves with a detached tab. |
+| Status bar | `ui/shell/status_bar.py`: problems, Activity, line and column (Texto only), engine. State only: notices are toasts, errors banners. |
+| Activity popover | `ui/shell/activity.py`: a spinner and count while anything runs; the popover lists simulations (stop), lock-holding operations such as TPL/PPL, conversions and case generation (cancel, last progress message), and titled background tasks (progress bar, cancel when cancellable). |
+| Command palette | `ui/shell/palette.py` and `app/palette.py` (ranking, tested without widgets): Ctrl+K for tabs, recent files, enabled commands and the current model's JSON paths; Ctrl+Shift+P for commands (`>`); `/` or `@` for paths. Fuzzy, case- and accent-insensitive. |
+| Responsive Tramo | `ui/overview/responsive.py`: three columns from 1600 px; 1200–1599 px Ajuda Contextual in a drawer (rail on the right edge, ▥ menu, Ctrl+Alt+B; Esc closes); below 1200 px the columns are tabs (Gráfico / Modelo). `PaneSplitter.detach/attach` keep the toggles and menus working while the pane is in the drawer. The XY/workbench split is remembered per width class. |
+| Small screens | Panes in a vertical `PaneSplitter` scroll their body instead of adding their minimums up: the window's minimum height went from 779 to 526 px. Minimum window 1024×640. |
+| Séries picker | `ui/components/multi_select.py`: Ambiente's nine checkboxes are one **Séries ▾** menu (stays open while ticking; ambient, then walls) with removable chips. |
+| Start page | `ui/shell/start_page.py`: recent files with folder, date and pin (pins stay when a file leaves the recent list); one card per demo folder (six, then *Todos os demos…*); the engine card; `drop_overlay.py` lights the window up while files are dragged over it. |
+| `MainWindow` split | `main_window.py` assembles the window (255 lines). Behaviour: `ui/shell/tab_host.py` (tabs, panels, detach), `command_targets.py` (what the commands run, `state()`), `window_rules.py` (session, closing and quitting, drops, app-wide messages), `activity_bar.py`, `file_menus.py`. Recent and pinned files, the session's paths and `find_tab` moved to `app/workspace.py` (`recentChanged` refreshes every start page). |
+
+The "done when" criteria, measured with the demo model at `/dutosProducao/0` (`test_ui_layout.py`):
+
+- *Tramo content starts at most 150 px from the top of a 900 px window*: **116 px** (was 257).
+- *The window fits 1366×768 and 1280×720*: met; both sizes are kept exactly, and the minimum is
+  1024×640. At 1024 px some fixed-width controls are tight (the Resultados folder buttons elide
+  their labels, the XY plot is small in Tramo's Gráfico tab); every page is usable but not roomy.
+- *`MainWindow` under 300 lines*: **255 lines**, tested together with every `ui/shell` module
+  (each under 300). Honestly: much of the window's behaviour moved into three mixins
+  (`TabHost`, `CommandTargets`, `WindowRules`) rather than into separate objects, so the class
+  still has many methods through inheritance. The phase-4 view-models and a `DocumentSession`
+  are what will make those genuinely independent.
+
+Differences from the plan as written:
+
+- The narrow layout makes the two Tramo **columns** tabs (Gráfico / Modelo), not every pane; the
+  panes inside each column still collapse from their headers. One tab per pane would hide the
+  link between the XY plot and Ambiente, which share the measured-length axis.
+- At 1200–1599 px the drawer starts closed (it covers Edição when open); opening it there is not
+  saved as the Ajuda Contextual preference, so a wide window keeps its own choice.
+- The window's default size (1480×900) is in the medium class, so a first run shows Ajuda
+  Contextual as the drawer rail, not as a third column.
+- The Activity popover reads the job service, the task locks and titled tasks directly; there is
+  no separate notification hub yet.
+- Toasts existed from phase 1; phase 3 routed the status-bar notices (tab notices, chart export
+  messages) to them. Progress messages still flash in the status bar as well as in Activity.
+
+Left for later phases:
+
+- Views and pages keep their logic in widgets (phase 4: view-models, `DocumentSession`,
+  `RunService`).
+- The stylesheet is still one generated string in `ui/theme.py`; the `qss/*.qss` split (3.7) did
+  not become necessary.
+- The palette lists commands, tabs, files and paths, but not settings or Preferências sections.
