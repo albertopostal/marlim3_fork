@@ -6,7 +6,7 @@ Layout (Tramo)::
     ┌XY (controls + plot)──┐┌Árvore──┐┌Edição───┐
     │                      ││        ││         │
     ├Ambiente──────────────┤├────────┴┴─────────┤
-    │                      ││ Ajuda Contextual  │
+    ├Linha do tempo────────┤│ Ajuda Contextual  │
     └──────────────────────┘└───────────────────┘
 
 The view switcher (Tramo · Tabela · Resumo · Texto · Seções, ▥ and ⋯) is ``view_bar``: the
@@ -59,14 +59,14 @@ WORKBENCH_VIEWS = ("overview", "table")  # views that show Árvore, Edição and
 
 
 class OverviewView(Retranslatable, QWidget):
-    """Tramo: XY + Ambiente on the left and the workbench slot on the right."""
+    """Tramo: XY + Ambiente + Linha do tempo on the left and the workbench slot on the right."""
 
     def __init__(self, docs, runs, tab: QWidget, parent: QWidget | None = None):
         super().__init__(parent)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        self.full = FullXYView(docs)
+        self.full = FullXYView(docs, runs)
         self.xy = self.full.xy
         self.slot = _Slot()
         self.split = QSplitter(Qt.Orientation.Horizontal)

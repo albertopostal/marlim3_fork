@@ -697,3 +697,12 @@ Fixed after the phase:
 - The new application name moves the settings files. The old ones are kept; a user who goes back
   to an older version sees their settings as they were before the migration.
 
+### After phase 5: new features
+
+| Feature | Where |
+|---|---|
+| Timeline (*Tramo › Linha do tempo*) | `core/timeline.py` (tracks and changes from every active `tempo` schedule; the run's simulated time from the engine's `Tempo=` lines), `ui/edit/timeline.py` (the pane: rows, symbols, ramps, instant tooltips, zoom and pan, run progress). A third pane of the XY column (`FullXYView.split`, key `timeline`), in the ▥ menu. Splitter sizes saved before the pane existed fall back to the defaults. Tests: `test_ui_timeline.py`. |
+
+Limits of the timeline: progress comes from the engine's standard output (kept in memory while
+the run goes, read back from the run's `stdout.log` otherwise). It is measured against the open
+model's `tempoFinal`, which may have been edited since the run started.
