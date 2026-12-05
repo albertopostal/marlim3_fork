@@ -495,6 +495,8 @@ QListWidget#toolsNav::item:selected {{ background: {t.selection}; color: {t.text
 QLabel#startTitle {{ color: {t.text}; {type_font("display")} }}
 QLabel#sectionTitle {{ color: {t.muted}; {type_font("strong")} }}
 QLabel#fieldError {{ color: {t.error}; }}
+QFrame#settingsCard {{ background: {t.surface}; border: 1px solid {t.separator}; border-radius: 8px; }}
+QFrame#engineCard {{ background: {t.bg}; border: 1px solid {t.separator}; border-radius: 6px; }}
 QLineEdit[invalid="true"] {{ border-color: {t.error}; }}
 QToolButton#toolCard {{ background: {t.surface}; border: 1px solid {t.separator}; border-radius: 8px;
     padding: 0; }}

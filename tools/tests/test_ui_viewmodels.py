@@ -200,3 +200,22 @@ def test_generator_headers_paths_and_matching():
     vm.keep_all(1)
     assert vm.columns[1]["selected"] == {"/dutos/1/nome"}
     assert vm.search(1, "nome", '"B"', None)[0]  # no base: an error
+
+
+# ---------------------------------------------------------------- preferences
+
+
+def test_preferences_rules(tmp_path):
+    from marlim3_ui.app.viewmodels import preferences as vm
+    from marlim3_ui.core.settings import Engine, Settings
+
+    s = vm.normalized(Settings(engines=[Engine("a", "A", "/x", enabled=False), Engine("b", "B", "/y")]))
+    assert [e.default for e in s.engines] == [False, True]  # the first enabled one
+    first = vm.new_engine("", "", [])
+    assert first.default and not vm.new_engine("", "", [first]).default
+    named = vm.with_ids(Settings(engines=[Engine("motor", "Motor Açaí", "/x"), Engine("keep", "K", "/y")]),
+                        saved={"keep"})
+    assert [e.id for e in named.engines] == ["motor-acai", "keep"]
+    assert vm.engine_hint("", False) == "" and vm.engine_hint("/nada", True) == ""  # WSL: Testar motor checks
+    assert vm.engine_hint(str(tmp_path / "nada"), False)
+    assert vm.engine_hint(str(tmp_path), False)

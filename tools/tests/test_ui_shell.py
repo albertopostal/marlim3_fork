@@ -949,6 +949,30 @@ def test_preferences_open_as_a_dialog(window):
     assert main_window.tr("prefs.menu") in texts
 
 
+def test_preferences_footer_cards_and_engine_check(window, tmp_path):
+    page = window.settings_page
+    assert all(not page.sections.item(i).icon().isNull() for i in range(page.sections.count()))
+    assert [b.text() for b in (page.cancel_btn, page.apply_btn, page.ok_btn)] == [
+        main_window.tr(k) for k in ("common.cancel", "settings.apply", "common.ok")]
+    assert [a.text() for a in page.json_menu.actions()] == [
+        main_window.tr("settings.export"), main_window.tr("settings.import")]
+    window.configure_engine()
+    page.add_engine("A", str(tmp_path / "nada"))
+    row = page.rows[-1]
+    assert row.exe.property("invalid") and row.result.text() == main_window.tr("settings.engine.notFound")
+    row.exe.setText(str(tmp_path))
+    assert row.result.text() == main_window.tr("settings.engine.isFolder")
+    exe = tmp_path / "Marlim3"
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    row.exe.setText(str(exe))
+    assert not row.exe.property("invalid") and row.result.text() == ""
+    assert row.verify.text() == main_window.tr("settings.engine.test")
+    page.cancel_btn.click()  # drops the draft and closes
+    assert not services().has_draft and not window.preferences.isVisible()
+    assert all(r.value().name != "A" for r in page.rows)
+
+
 def test_menus_survive_garbage_collection_and_language_switch(window):
     import gc
 
