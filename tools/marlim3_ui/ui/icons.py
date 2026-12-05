@@ -38,6 +38,7 @@ SEMANTIC: dict[str, str] = {
     "collapse-left": "chevron-left", "collapse-right": "chevron-right",
     "collapse-all": "list-chevrons-down-up", "up-level": "corner-left-up", "panes": "panels-top-left",
     "open-folder": "folder-open", "folder": "folder", "file": "file", "save": "save", "copy": "copy",
+    "pin": "pin", "unpin": "pin-off", "drop": "upload",
     "command": "command", "object": "braces", "array": "brackets", "field": "type",
     "refresh": "refresh-cw", "search": "search", "filter": "funnel", "download": "download", "image": "image",
     "external": "external-link", "undo": "undo-2", "redo": "redo-2", "link": "link-2", "check": "check",

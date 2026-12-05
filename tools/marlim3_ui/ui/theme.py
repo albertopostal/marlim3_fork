@@ -477,6 +477,13 @@ QToolButton#multiSelect {{ background: transparent; border: 1px solid {t.control
     padding: 3px 10px; color: {t.text}; }}
 QToolButton#multiSelect::menu-indicator {{ image: none; width: 0; }}
 QToolButton#multiSelect:hover {{ border-color: {t.accent}; }}
+QFrame#startCard {{ background: {t.surface}; border: 1px solid {t.separator}; border-radius: 8px; }}
+QToolButton#demoCard {{ background: {t.surface}; border: 1px solid {t.separator}; border-radius: 8px;
+    padding: 10px 12px; text-align: left; color: {t.text}; }}
+QToolButton#demoCard:hover {{ border-color: {t.accent}; }}
+QToolButton#demoCard::menu-indicator {{ image: none; width: 0; }}
+QPushButton#linkButton {{ background: transparent; border: none; color: {t.accent}; text-align: left; padding: 4px 0; }}
+QPushButton#linkButton:hover {{ text-decoration: underline; }}
 QFrame#drawer {{ background: {t.bg}; }}
 QFrame#activityPopover {{ background: {t.surface}; border: 1px solid {t.border_strong}; border-radius: 8px; }}
 

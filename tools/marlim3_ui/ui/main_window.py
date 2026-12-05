@@ -22,9 +22,8 @@ from pathlib import Path
 from PySide6.QtCore import QPoint, QSettings, QSize, Qt, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QIcon
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-    QMainWindow, QMenu, QMessageBox, QPushButton, QSplitter, QStackedWidget, QToolButton,
-    QVBoxLayout, QWidget,
+    QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QMainWindow, QMenu, QMessageBox, QSplitter,
+    QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 from . import live
@@ -45,8 +44,9 @@ from .bottom_panel import BottomPanel
 from .command_actions import CommandActions
 from .shell.command_bar import CommandBar
 from .shell.palette import CommandPalette
+from .shell.start_page import DropOverlay, StartPage
 from .shell.status_bar import StatusItems
-from .document_tab import DocumentTab, reveal_in_folder
+from .document_tab import DocumentTab
 from .document_tabs import DocumentTabWidget
 from .icons import icon
 from .components.toast import Toast
@@ -126,86 +126,6 @@ class ActivityBar(Themed, QFrame):
             b.setIcon(icon(self.icons[name], color="text_subtle", active="text"))
 
 
-class StartPage(Retranslatable, QWidget):
-    """Shown when no model is open: open, add results and the recent files."""
-
-    def __init__(self, window: MainWindow):
-        super().__init__()
-        self.window_ = window
-        outer = QHBoxLayout(self)
-        outer.addStretch(1)
-        col = QVBoxLayout()
-        col.addStretch(1)
-        self.title = QLabel(objectName="startTitle")
-        self.subtitle = QLabel(objectName="emptyHint")
-        self.subtitle.setWordWrap(True)
-        col.addWidget(self.title)
-        col.addWidget(self.subtitle)
-        col.addSpacing(16)
-        row = QHBoxLayout()
-        self.open_btn = QPushButton()
-        self.open_btn.setProperty("role", "primary")
-        self.open_btn.clicked.connect(window.open_dialog)
-        self.results_btn = QPushButton()
-        self.results_btn.clicked.connect(window.add_results_dialog)
-        row.addWidget(self.open_btn)
-        row.addWidget(self.results_btn)
-        row.addStretch(1)
-        col.addLayout(row)
-        col.addSpacing(20)
-        self.recent_title = QLabel(objectName="sectionTitle")
-        col.addWidget(self.recent_title)
-        self.recent = QListWidget(objectName="recentList")
-        self.recent.setMinimumWidth(520)
-        self.recent.setMaximumHeight(320)
-        self.recent.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.recent.customContextMenuRequested.connect(self._menu)
-        self.recent.itemActivated.connect(lambda item: window.open_path(item.data(Qt.UserRole)))
-        col.addWidget(self.recent)
-        col.addStretch(2)
-        outer.addLayout(col, 3)
-        outer.addStretch(1)
-        self.retranslate()
-
-    def refresh(self) -> None:
-        self.recent.clear()
-        for p in self.window_.recent_files():
-            if not Path(p).exists():
-                continue
-            item = QListWidgetItem(f"{Path(p).name}\n{Path(p).parent}")
-            item.setData(Qt.UserRole, p)
-            item.setToolTip(p)
-            self.recent.addItem(item)
-        has = self.recent.count() > 0
-        self.recent.setVisible(has)
-        self.recent_title.setVisible(has)
-
-    def _menu(self, pos) -> None:
-        item = self.recent.itemAt(pos)
-        if item is None:
-            return
-        path = item.data(Qt.UserRole)
-        menu = QMenu(self)
-        menu.addAction(tr("toolbar.open"), lambda: self.window_.open_path(path))
-        menu.addAction(tr("doc.reveal"), lambda: reveal_in_folder(Path(path)))
-        menu.addAction(tr("doc.copyPath"), lambda: QApplication.clipboard().setText(path))
-        menu.addSeparator()
-        menu.addAction(tr("start.removeRecent"), lambda: self.window_.forget_recent(path))
-        menu.exec(self.recent.viewport().mapToGlobal(pos))
-
-    def retranslate(self) -> None:
-        self.title.setText(tr("start.title"))
-        self.subtitle.setText(tr("start.subtitle"))
-        self.open_btn.setText(tr("app.openButton"))
-        self.results_btn.setText(tr("start.addResults"))
-        self.recent_title.setText(tr("start.recent"))
-        self.refresh()
-
-    def showEvent(self, e) -> None:  # noqa: N802 - Qt API
-        self.refresh()
-        super().showEvent(e)
-
-
 class MainWindow(Retranslatable, Themed, QMainWindow):
     def __init__(self, prefs: Preferences | QSettings | None = None):
         super().__init__()
@@ -271,6 +191,7 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
         self.bottom.setVisible(self.prefs.get(pref.BOTTOM_VISIBLE))
         col.addWidget(self.vsplit, 1)
         self.setCentralWidget(central)
+        self.drop_overlay = DropOverlay(central)  # shown while files are dragged over
         for name, b in self.activity.buttons.items():
             b.clicked.connect(lambda _c=False, n=name: self.show_page(n))
 
@@ -508,6 +429,7 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
 
     def forget_recent(self, path: str) -> None:
         self.prefs.set(pref.RECENT_FILES, [p for p in self.recent_files() if p != path])
+        self.prefs.set(pref.PINNED_FILES, [p for p in self.prefs.get(pref.PINNED_FILES) if p != path])
         for w in windows():
             w.start.refresh()
 
@@ -717,8 +639,14 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
     def dragEnterEvent(self, e) -> None:
         if e.mimeData().hasUrls():
             e.acceptProposedAction()
+            self.drop_overlay.cover()
+
+    def dragLeaveEvent(self, e) -> None:
+        self.drop_overlay.hide()
+        super().dragLeaveEvent(e)
 
     def dropEvent(self, e) -> None:
+        self.drop_overlay.hide()
         paths = [Path(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile()]
         models = [p for p in paths if p.suffix.lower() in MODEL_SUFFIXES and p.is_file()]
         folders = [p for p in paths if p.is_dir()]

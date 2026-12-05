@@ -67,6 +67,7 @@ DENSITY = Key("ui/density", str, "comfortable", DENSITIES)
 LANGUAGE = Key("ui/language", str, "pt-BR", LANGUAGES)
 RESTORE_SESSION = Key("ui/restoreSession", bool, True, doc="reopen the tabs of the last session")
 RECENT_FILES = Key("files/recent", list, (), doc=f"most recent first, at most {MAX_RECENT}")
+PINNED_FILES = Key("files/pinned", list, (), doc="recent files pinned to the top of the start page")
 SESSION_FILES = Key("files/session", list, (), doc="tabs open when the app last closed")
 WINDOW_GEOMETRY = Key("window/geometry", bytes, None)
 BOTTOM_VISIBLE = Key("layout/bottom", bool, False, doc="the bottom panel (Problemas, Saída)")
@@ -85,7 +86,7 @@ TABLE_HIDDEN_IN = Family("tables/{}/{}/hidden", list, None, "hidden columns of a
 AXIS_UNIT = Family("plots/{}/{}/{}", str, "", "unit shown on a chart axis: chart, axis role, source unit")
 
 KEYS: tuple[Key, ...] = (VERSION, THEME, FONT_SIZE, DENSITY, LANGUAGE, RESTORE_SESSION, RECENT_FILES,
-                         SESSION_FILES, WINDOW_GEOMETRY, BOTTOM_VISIBLE, BOTTOM_SPLITTER, RESULTS_MARKERS,
+                         PINNED_FILES, SESSION_FILES, WINDOW_GEOMETRY, BOTTOM_VISIBLE, BOTTOM_SPLITTER, RESULTS_MARKERS,
                          RESULTS_DISPLAY, ASSOCIATION_OFFERED)
 FAMILIES: tuple[Family, ...] = (PANEL_VISIBLE, PANE_SIZES, PANE_COLLAPSED, TABLE_FIT, TABLE_WRAP, TABLE_HIDDEN,
                                 TABLE_HIDDEN_IN, AXIS_UNIT)
