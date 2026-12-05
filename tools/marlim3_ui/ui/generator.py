@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
+from .live import Retranslatable
 from ..core import jsonpointer as jp
 from ..core import study as st
 from ..core.i18n import tr
@@ -199,7 +200,7 @@ class _Grid(QTableWidget):
         super().keyPressEvent(e)
 
 
-class GeneratorPage(QWidget):
+class GeneratorPage(Retranslatable, QWidget):
     def __init__(self, docs, window, parent: QWidget | None = None):
         super().__init__(parent)
         self.docs = docs

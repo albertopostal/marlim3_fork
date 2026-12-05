@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from .live import Retranslatable
 from ..app import preferences as pref
 from ..core import engines_local
 from ..core import jobs as jobs_mod
@@ -133,7 +134,7 @@ class EngineRow:
 SECTIONS = ("general", "engines", "execution", "python", "mr2")
 
 
-class SettingsPage(QWidget):
+class SettingsPage(Retranslatable, QWidget):
     """The settings form, split into sections (side list); the draft is shared by every window."""
 
     def __init__(self, docs, window, parent: QWidget | None = None):
@@ -581,7 +582,7 @@ class SettingsPage(QWidget):
         self.confirm_replace_note.setText(tr("settings.confirmReplace.note"))
 
 
-class PreferencesDialog(QDialog):
+class PreferencesDialog(Retranslatable, QDialog):
     """Preferências (Ctrl+,): the settings form in a window of its own."""
 
     def __init__(self, docs, window, parent: QWidget | None = None):
@@ -615,7 +616,6 @@ class PreferencesDialog(QDialog):
     def retranslate(self) -> None:
         self.setWindowTitle(tr("prefs.title"))
         self.close_btn.setText(tr("prefs.close"))
-        self.page.retranslate()
 
 
 def _open_docs():

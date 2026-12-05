@@ -25,6 +25,7 @@ from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox  # noqa: E402
 
 from marlim3_ui.core import settings as settings_mod  # noqa: E402
+from marlim3_ui.core import i18n  # noqa: E402
 from marlim3_ui.core import study as st  # noqa: E402
 from marlim3_ui.core import tplppl  # noqa: E402
 from marlim3_ui.ui import theme  # noqa: E402
@@ -102,6 +103,9 @@ def test_language_switch_retranslates_every_tab(window, model):
     assert tab.view_buttons["table"].text() == "Table" and tab.view_buttons["text"].text() == "Text"
     assert window.bottom.tabs.tabText(1) == "Runs"
     assert window.activity.buttons["simulation"].toolTip() == "Simulation"
+    en = i18n.catalogue("en")  # widgets that used to be reached by hand-written chains hear the event too
+    assert tab.inspector.title.text() == en["inspector.title"] and tab.table.title.text() == en["table.title"]
+    assert window.results.cases_panel.title.text() == en["results.cases"]
     window.set_language("pt-BR")
     assert window.activity.buttons["simulation"].toolTip() == "Simulação"
 

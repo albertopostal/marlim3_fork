@@ -10,12 +10,13 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QSplitter, QWidget
 
+from .live import Retranslatable
 from ..core.i18n import tr
 from .edit.full_help import FullHelpPanel
 from .widgets import HelpCard, Panel
 
 
-class InspectorPanel(Panel):
+class InspectorPanel(Retranslatable, Panel):
     def __init__(self, controller, parent: QWidget | None = None):
         super().__init__(tr("inspector.title"), parent)
         self.controller = controller
@@ -43,6 +44,4 @@ class InspectorPanel(Panel):
 
     def retranslate(self) -> None:
         self.set_title(tr("inspector.title"))
-        self.card.retranslate()
-        self.properties.retranslate()
         self._show(self.controller.help_pointer)

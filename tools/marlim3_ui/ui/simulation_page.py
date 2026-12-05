@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from .live import Retranslatable
 from ..core import results as results_mod
 from ..core.i18n import tr
 from ..core.jobs import Job, path_key
@@ -106,7 +107,7 @@ class BatchList(QListWidget):
         e.acceptProposedAction()
 
 
-class SimulationPage(QWidget):
+class SimulationPage(Retranslatable, QWidget):
     def __init__(self, docs, window, parent: QWidget | None = None):
         super().__init__(parent)
         self.docs = docs

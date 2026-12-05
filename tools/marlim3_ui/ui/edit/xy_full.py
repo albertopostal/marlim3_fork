@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
 
+from ..live import Themed
 from ...core import ambient, geometry
 from ...core.i18n import tr
 from ..charts import MultiAxisPlot, series_color
@@ -60,9 +61,6 @@ class AmbientChart(LazyRefresh, Panel):
         lay.addWidget(self.note)
         self.body_layout.addWidget(content)
 
-    def apply_theme(self) -> None:
-        self.plot.apply_theme()
-
     def _toggle(self, key: str, on: bool) -> None:
         (self.selected.add if on else self.selected.discard)(key)
         self.rebuild()
@@ -97,7 +95,7 @@ class AmbientChart(LazyRefresh, Panel):
             self.note.set_message("warning", "; ".join(issues[:4]))
 
 
-class FullXYView(QWidget):
+class FullXYView(Themed, QWidget):
     """XY with its controls above the plot, and the ambient chart below; both panes collapse."""
 
     def __init__(self, controller, parent: QWidget | None = None):
@@ -160,9 +158,7 @@ class FullXYView(QWidget):
         cells.setChecked(self.cells_cb.isChecked())
 
     def apply_theme(self) -> None:
-        self.xy.apply_theme()
-        self.ambient.apply_theme()
-        self.ambient.rebuild()
+        self.ambient.rebuild()  # the charts restyle themselves; the curves follow the new colours
 
     def _changed(self, *_a) -> None:
         tvd = self.projection.currentData() == "tvd"

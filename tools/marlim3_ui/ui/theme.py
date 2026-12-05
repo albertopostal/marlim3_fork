@@ -149,6 +149,9 @@ def _system_scheme_changed(_scheme=None) -> None:
         return
     apply(app, SYSTEM, st.points_choice, st.metrics.density)
     log.info("the system colour scheme changed; theme %s", st.current.name)
+    from .live import broadcast_theme
+
+    broadcast_theme()
     st.changed.emit()
 
 

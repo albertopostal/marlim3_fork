@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QApplication, QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
+from .live import Retranslatable
 from .. import diagnostics
 from ..core.i18n import tr
 from .theme import mono_font
@@ -78,7 +79,7 @@ def diagnostic_text() -> str:
     return diagnostics.diagnostic_info(extra)
 
 
-class ErrorDialog(QDialog):
+class ErrorDialog(Retranslatable, QDialog):
     """The errors of this session, latest summary on top. Closing it clears the list."""
 
     def __init__(self, parent: QWidget | None = None):

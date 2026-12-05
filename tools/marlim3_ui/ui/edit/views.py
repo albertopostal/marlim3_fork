@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+from ..live import Retranslatable
 from ...core import geometry
 from ...core import jsonpointer as jp
 from ...core import summary as summary_mod
@@ -141,7 +142,7 @@ class SectionDrawing(QWidget):
         p.drawText(QRectF(0, 4, self.width(), 20), Qt.AlignCenter, self.label)
 
 
-class SectionsView(LazyRefresh, QSplitter):
+class SectionsView(Retranslatable, LazyRefresh, QSplitter):
     """Concentric layers + properties (id, label, ID, computed OD, roughness, layers, U, TEC).
 
     A click on a row draws that section; the table button at the start of the
@@ -260,7 +261,7 @@ class SectionsView(LazyRefresh, QSplitter):
 # ---------------------------------------------------------------- Problemas
 
 
-class ProblemsView(QTreeWidget):
+class ProblemsView(Retranslatable, QTreeWidget):
     """Syntax, schema and geometry problems; a click goes to the path in Text."""
 
     def __init__(self, controller, goto, parent: QWidget | None = None):

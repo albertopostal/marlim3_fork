@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+from .live import Retranslatable
 from ..core import results as results_mod
 from ..core.i18n import tr
 from ..core.jobs import Job
@@ -181,7 +182,7 @@ class LogTail(QWidget):
         super().hideEvent(e)
 
 
-class BottomPanel(QFrame):
+class BottomPanel(Retranslatable, QFrame):
     closed = Signal()
 
     def __init__(self, window, parent: QWidget | None = None):
@@ -260,7 +261,6 @@ class BottomPanel(QFrame):
         self.tabs.setTabText(0, tr("bottom.problems") + (f" ({n})" if n else ""))
 
     def retranslate(self) -> None:
-        self.problems.retranslate()
         self.jobs.refresh()
         self.log.refresh()
         self.tabs.setTabText(1, tr("bottom.jobs"))

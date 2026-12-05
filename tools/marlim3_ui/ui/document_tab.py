@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
+from .live import Retranslatable, Themed
 from ..app import preferences as pref
 from ..app.preferences import Preferences
 from ..core.i18n import tr
@@ -73,7 +74,7 @@ def reveal_in_folder(path: Path) -> None:
     QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
 
 
-class OverviewView(QWidget):
+class OverviewView(Retranslatable, Themed, QWidget):
     """Tramo: run bar, then XY + Ambiente on the left and the workbench slot on the right."""
 
     def __init__(self, docs, runs, tab: QWidget, parent: QWidget | None = None):
@@ -96,12 +97,9 @@ class OverviewView(QWidget):
         lay.addWidget(self.split, 1)
 
     def apply_theme(self) -> None:
-        self.full.apply_theme()
         self.top_bar.update_state()
 
     def retranslate(self) -> None:
-        self.top_bar.retranslate()
-        self.xy.retranslate()
         self.full.split.refresh_labels()
 
 
@@ -114,7 +112,7 @@ class _Slot(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
 
 
-class DocumentTab(QWidget):
+class DocumentTab(Retranslatable, Themed, QWidget):
     titleChanged = Signal()  # name, unsaved marker or path changed
     remember = Signal(object)  # Path to add to the recent files
     panelToggled = Signal(str, bool)  # "explorer" | "inspector", visible
@@ -560,9 +558,7 @@ class DocumentTab(QWidget):
     def apply_theme(self) -> None:
         self.tree.view.viewport().update()  # domain icons follow the theme
         self.text_tree.view.viewport().update()
-        self.overview.apply_theme()
         self.table.refresh(keep_page=True)
-        self.text.apply_theme()
         self.sections.refresh()  # icons and drawing follow the theme
 
     def _label(self) -> None:
@@ -579,12 +575,6 @@ class DocumentTab(QWidget):
 
     def retranslate(self) -> None:
         self._label()
-        self.overview.retranslate()
-        self.tree.retranslate()
-        self.text_tree.retranslate()
-        self.table.retranslate()
-        self.inspector.retranslate()
-        self.sections.retranslate()
         self.summary.refresh()
         for sp in (self.work, self.work_top, self.xy.split):
             sp.refresh_labels()

@@ -21,6 +21,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QGraphicsObject, QLabel, QToolTip, QVBoxLayout, QWidget
 
+from ..live import Retranslatable, Themed
 from ...core import ambient, equipment, geometry
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
@@ -169,7 +170,7 @@ BLUE_RED = ((60, 110, 230), (220, 50, 47))
 RED_GREEN = ((220, 50, 47), (60, 180, 75))
 
 
-class XYPanel(Panel):
+class XYPanel(Retranslatable, Themed, Panel):
     def __init__(self, controller, parent: QWidget | None = None, options: XYOptions | None = None,
                  title: str | None = None):
         super().__init__(title or tr("xy.title"), parent)

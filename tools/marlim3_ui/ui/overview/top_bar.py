@@ -8,6 +8,7 @@ from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget
 
+from ..live import Retranslatable
 from ...core import results as results_mod
 from ...core.i18n import tr
 from .. import icons
@@ -18,7 +19,7 @@ from ..widgets import ElidedLabel, icon_button
 RESULT_MENU_STATES = ("completed", "failed", "cancelled", "results")  # the chip gets a menu button
 
 
-class TopBar(QFrame):
+class TopBar(Retranslatable, QFrame):
     def __init__(self, docs, runs, window: QWidget, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("topBar")
