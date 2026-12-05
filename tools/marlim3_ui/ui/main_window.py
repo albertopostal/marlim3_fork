@@ -20,10 +20,10 @@ import logging
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QSettings, QSize, Qt, QUrl
-from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QGuiApplication, QIcon
+from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-    QMainWindow, QMenu, QMessageBox, QPushButton, QSizePolicy, QSplitter, QStackedWidget, QToolBar, QToolButton,
+    QMainWindow, QMenu, QMessageBox, QPushButton, QSplitter, QStackedWidget, QToolButton,
     QVBoxLayout, QWidget,
 )
 
@@ -31,7 +31,7 @@ from . import live
 from .live import Retranslatable, Themed, broadcast_theme
 from .. import __version__
 from ..app import preferences as pref
-from ..app.commands import DEMOS, RECENT, TOOLBAR, AppState
+from ..app.commands import DEMOS, RECENT, AppState
 from ..app.context import context
 from ..app.preferences import MAX_RECENT, Preferences
 from ..core import i18n
@@ -43,11 +43,10 @@ from . import errors, theme
 from .active_document import ActiveDocument
 from .bottom_panel import BottomPanel
 from .command_actions import CommandActions
+from .shell.command_bar import CommandBar
 from .document_tab import DocumentTab, reveal_in_folder
 from .document_tabs import DocumentTabWidget
 from .icons import icon
-from .components.buttons import SplitButton
-from .components.status_chip import StatusChip
 from .components.toast import Toast
 from .results_page import ResultsPage
 from .run_controller import RunController
@@ -55,7 +54,7 @@ from ..app.services import services
 from .settings_page import PreferencesDialog
 from .simulation_page import SimulationPage
 from .tools_page import ToolsPage
-from .widgets import Banner
+from .widgets import Banner, BannerSlot
 
 log = logging.getLogger(__name__)
 
@@ -230,11 +229,7 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
         row.addWidget(right, 1)
 
         self.banner = Banner()  # application-wide messages (documents have their own)
-        banner_wrap = QWidget()
-        bw = QVBoxLayout(banner_wrap)
-        bw.setContentsMargins(12, 8, 12, 0)
-        bw.addWidget(self.banner)
-        col.addWidget(banner_wrap)
+        col.addWidget(BannerSlot(self.banner, (12, 8, 12, 0)))
 
         self.documents = DocumentTabWidget()
         self.start = StartPage(self)
@@ -281,6 +276,8 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
         self._retranslate_chrome()
 
         self.docs.changed.connect(self._update_status_bar)  # after the Problemas list refreshed
+        self.docs.selectionChanged.connect(lambda *_: self.command_bar.update_crumb())
+        self.docs.pathChanged.connect(self.command_bar.update_crumb)
         self.documents.currentChanged.connect(self._current_changed)
         self.documents.bar.closeRequested.connect(lambda i: self.close_tab(self.documents.tab(i)))
         self.documents.bar.detachRequested.connect(self._detach_index)
@@ -347,55 +344,9 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
     # ---- toolbar, status bar, menus
 
     def _build_toolbar(self) -> None:
-        tb = QToolBar(objectName="mainToolbar")
-        tb.setMovable(False)
-        tb.setFloatable(False)
-        tb.setIconSize(QSize(18, 18))
-        tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        tb.setContextMenuPolicy(Qt.PreventContextMenu)
-        self.addToolBar(Qt.TopToolBarArea, tb)
-        self.toolbar = tb
-        self.commands.fill_toolbar(tb, TOOLBAR)
-        tb.addSeparator()
-        self.run_btn = SplitButton(objectName="runButton")  # run; the arrow picks the engine
-        self.engine_menu = self.run_btn.menu_
-        self.engine_menu.aboutToShow.connect(self._fill_engine_menu)
-        self.run_btn.clicked.connect(self.run_current)
-        self.run_action = tb.addWidget(self.run_btn)
-        self.stop_btn = QToolButton(objectName="stopButton")
-        self.stop_btn.clicked.connect(lambda: self.runs.stop())
-        self.stop_action = tb.addWidget(self.stop_btn)
-        self.status_chip = StatusChip()
-        chip_wrap = QWidget()
-        cl = QHBoxLayout(chip_wrap)
-        cl.setContentsMargins(12, 0, 0, 0)
-        cl.addWidget(self.status_chip)
-        self.chip_action = tb.addWidget(chip_wrap)
-        spacer = QWidget()
-        spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        tb.addWidget(spacer)
-
-    def _fill_engine_menu(self) -> None:
-        self.engine_menu.clear()
-        group = QActionGroup(self.engine_menu)
-        default = self.svc.settings.default_engine()
-        title = self.engine_menu.addAction(tr("toolbar.engine"))
-        title.setEnabled(False)
-        a = self.engine_menu.addAction(tr("toolbar.engine.default", name=default.name if default else "—"))
-        a.setCheckable(True)
-        a.setChecked(self.engine_id is None)
-        a.triggered.connect(lambda: self.set_engine(None))
-        group.addAction(a)
-        for e in self.svc.settings.engines:
-            if not e.enabled:
-                continue
-            a = self.engine_menu.addAction(e.name)
-            a.setCheckable(True)
-            a.setChecked(self.engine_id == e.id)
-            a.triggered.connect(lambda _c=False, i=e.id: self.set_engine(i))
-            group.addAction(a)
-        self.engine_menu.addSeparator()
-        self.engine_menu.addAction(tr("menu.engine"), self.configure_engine)
+        self.command_bar = CommandBar(self)
+        self.toolbar = self.command_bar
+        self.addToolBar(Qt.TopToolBarArea, self.command_bar)
 
     def set_engine(self, engine_id: str | None) -> None:
         self.engine_id = engine_id
@@ -581,25 +532,13 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
             self.setWindowTitle(f"{mark}{tab.title()} — {tr('app.title')}")
 
     def _update_actions(self) -> None:
-        if hasattr(self, "commands") and hasattr(self, "run_btn"):
+        if hasattr(self, "commands") and hasattr(self, "command_bar"):
             self.commands.update(self.state())
 
     def _update_toolbar(self) -> None:
-        if not hasattr(self, "run_btn"):
-            return
-        tab = self.current_tab()
-        runs = self.runs
-        ok, why = runs.can_run()
-        self.run_btn.setEnabled(tab is not None)
-        self.run_btn.setToolTip(why or (runs.engine.name if runs.engine else ""))
-        self._update_actions()
-        job = runs.current_job() if tab else None
-        running = bool(job and results_mod.is_active(job.state))
-        self.stop_action.setVisible(running)
-        self.stop_btn.setEnabled(running and job.state != "stopping")
-        self.chip_action.setVisible(tab is not None)
-        if tab is not None:
-            self.status_chip.set_state(runs.state, runs.status_error)
+        if hasattr(self, "command_bar"):
+            self.command_bar.update_state()
+            self._update_actions()
 
     def _update_status_bar(self) -> None:
         if not hasattr(self, "sb_engine"):
@@ -619,13 +558,9 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
             b.setToolTip(tr(key))
             b.setAccessibleName(tr(key))
         self.problems_btn.setToolTip(tr("bottom.toggleProblems"))
-        self.run_btn.setText(tr("bar.run"))
-        self.stop_btn.setText(tr("bar.stop"))
         self._apply_icons()
 
     def _apply_icons(self) -> None:
-        self.run_btn.setIcon(icon("run", "success", active="success"))
-        self.stop_btn.setIcon(icon("stop", "error", active="error"))
         self.problems_btn.setIcon(icon("warning", "warning", active="warning"))
 
     # ---- tabs

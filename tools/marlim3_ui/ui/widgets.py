@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import html
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QPainter, QPalette
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QSizePolicy, QSplitter, QStyle,
@@ -328,6 +328,27 @@ class Banner(QFrame):
         self.style().unpolish(self)
         self.style().polish(self)
         self.show()
+
+
+class BannerSlot(QWidget):
+    """Holds a ``Banner`` with margins around it, and takes no room while the banner is hidden."""
+
+    def __init__(self, banner: Banner, margins: tuple[int, int, int, int] = (12, 8, 12, 0),
+                 parent: QWidget | None = None):
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(*margins)
+        lay.addWidget(banner)
+        self.banner = banner
+        banner.installEventFilter(self)
+        self.setVisible(not banner.isHidden())
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt API
+        if obj is self.banner and event.type() in (QEvent.Show, QEvent.Hide, QEvent.ShowToParent,
+                                                   QEvent.HideToParent):
+            self.setVisible(not self.banner.isHidden())
+        return False
+
 
 
 class HelpCard(Retranslatable, QFrame):

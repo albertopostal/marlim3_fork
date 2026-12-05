@@ -1310,7 +1310,9 @@ def test_finished_simulation_chip_has_a_menu(window, models, tmp_path, monkeypat
     from marlim3_ui.core.jobs import Job
 
     tab = window.open_path(models[0])
-    bar = tab.overview.top_bar
+    bar = window.command_bar  # the status chip and its menu are in the command bar
+    from marlim3_ui.ui.shell.run_menu import fill_result_menu
+
     out = tmp_path / "out"
     out.mkdir()
     for state in ("completed", "failed"):
@@ -1320,8 +1322,9 @@ def test_finished_simulation_chip_has_a_menu(window, models, tmp_path, monkeypat
         monkeypatch.setattr(tab.runs, "current_job", lambda job=job: job)
         tab.runs.state = state
         bar.update_state()
-        assert bar.result_btn.isVisibleTo(bar)
-        texts = _texts(bar.build_result_menu(bar.result_menu))
+        assert not bar.result_btn.isHidden()  # the toolbar lays the chip out on the next event pass
+        texts = _texts(fill_result_menu(bar.result_menu, window, tab.runs))
+        assert texts[0] in (main_window.tr("bar.noResults"),) or texts[0].startswith(main_window.tr("bar.results"))
         for key in ("jobs.viewLog", "jobs.openResults", "jobs.openFolder", "bar.tplppl", "bar.copyResultsPath",
                     "jobs.copyCommand", "bar.runAgain"):
             assert main_window.tr(key) in texts
@@ -1331,7 +1334,7 @@ def test_finished_simulation_chip_has_a_menu(window, models, tmp_path, monkeypat
     assert window.simulation.log_job.currentData() == "jr"
     tab.runs.state = "running"
     bar.update_state()
-    assert not bar.result_btn.isVisibleTo(bar)
+    assert bar.result_btn.isHidden()
     del services().jobs.jobs["jr"]
 
 
