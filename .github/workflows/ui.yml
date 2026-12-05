@@ -1,0 +1,133 @@
+name: Desktop UI
+
+# Lint and Qt tests of the desktop interface (tools/marlim3_ui), off-screen, on every pull request that
+# touches it; reference screenshots of the main screens are uploaded for review. Windows runs nightly.
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "tools/marlim3_ui/**"
+      - "tools/tests/test_ui_*.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/ui.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "tools/marlim3_ui/**"
+      - "tools/tests/test_ui_*.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/ui.yml"
+  schedule:
+    - cron: "17 3 * * *"  # nightly, with Windows
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_LOCKED: "1"
+  UV_DEFAULT_INDEX: "https://pypi.org/simple"
+  MARLIM3_SKIP_BUILD: "1"
+  MARLIM3_SKIP_EXECUTABLE_RESOLUTION: "1"
+  QT_QPA_PLATFORM: offscreen
+  RUFF_VERSION: "0.17.6"
+
+jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7.0.0
+        with:
+          version: "0.13.1"
+          enable-cache: false
+
+      - name: Ruff
+        run: uvx "ruff@${RUFF_VERSION}" check --output-format=github
+
+  test-linux:
+    name: Qt tests (Linux, off-screen)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7.0.0
+        with:
+          version: "0.13.1"
+          enable-cache: true
+
+      - name: Install the libraries Qt needs off-screen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-dejavu-core
+
+      - name: Install dependencies
+        run: uv sync --locked --group ui --group dev
+
+      - name: Tests
+        run: uv run --no-sync pytest tools/tests/test_ui_*.py -o addopts="" -q --tb=short --durations=15
+
+      - name: Reference screenshots
+        if: success() || failure()
+        env:
+          PYTHONPATH: tools
+        run: uv run --no-sync python -m marlim3_ui.devtools.screenshots "${RUNNER_TEMP}/ui-screenshots"
+
+      - name: Upload screenshots
+        if: success() || failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ui-screenshots
+          path: ${{ runner.temp }}/ui-screenshots
+          retention-days: 14
+          if-no-files-found: warn
+
+  test-windows:
+    name: Qt tests (Windows, off-screen)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7.0.0
+        with:
+          version: "0.13.1"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked --group ui --group dev
+
+      - name: Tests
+        shell: bash
+        run: uv run --no-sync pytest tools/tests/test_ui_*.py -o addopts="" -q --tb=short --durations=15
