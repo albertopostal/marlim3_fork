@@ -26,7 +26,7 @@ from . import tasks
 from .charts import MultiAxisPlot, series_style
 from .plotting import save_image_dialog
 from .run_controller import export_tplppl
-from .services import services
+from ..app.services import services
 from .components.search_field import SearchField
 from .table_tools import TableTools
 from .components.icon_label import IconLabel

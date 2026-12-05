@@ -61,16 +61,29 @@ Interromper and the status of the current model.
   iniciar*).
 - Settings, job history, the batch and the TPL/PPL lock are shared by all windows.
 
+Every menu entry, toolbar button and shortcut comes from one table of commands
+(`app/commands.py`): each has an id, a title, an icon and its shortcuts, and
+shows the same label, icon and enabled state wherever it appears. Tooltips show
+the shortcut. Standard keys follow the platform (⌘ on macOS); the table below
+gives the Windows and Linux keys.
+
 | Shortcut | Action |
 |---|---|
-| Ctrl+O / Ctrl+S / Ctrl+Shift+S / Ctrl+Alt+S | Abrir / Salvar / Salvar como / Salvar todos |
-| Ctrl+W / Ctrl+Shift+T | Fechar aba / Reabrir aba fechada |
-| Ctrl+Tab, Ctrl+PgDown / Ctrl+Shift+Tab, Ctrl+PgUp | Next / previous tab |
+| Ctrl+O / Ctrl+N / Ctrl+Shift+T | Abrir / Nova janela / Reabrir aba fechada |
+| Ctrl+S / Ctrl+Shift+S / Ctrl+Alt+S / Ctrl+Shift+R | Salvar / Salvar como / Salvar todos / Recarregar |
+| Ctrl+W / Ctrl+Shift+M | Fechar aba / Mover para nova janela |
+| Ctrl+Tab, Ctrl+PgDown / Ctrl+Shift+Tab, Ctrl+PgUp | Próxima / anterior aba |
 | Ctrl+1 … Ctrl+4 / Ctrl+, | Modelos, Simulação, Resultados, Ferramentas / Preferências |
-| F5 | Rodar the current model |
-| Ctrl+Z / Ctrl+Y | Desfazer / Refazer |
+| F5 / Shift+F5 / Ctrl+Shift+F5 | Rodar / Interromper the current model / Interromper todas |
+| Ctrl+Shift+B / Ctrl+Shift+E | Adicionar ao lote / Abrir resultados |
+| Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) / Ctrl+Alt+O | Desfazer / Refazer / Ordenar pelo schema |
 | Ctrl+B / Ctrl+Alt+B / Ctrl+J | Árvore / Ajuda Contextual / bottom panel |
-| F11 | Full screen |
+| F11 / Ctrl+Q | Full screen / Sair |
+
+Without a shortcut, on purpose: the theme and language choices, *Reabrir as abas
+ao iniciar*, *Saída TPL/PPL*, *Abrir no editor externo*, *Mostrar na pasta*,
+*Motor de simulação* and the *Ajuda* entries (`WITHOUT_SHORTCUT`; the tests keep
+the list exact and reject two commands sharing a key).
 
 ## Right-click menus
 
@@ -132,8 +145,9 @@ summary, Gerador de casos) shares the same behaviour (`ui/table_tools.py`):
 
 | Package | Role |
 |---|---|
+| `app/` | Qt but no widgets: `AppContext` (`context.py`, the composition root attached to the `QApplication`: services, tasks, workspace, theme state), `TaskManager` (`tasks.py`: background work with progress, cancel, owners and exclusive locks), `Workspace` (windows, recently closed tabs, open documents), typed `Preferences` with migrations (`preferences.py`), commands (`commands.py`), services (`services.py`: settings, jobs, batch). |
 | `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing/structure/clipboard, schema help and initial values, geometry/thermal/ambient/equipment, DAT reader and results service, jobs (queue, staging, WSL), study planner/generator, converters, TPL/PPL, settings. |
-| `ui/` | Widgets: main window (activity bar, toolbar, menus), document tabs (`document_tab.py`, `document_tabs.py`), Ajuda Contextual (`inspector.py`), collapsible panes (`PaneSplitter` in `widgets.py`), bottom panel (`bottom_panel.py`), `PlotView` with the common chart menu (`plotting.py`), `ActiveDocument` (the current tab for window-wide pages), single instance, themed icons, shared services, launcher, one module per page. |
+| `ui/` | Widgets: main window (activity bar, toolbar, menus), document tabs (`document_tab.py`, `document_tabs.py`), Ajuda Contextual (`inspector.py`), collapsible panes (`PaneSplitter` in `widgets.py`), bottom panel (`bottom_panel.py`), `PlotView` with the common chart menu (`plotting.py`), `ActiveDocument` (the current tab for window-wide pages), single instance, themed icons, launcher, one module per page; `command_actions.py` turns the commands into actions, `live.py` sends language and theme changes as events (widgets mix in `Retranslatable` / `Themed`). No module keeps mutable state: shared state lives on `context()`. |
 | `ui/design/` | The design system, no Qt: `tokens.py` (colour primitives, semantic roles per theme, type scale, density metrics) and `charts.py` (the categorical chart palette per theme, series styles, export scale). `ui/theme.py` turns them into the palette and stylesheet. |
 | `ui/components/` | Reusable widgets built only from the tokens: buttons and `SplitButton`, `SegmentedControl`, `SearchField`, `Switch`, `NumberField`, `IconLabel`, `StatusChip`, `EmptyState`, `Breadcrumb`, `Toast` (and `Panel`, `Banner` from `widgets.py`). `python -m marlim3_ui.gallery` shows them all. |
 | `resources/` | Equipment SVGs, interface icons (`icons/ui`, recoloured from the theme; `icons/lucide`, the Lucide set under the ISC licence), app icon, WSL launcher (`run-wsl.sh`), converter adapter (`convert_adapter.py`). Schemas come from `docs/schemas`. |
@@ -194,7 +208,9 @@ pasta de logs**. Errors that arrive while it is open are added to it.
 uv run --group ui --group dev pytest tools/tests/test_ui_core.py tools/tests/test_ui_full.py tools/tests/test_ui_diagnostics.py
 QT_QPA_PLATFORM=offscreen uv run --group ui --group dev pytest tools/tests/test_ui_qt.py tools/tests/test_ui_qt_full.py \
     tools/tests/test_ui_shell.py tools/tests/test_ui_theme.py tools/tests/test_ui_screenshots.py \
-    tools/tests/test_ui_icons.py tools/tests/test_ui_charts.py tools/tests/test_ui_components.py
+    tools/tests/test_ui_icons.py tools/tests/test_ui_charts.py tools/tests/test_ui_components.py \
+    tools/tests/test_ui_i18n.py tools/tests/test_ui_preferences.py tools/tests/test_ui_tasks.py \
+    tools/tests/test_ui_live.py tools/tests/test_ui_commands.py tools/tests/test_ui_app_state.py
 uvx ruff@0.17.6 check   # lint; the configuration in pyproject.toml covers this package and its tests
 ```
 
@@ -204,7 +220,11 @@ without a display, Qt also needs `libegl1`, `libgl1`, `libxkbcommon0`,
 contrast of the theme tokens in both themes; `test_ui_charts.py` checks the
 chart palette for contrast and for the three common colour-vision
 deficiencies; `test_ui_icons.py` fails on a text glyph used as an icon;
-`test_ui_shell.py` fails on a control class without a stylesheet rule.
+`test_ui_shell.py` fails on a control class without a stylesheet rule;
+`test_ui_app_state.py` fails on a `global` statement or mutable module state in
+`ui/` or `app/`; `test_ui_live.py` fails on a hand-written retranslate or
+apply_theme chain; `test_ui_preferences.py` fails on a preference key spelled
+outside `app/preferences.py`.
 
 The *Desktop UI* workflow (`.github/workflows/ui.yml`) runs ruff and all the
 UI tests off-screen on Linux for every pull request that touches the

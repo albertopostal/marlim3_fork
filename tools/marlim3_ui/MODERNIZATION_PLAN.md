@@ -467,8 +467,8 @@ Left for later phases:
   names) are not enabled yet.
 - At the smallest window height (about 850 px) the Opções pane still scrolls for its last row; the
   options drawer of phase 4 removes the pane.
-- Qt's own translations (`qtbase_pt_BR`) are not loaded, so standard dialog buttons are in English
-  (phase 2, with the translations).
+- ~~Qt's own translations (`qtbase_pt_BR`) are not loaded, so standard dialog buttons are in English
+  (phase 2, with the translations).~~ Done in phase 2.
 - `QSortFilterProxyModel.invalidateFilter()` (Gerador de casos) is deprecated in PySide6 6.12.
 
 ### Phase 1: done
@@ -501,4 +501,53 @@ Left for later phases:
 - `Switch`, `SegmentedControl` and `NumberField` are ready but not yet used by a page: Preferências
   and Resultados adopt them in their phase-4 redesign, where their layouts change anyway.
 - An icon placed beside text on a push button sits about 2 px closer than Qt's toolbar spacing.
+
+### Phase 2: done
+
+| Item | Where |
+|---|---|
+| Translations as JSON | `resources/i18n/pt-BR.json` and `en.json` (sorted keys); `core/i18n.py` is a loader and `tr()` kept its signature. Tests: same keys and `{placeholders}` in both languages, no glyphs. Qt's own strings (`qtbase_*`) now follow the language, so standard dialog buttons read *Salvar* / *Cancelar*. |
+| Typed preferences | `app/preferences.py`: every key with its type, default and allowed values (`Key`), and the per-name families (`Family`: pane sizes, table columns, chart units); values come back typed from the ini file, and a hand-edited bad value falls back to the default. A version number with migrations: version 1 moves the batch to `batch.json` and the settings draft to `settings.draft.json` beside the job history. A test fails if a key is spelled anywhere else. |
+| AppContext | `app/context.py`: the composition root, attached to the `QApplication`; it holds the services, the `TaskManager`, the `Workspace` and the theme state. `__main__` builds it; tests install a fresh one per test; tools such as the gallery get a default one on first use. |
+| Workspace | `app/workspace.py`: the windows, the recently closed tabs and the open documents (were `WINDOWS`, `CLOSED`, `QUITTING`, `OPEN_CONTROLLERS`). |
+| TaskManager | `app/tasks.py`: `submit(fn, title, cancellable, exclusive, owner)` → `TaskHandle` (`progress`, `finished`, `failed`, `cancel`). An owner's destruction drops late results; `exclusive=` and named locks replace the per-tool cancel events and the TPL/PPL lock; an unhandled failure reaches the error dialog. |
+| Language and theme as events | `ui/live.py`: Qt's `LanguageChange` and a `THEME_CHANGE` event go to every window and down to each widget, parents first; widgets mix in `Retranslatable` / `Themed` and update only themselves. The hand-written chains through the window, tabs and pages are gone (tested), and an OS scheme change uses the same path. |
+| Commands | `app/commands.py`: 52 commands, each with an id, a translated title, an icon and its shortcuts, plus `AppState` predicates for enabled and checked. `ui/command_actions.py` makes one `QAction` per command; the menu bar, toolbar, tab menu and window shortcuts are generated from `MENUS`, `TOOLBAR` and `TAB_MENU`. Menus relabel in place on a language change; tooltips show the shortcut. |
+| No module state | `test_ui_app_state.py`: no `global` statement in `ui/` or `app/`, and no module-level container that is changed at run time, except two listed caches (tree icons, XY renderers). The theme state moved to `context().theme`. |
+
+The "done when" criteria:
+
+- *No module-level mutable state in `ui/` (caches excepted)*: met and tested, `app/` included.
+- *Every command has an id, an icon and a shortcut*: every command has an id and an icon. Shortcuts:
+  29 of the 42 window commands have one. Seven are new (reload, move tab to window, sort, stop, stop
+  all, add to batch, open results), and F11 now works beside the platform's full-screen key. **13 have none, on
+  purpose**: the three theme and two language choices, *Reabrir as abas ao iniciar*, *Saída TPL/PPL*,
+  *Abrir no editor externo*, *Mostrar na pasta*, *Motor de simulação* and the three *Ajuda* entries.
+  These are choices from a list, settings, or rare actions, and keys spent on them would be hard to
+  remember and would collide with the editor's own. They are listed in `WITHOUT_SHORTCUT`, which the
+  tests keep exact. The 10 tab-menu commands act on the tab that was right-clicked and have no
+  shortcut; their window twins do.
+
+Differences from the plan as written:
+
+- A command's `run` names a method of the window (`"save"`, `"set_theme"` with `args`) instead of a
+  lambda on the context: the actions still live in `MainWindow` until the phase-3 split, and the
+  names keep `app/commands.py` free of widget code.
+- `AppState` is recomputed by the window's existing update calls (document, run and tab changes),
+  not by a separate signal hub; the Activity popover of phase 3 is the natural place for that hub.
+- Theme changes travel as an event, not as a `ThemeManager.changed` signal, so every widget is
+  reached the same way as for the language. The stylesheet split into `qss/*.qss` templates (3.7)
+  is not done: the single generated stylesheet works, and the split pays off with the phase-3 shell.
+- `ui/services.py` remains as a deprecated re-export of `app/services.py`; no module of the
+  application imports it any more (some tests still do). `services()` remains as a shortcut for
+  `context().services`.
+
+Left for later phases:
+
+- Session, recent files, detach and the close and quit rules are still in `MainWindow`
+  (1,043 lines); the phase-3 split moves them to the `Workspace`.
+- `DocumentSession`, `RunService`, notifications and view-models (3.1) are phases 3 and 4.
+- The import-linter rules of 3.1 are phase 5; for now `test_ui_app_state.py` checks that `app/`
+  imports no `QtWidgets`.
+- A Preferências › Atalhos page could edit the shortcuts; command ids are stable for that.
 

@@ -51,7 +51,7 @@ from .components.status_chip import StatusChip
 from .components.toast import Toast
 from .results_page import ResultsPage
 from .run_controller import RunController
-from .services import services
+from ..app.services import services
 from .settings_page import PreferencesDialog
 from .simulation_page import SimulationPage
 from .tools_page import ToolsPage

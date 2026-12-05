@@ -73,3 +73,22 @@ def test_the_cache_list_is_current():
              if isinstance(node, (ast.Assign, ast.AnnAssign))
              for t in (node.targets if isinstance(node, ast.Assign) else [node.target]) if isinstance(t, ast.Name)}
     assert CACHES <= names
+
+
+def test_the_app_layer_imports_no_widgets():
+    """``app/`` uses Qt but no widgets (3.1): nothing from ``QtWidgets`` or ``ui/``."""
+    found = []
+    for rel, tree in _modules():
+        if not rel.startswith("app/"):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                modules = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                modules = [("." * node.level) + (node.module or "")]
+            else:
+                continue
+            for m in modules:
+                if "QtWidgets" in m or m.startswith("..ui") or m.startswith("marlim3_ui.ui"):
+                    found.append(f"{rel}:{node.lineno}: {m}")
+    assert not found, "\n".join(found)

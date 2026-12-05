@@ -28,7 +28,7 @@ from ..core.presentation import format_cell
 from . import icons, tasks
 from .components.icon_label import IconLabel
 from .overview.table_view import tsv_escape, tsv_parse
-from .services import services
+from ..app.services import services
 from .table_tools import TableTools
 from .widgets import context_menu
 

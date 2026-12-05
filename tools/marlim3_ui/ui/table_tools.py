@@ -43,7 +43,7 @@ MAX_SHARE = 420      # a very long column (descriptions, paths) counts at most t
 
 
 def _prefs():
-    from .services import services
+    from ..app.services import services
 
     return services().prefs
 

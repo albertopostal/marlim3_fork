@@ -20,7 +20,7 @@ from ..core.schema import for_language
 from . import icons, tasks
 from .generator import GeneratorPage
 from .run_controller import export_tplppl
-from .services import services
+from ..app.services import services
 
 
 def _file_row(edit: QLineEdit, button_text: str, pick) -> QHBoxLayout:
