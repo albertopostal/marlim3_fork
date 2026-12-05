@@ -104,7 +104,7 @@ class AmbientChart(Retranslatable, LazyRefresh, Panel):
             self.note.set_message("warning", "; ".join(issues[:4]))
 
 
-class FullXYView(Themed, QWidget):
+class FullXYView(Retranslatable, Themed, QWidget):
     """XY with its controls above the plot, and the ambient chart below; both panes collapse."""
 
     def __init__(self, controller, parent: QWidget | None = None):
@@ -149,8 +149,9 @@ class FullXYView(Themed, QWidget):
         tl.setSpacing(2)
         for w in (self.fit_btn, self.more_btn, self.export_btn):
             tl.addWidget(w)
-        for w in (self.prod_cb, self.serv_cb, _pair(QLabel(tr("xy.projection")), self.projection), self.xref,
-                  self.yref, _pair(QLabel(tr("xy.colorBy")), self.color)):
+        self.projection_label, self.color_label = QLabel(tr("xy.projection")), QLabel(tr("xy.colorBy"))
+        for w in (self.prod_cb, self.serv_cb, _pair(self.projection_label, self.projection), self.xref,
+                  self.yref, _pair(self.color_label, self.color)):
             b.addWidget(w)
         b.add_trailing(tools)
         self.xy = XYPanel(controller, options=self.options)
@@ -182,6 +183,22 @@ class FullXYView(Themed, QWidget):
                 a.setCheckable(True)
                 a.setChecked(i == combo.currentIndex())
         menu.addAction(self.cells_cb)
+
+    def retranslate(self) -> None:
+        """Every label of the toolbar and of its ⋯ menu, in the new language (the choices stay)."""
+        self.prod_cb.setText(tr("xy.production"))
+        self.serv_cb.setText(tr("xy.service"))
+        self.projection_label.setText(tr("xy.projection"))
+        self.color_label.setText(tr("xy.colorBy"))
+        for combo, prefix in ((self.projection, "xy.proj."), (self.color, "xy.color.")):
+            for i in range(combo.count()):
+                combo.setItemText(i, tr(prefix + combo.itemData(i)))
+        for action, key in ((self.mirror_cb, "xy.mirror"), (self.cells_cb, "xy.cells"), (self.equal_cb, "xy.equal")):
+            action.setText(tr(key))
+        for button, key in ((self.fit_btn, "xy.menu.fit"), (self.more_btn, "xy.more"),
+                            (self.export_btn, "export.image")):
+            button.setToolTip(tr(key))
+            button.setAccessibleName(tr(key))
 
     def apply_theme(self) -> None:
         self.ambient.rebuild()  # the charts restyle themselves; the curves follow the new colours

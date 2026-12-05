@@ -162,6 +162,11 @@ MIN_SCROLL_BODY = 64  # a scrollable pane's body never gets shorter than this
 class Panel(QFrame):
     """Rounded surface with a header (title + actions) and a body."""
 
+    # Set by ``PaneSplitter.add_pane`` on the panels it holds.
+    collapse_btn: QToolButton
+    collapsed: bool
+    rail: QWidget
+
     def __init__(self, title: str, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("panel")

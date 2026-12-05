@@ -55,6 +55,7 @@ class AppState:
     language: str = "pt-BR"
     restore_session: bool = True
     check_updates: bool = False
+    high_contrast: bool = False
     full_screen: bool = False
 
     @property
@@ -146,6 +147,8 @@ COMMANDS: tuple[Command, ...] = (
     *(Command(f"view.theme.{mode}", f"menu.theme.{mode}", f"theme-{mode}", (), "set_theme", (mode,),
               checked=_state_is("theme", mode), checkable=True, group="theme")
       for mode in ("system", "dark", "light")),
+    Command("view.highContrast", "menu.highContrast", "contrast", (), "set_high_contrast",
+            checked=lambda s: s.high_contrast, checkable=True),
     *(Command(f"view.language.{code}", name, "language", (), "set_language", (code,),
               checked=_state_is("language", code), checkable=True, literal=True, group="language")
       for code, name in LANGUAGE_NAMES),
@@ -221,7 +224,8 @@ MENUS: tuple[Any, ...] = (
     ("menu.edit", None, ("edit.undo", "edit.redo", SEPARATOR, "edit.sort")),
     ("menu.view", None, (
         "go.anything", "view.palette", SEPARATOR,
-        ("menu.theme", "theme-system", ("view.theme.system", "view.theme.dark", "view.theme.light")),
+        ("menu.theme", "theme-system", ("view.theme.system", "view.theme.dark", "view.theme.light", SEPARATOR,
+                                             "view.highContrast")),
         ("menu.language", "language", ("view.language.pt-BR", "view.language.en")), SEPARATOR,
         "view.explorer", "view.inspector", "view.bottom", SEPARATOR,
         "page.models", "page.simulation", "page.results", "page.tools", "tab.next", "tab.previous", SEPARATOR,
@@ -247,7 +251,7 @@ TAB_MENU: tuple[Any, ...] = (
 #: so giving one a shortcut means taking it off here. Tab-menu commands (``scope="tab"``) act
 #: on the tab that was right-clicked and have none; their window twins carry the shortcuts.
 WITHOUT_SHORTCUT: frozenset[str] = frozenset({
-    "view.theme.system", "view.theme.dark", "view.theme.light", "view.language.pt-BR", "view.language.en",
+    "view.theme.system", "view.theme.dark", "view.theme.light", "view.highContrast", "view.language.pt-BR", "view.language.en",
     "view.restoreSession", "model.tplppl", "model.openExternal", "model.reveal", "simulation.engine",
     "help.openLogs", "help.copyDiagnostics", "help.checkUpdates", "help.about",
 })

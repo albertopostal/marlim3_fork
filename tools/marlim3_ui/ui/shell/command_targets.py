@@ -207,7 +207,8 @@ class AppTargets(_Window):
             inspector=bool(tab is not None and tab.panel_visible("inspector")),
             bottom=bool(bottom is not None and bottom.isVisibleTo(self)), theme=theme.mode(),
             language=i18n.language(), restore_session=self.restore_enabled(), full_screen=self.isFullScreen(),
-            check_updates=bool(self.prefs.get(pref.UPDATE_CHECK)))
+            check_updates=bool(self.prefs.get(pref.UPDATE_CHECK)),
+            high_contrast=bool(self.prefs.get(pref.HIGH_CONTRAST)))
 
     def set_restore_enabled(self, on: bool) -> None:
         self.prefs.set(pref.RESTORE_SESSION, bool(on))
@@ -239,6 +240,11 @@ class AppTargets(_Window):
         self.prefs.set(pref.THEME, name)
         self._reapply_theme()
 
+    def set_high_contrast(self, on: bool) -> None:
+        """Exibir › Alto contraste: the high-contrast colours even when the system does not ask."""
+        self.prefs.set(pref.HIGH_CONTRAST, bool(on))
+        self._reapply_theme()
+
     def set_font_size(self, points: float) -> None:
         """Interface font size in points (0 = system default), for every window, at once."""
         self.prefs.set(pref.FONT_SIZE, float(points or 0))
@@ -251,7 +257,7 @@ class AppTargets(_Window):
 
     def _reapply_theme(self) -> None:
         theme.apply(QApplication.instance(), self.prefs.get(pref.THEME), self.prefs.get(pref.FONT_SIZE),
-                    self.prefs.get(pref.DENSITY))
+                    self.prefs.get(pref.DENSITY), self.prefs.get(pref.HIGH_CONTRAST))
         broadcast_theme()  # every window and widget restyles itself
 
     def set_language(self, code: str) -> None:

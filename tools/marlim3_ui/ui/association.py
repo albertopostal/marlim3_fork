@@ -31,6 +31,8 @@ def launch_command() -> list[str]:
 
 
 def _associate_windows() -> None:
+    if sys.platform != "win32":  # also tells type checkers that winreg exists below
+        return
     import winreg
 
     cmd = " ".join(f'"{c}"' if " " in c else c for c in launch_command()) + ' "%1"'

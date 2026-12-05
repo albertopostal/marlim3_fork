@@ -91,3 +91,42 @@ def test_every_focusable_control_class_has_a_focus_ring_in_the_stylesheet(window
                      "QPlainTextEdit:focus"):
         assert selector in sheet, selector
     assert theme.tokens().accent in sheet
+
+
+def test_view_high_contrast_switch_applies_and_remembers_the_choice(window, prefs):
+    from marlim3_ui.app import preferences as pref
+    from marlim3_ui.ui.design import tokens as design
+
+    action = window.commands.action("view.highContrast")
+    assert action.isCheckable() and not action.isChecked()
+    try:
+        action.trigger()
+        assert theme.tokens().high_contrast and theme.tokens() is design.DARK_HC_TOKENS
+        assert window.prefs.get(pref.HIGH_CONTRAST) is True
+    finally:
+        window.set_high_contrast(False)
+    assert not theme.tokens().high_contrast
+
+
+def test_a_drawer_takes_the_focus_and_closes_on_escape(qtbot, prefs):
+    from PySide6.QtWidgets import QLineEdit, QPushButton, QVBoxLayout, QWidget
+
+    from marlim3_ui.ui.overview.responsive import Drawer
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    host.resize(800, 500)
+    opener = QPushButton("Opções", host)
+    QVBoxLayout(host).addWidget(opener)
+    host.show()
+    host.activateWindow()
+    opener.setFocus()
+    drawer = Drawer(host)
+    field = QLineEdit()
+    drawer.set_panel(field)
+    drawer.closeRequested.connect(drawer.close_)
+    drawer.open()
+    qtbot.waitUntil(field.hasFocus, timeout=2000)
+    qtbot.keyClick(field, Qt.Key.Key_Escape)
+    assert drawer.isHidden()
+    qtbot.waitUntil(opener.hasFocus, timeout=2000)  # back where it was

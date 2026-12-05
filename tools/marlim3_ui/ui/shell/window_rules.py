@@ -17,13 +17,14 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from ...app import preferences as pref
 from ...core.i18n import tr
+from .host import Window
 
 log = logging.getLogger(__name__)
 
 MODEL_SUFFIXES = (".mr3", ".json")
 
 
-class WindowRules:
+class WindowRules(Window):
     def _global(self, message: str, error: bool) -> None:
         """Application-wide messages go to the active window (or the only one)."""
         if not (self.isActiveWindow() or len(self.workspace.windows) <= 1 or QApplication.activeWindow() is None):

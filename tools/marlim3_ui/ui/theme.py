@@ -68,6 +68,7 @@ class ThemeState(QObject):
         self.app_style = None  # the AppStyle installed by apply()
         self.points_choice = None  # the font size asked for (0/None: the default)
         self.image_folder: Path | None = None
+        self.high_contrast_choice = False  # Exibir › Alto contraste: on even when the OS does not ask
 
 
 @cache
@@ -158,7 +159,8 @@ def _system_scheme_changed(_scheme=None) -> None:
         return
     st = state()
     same_scheme = st.mode != SYSTEM or resolve(SYSTEM) == st.current.name
-    if st.applying or (same_scheme and system_high_contrast() == st.current.high_contrast):
+    wanted = st.high_contrast_choice or system_high_contrast()
+    if st.applying or (same_scheme and wanted == st.current.high_contrast):
         return
     apply(app, st.mode, st.points_choice, st.metrics.density)
     log.info("the system colour scheme or contrast changed; theme %s%s", st.current.name,
@@ -539,9 +541,11 @@ def default_points() -> float:
     return max(MIN_SYSTEM_POINTS, state().system_points or MIN_SYSTEM_POINTS) + DEFAULT_EXTRA
 
 
-def apply(app: QApplication, name: str = SYSTEM, font_size=None, density=None) -> Tokens:
-    """Theme mode (``SYSTEM``, ``DARK`` or ``LIGHT``), font size (points; 0/None = system default)
-    and density (``COMFORTABLE``/``COMPACT``; None keeps the current one)."""
+def apply(app: QApplication, name: str = SYSTEM, font_size=None, density=None,
+          high_contrast: bool | None = None) -> Tokens:
+    """Theme mode (``SYSTEM``, ``DARK`` or ``LIGHT``), font size (points; 0/None = system default),
+    density (``COMFORTABLE``/``COMPACT``; None keeps the current one) and high contrast (True: always;
+    False: when the operating system asks; None keeps the current choice)."""
     from shiboken6 import isValid
 
     from .style import AppStyle, refresh_tabular_figures
@@ -550,12 +554,14 @@ def apply(app: QApplication, name: str = SYSTEM, font_size=None, density=None) -
     if st.system_points is None:
         st.system_points = app.font().pointSizeF()
     st.mode = mode_name(name)
+    if high_contrast is not None:
+        st.high_contrast_choice = bool(high_contrast)
     st.applying = True
     try:
         shown = _follow_system_scheme(app, st.mode)
     finally:
         st.applying = False
-    st.current = tokens_for(shown, system_high_contrast())  # in every mode: an accessibility need
+    st.current = tokens_for(shown, st.high_contrast_choice or system_high_contrast())  # in every mode
     st.points_choice = font_size
     st.points = font_points(font_size)
     font = app.font()

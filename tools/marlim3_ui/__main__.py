@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     ctx = install(AppContext())  # the composition root, on the GUI thread before any background work
     prefs = ctx.prefs  # migrated to the current version when the services start
     theme_name = args.theme or prefs.get(pref.THEME)  # follows the system by default
-    theme.apply(app, theme_name, prefs.get(pref.FONT_SIZE), prefs.get(pref.DENSITY))
+    theme.apply(app, theme_name, prefs.get(pref.FONT_SIZE), prefs.get(pref.DENSITY), prefs.get(pref.HIGH_CONTRAST))
     live.set_language(args.lang or prefs.get(pref.LANGUAGE))  # Qt's standard buttons too
     ctx.services.ensure_local_engine()  # first start: the engine in <UI folder>/engine
     window = MainWindow(prefs)
