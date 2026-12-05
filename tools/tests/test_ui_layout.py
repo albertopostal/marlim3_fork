@@ -277,3 +277,53 @@ def test_series_picker_chips(window, qtbot):
     assert "rugosidade" not in picker.chips and "rugosidade" not in amb.selected
     picker.set_selected(set())
     assert not picker.chips and amb.selected == set()
+
+
+# ---- start page
+
+
+def test_start_page_lists_pinned_files_first_and_pins_from_the_menu_or_the_row(window, qtbot, tmp_path):
+    from marlim3_ui.app import preferences as pref
+
+    a, b = tmp_path / "a.mr3", tmp_path / "b.mr3"
+    for f in (a, b):
+        f.write_text("{}")
+    window.prefs.set(pref.RECENT_FILES, [str(a), str(b)])
+    window.show_page("models")
+    start = window.start
+    start.refresh()
+    assert [start.recent.item(i).data(Qt.UserRole) for i in range(2)] == [str(a), str(b)]
+    start.toggle_pin(str(b))
+    assert [start.recent.item(i).data(Qt.UserRole) for i in range(2)] == [str(b), str(a)]
+    assert start.recent.item(0).data(Qt.UserRole + 1) is True
+    window.prefs.set(pref.RECENT_FILES, [str(a)])  # pushed out of the recent list: a pin stays
+    start.refresh()
+    assert start.recent.count() == 2
+    window.forget_recent(str(b))
+    assert window.prefs.get(pref.PINNED_FILES) == []
+    rect = start.recent.visualItemRect(start.recent.item(0))  # the pin at the end of the row
+    qtbot.mouseClick(start.recent.viewport(), Qt.LeftButton, pos=start.recent.itemDelegate().pin_rect(rect).center())
+    assert window.prefs.get(pref.PINNED_FILES) == [str(a)]
+
+
+def test_start_page_demo_cards_and_engine_card(window, qtbot):
+    window.show_page("models")
+    start = window.start
+    start.refresh()
+    from marlim3_ui.core import demos
+
+    groups = [g for g in demos.list_demos() if g[1]]
+    cards = [start.demos.itemAt(i).widget() for i in range(start.demos.count())]
+    cards = [c for c in cards if c.objectName() == "demoCard"]
+    assert len(cards) == min(len(groups), 6)
+    assert start.more_demos.isHidden() == (len(groups) <= 6)
+    assert start.engine_name.text()
+
+
+def test_drop_overlay_shows_while_dragging(window, qtbot):
+    _settle(qtbot)
+    overlay = window.drop_overlay
+    assert overlay.isHidden()
+    overlay.cover()
+    assert overlay.isVisible() and overlay.geometry() == overlay.parentWidget().rect()
+    overlay.hide()
