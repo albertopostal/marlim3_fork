@@ -25,6 +25,7 @@ from .charts import MultiAxisPlot, series_style
 from .plotting import save_image_dialog
 from .run_controller import export_tplppl
 from .services import services
+from .components.search_field import SearchField
 from .table_tools import TableTools
 from .components.icon_label import IconLabel
 from .widgets import ElidingComboBox, PaneSplitter, Panel, alive, context_menu
@@ -769,8 +770,7 @@ class LinePane(Panel):
             form = _form()
             form.addRow(self.position_label, self.position)
             lay.addLayout(form)
-        self.filter = QLineEdit()
-        self.filter.setClearButtonEnabled(True)
+        self.filter = SearchField()
         self.filter.textChanged.connect(self.apply_filter)
         lay.addWidget(self.filter)
         self.variables = _variables_list()
@@ -803,7 +803,7 @@ class LinePane(Panel):
 
     def retranslate(self) -> None:
         self.set_title(tr("xy." + self.line))
-        self.filter.setPlaceholderText(tr("results.filterVariables"))
+        self.filter.set_placeholder(tr("results.filterVariables"))
         self.filter.setAccessibleName(tr("results.filterVariables"))
         self.variables.setAccessibleName(tr("results.variables"))
         self.variables.setToolTip(tr("results.variables"))

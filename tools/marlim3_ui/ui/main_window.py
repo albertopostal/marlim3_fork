@@ -39,7 +39,9 @@ from .bottom_panel import BottomPanel
 from .document_tab import DocumentTab, reveal_in_folder
 from .document_tabs import DocumentTabWidget
 from .icons import icon
+from .components.buttons import SplitButton
 from .components.status_chip import StatusChip
+from .components.toast import Toast
 from .plotting import submenu
 from .results_page import ResultsPage
 from .run_controller import RunController
@@ -370,13 +372,9 @@ class MainWindow(QMainWindow):
         self.tb_undo = tb.addAction("", lambda: self.docs.undo())
         self.tb_redo = tb.addAction("", lambda: self.docs.redo())
         tb.addSeparator()
-        self.run_btn = QToolButton(objectName="runButton")
-        self.run_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.run_btn.setPopupMode(QToolButton.MenuButtonPopup)
-        self.run_btn.setIconSize(QSize(16, 16))
-        self.engine_menu = QMenu(self.run_btn)
+        self.run_btn = SplitButton(objectName="runButton")  # run; the arrow picks the engine
+        self.engine_menu = self.run_btn.menu_
         self.engine_menu.aboutToShow.connect(self._fill_engine_menu)
-        self.run_btn.setMenu(self.engine_menu)
         self.run_btn.clicked.connect(self.run_current)
         self.run_action = tb.addWidget(self.run_btn)
         self.stop_btn = QToolButton(objectName="stopButton")
@@ -672,7 +670,7 @@ class MainWindow(QMainWindow):
         engine = self.runs.engine
         self.sb_engine.setText(tr("status.engine", name=engine.name) if engine else tr("status.noEngine"))
         active = [j for j in self.svc.jobs.jobs.values() if j.state in ("queued", "preparing", "running")]
-        self.sb_running.setText(tr("status.running", count=len(active)) if active else "")
+        self.sb_running.setText(tr("status.runningCount", count=len(active)) if active else "")
         if hasattr(self, "bottom"):
             n = self.bottom.problem_count
             self.problems_btn.setText(str(n) if self.current_tab() else "")
@@ -883,7 +881,7 @@ class MainWindow(QMainWindow):
             log.warning("error shown: %s", message)
             self.banner.show_message("error", message)
         else:
-            self.statusBar().showMessage(message, 8000)
+            self.notify(message)
             if self.banner.isVisible() and self.banner.property("kind") == "info":
                 self.banner.hide()
 
@@ -1060,7 +1058,11 @@ class MainWindow(QMainWindow):
     def copy_diagnostics(self) -> None:
         """Versions, platform, engines and the log file, for a bug report."""
         QApplication.clipboard().setText(errors.diagnostic_text())
-        self.statusBar().showMessage(tr("notice.diagnosticsCopied"), 6000)
+        self.notify(tr("notice.diagnosticsCopied"), "success")
+
+    def notify(self, message: str, kind: str = "info") -> None:
+        """A notice that needs no action, as a toast over the window (errors use the banner instead)."""
+        Toast.for_window(self).show_message(message, kind)
 
     def _about(self) -> None:
         QMessageBox.about(self, tr("menu.about"), f"<b>Marlim 3</b> · {__version__}<br>{tr('about.text')}")

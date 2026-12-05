@@ -2,11 +2,12 @@
 
 Desktop interface for the Marlim 3 simulator: a reimplementation of the
 functional specification `ESPECIFICACAO-FUNCIONAL-0.1.29.md` (VS Code
-extension 0.1.29) in Python/Qt. Dark theme by default, light optional; PT-BR/EN.
+extension 0.1.29) in Python/Qt. Follows the system's light or dark theme (dark when it has no
+preference), or a fixed theme chosen in *Exibir › Tema*; PT-BR/EN.
 
 ```bash
 uv sync --group ui
-uv run --group ui python -m marlim3_ui [a.mr3 b.mr3 ...] [--theme dark|light] [--lang pt-BR|en]
+uv run --group ui python -m marlim3_ui [a.mr3 b.mr3 ...] [--theme system|dark|light] [--lang pt-BR|en]
 uv run --group ui python -m marlim3_ui --add-to-batch a.mr3 b.mr3
 ```
 
@@ -133,9 +134,12 @@ summary, Gerador de casos) shares the same behaviour (`ui/table_tools.py`):
 |---|---|
 | `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing/structure/clipboard, schema help and initial values, geometry/thermal/ambient/equipment, DAT reader and results service, jobs (queue, staging, WSL), study planner/generator, converters, TPL/PPL, settings. |
 | `ui/` | Widgets: main window (activity bar, toolbar, menus), document tabs (`document_tab.py`, `document_tabs.py`), Ajuda Contextual (`inspector.py`), collapsible panes (`PaneSplitter` in `widgets.py`), bottom panel (`bottom_panel.py`), `PlotView` with the common chart menu (`plotting.py`), `ActiveDocument` (the current tab for window-wide pages), single instance, themed icons, shared services, launcher, one module per page. |
-| `resources/` | Equipment SVGs, interface icons (`icons/ui`, recoloured from the theme), app icon, WSL launcher (`run-wsl.sh`), converter adapter (`convert_adapter.py`). Schemas come from `docs/schemas`. |
+| `ui/design/` | The design system, no Qt: `tokens.py` (colour primitives, semantic roles per theme, type scale, density metrics) and `charts.py` (the categorical chart palette per theme, series styles, export scale). `ui/theme.py` turns them into the palette and stylesheet. |
+| `ui/components/` | Reusable widgets built only from the tokens: buttons and `SplitButton`, `SegmentedControl`, `SearchField`, `Switch`, `NumberField`, `IconLabel`, `StatusChip`, `EmptyState`, `Breadcrumb`, `Toast` (and `Panel`, `Banner` from `widgets.py`). `python -m marlim3_ui.gallery` shows them all. |
+| `resources/` | Equipment SVGs, interface icons (`icons/ui`, recoloured from the theme; `icons/lucide`, the Lucide set under the ISC licence), app icon, WSL launcher (`run-wsl.sh`), converter adapter (`convert_adapter.py`). Schemas come from `docs/schemas`. |
 | `diagnostics.py` | Pure Python: logging set-up, hooks for unhandled exceptions, diagnostic information. `ui/errors.py` shows the errors and `ui/style.py` (a Fusion proxy style) draws checkboxes and radio buttons from the theme. |
 | `devtools/` | Developer tools, not bundled: the reference screenshot script. |
+| `gallery.py` | Developer tool: every token, type role, icon and component in one window (`--theme`, `--density`, `--save file.png`). |
 
 Edits are text splices over the original file, so formatting, key order and
 number spelling of untouched content survive a save. Every write declares the
@@ -189,14 +193,18 @@ pasta de logs**. Errors that arrive while it is open are added to it.
 ```bash
 uv run --group ui --group dev pytest tools/tests/test_ui_core.py tools/tests/test_ui_full.py tools/tests/test_ui_diagnostics.py
 QT_QPA_PLATFORM=offscreen uv run --group ui --group dev pytest tools/tests/test_ui_qt.py tools/tests/test_ui_qt_full.py \
-    tools/tests/test_ui_shell.py tools/tests/test_ui_theme.py tools/tests/test_ui_screenshots.py
+    tools/tests/test_ui_shell.py tools/tests/test_ui_theme.py tools/tests/test_ui_screenshots.py \
+    tools/tests/test_ui_icons.py tools/tests/test_ui_charts.py tools/tests/test_ui_components.py
 uvx ruff@0.17.6 check   # lint; the configuration in pyproject.toml covers this package and its tests
 ```
 
 Test names cite the acceptance IDs (A01…A48) of the specification. On Linux
 without a display, Qt also needs `libegl1`, `libgl1`, `libxkbcommon0`,
 `libfontconfig1` and `libdbus-1-3`. `test_ui_theme.py` checks the WCAG AA
-contrast of the theme tokens in both themes.
+contrast of the theme tokens in both themes; `test_ui_charts.py` checks the
+chart palette for contrast and for the three common colour-vision
+deficiencies; `test_ui_icons.py` fails on a text glyph used as an icon;
+`test_ui_shell.py` fails on a control class without a stylesheet rule.
 
 The *Desktop UI* workflow (`.github/workflows/ui.yml`) runs ruff and all the
 UI tests off-screen on Linux for every pull request that touches the
@@ -208,7 +216,8 @@ eye. To take them locally:
 QT_QPA_PLATFORM=offscreen PYTHONPATH=tools uv run --group ui python -m marlim3_ui.devtools.screenshots shots/
 ```
 
-That writes `<theme>-<screen>.png` for about 14 screens in both themes at
+That writes `<theme>-<screen>.png` for about 14 screens in both themes, plus
+`<theme>-gallery.png` (the whole component gallery), at
 1480×900 (`--size`, `--themes`, `--only`, `--scale 2` for HiDPI images,
 `--model`), and `manifest.json` with the versions, the font and the window's
 minimum size. Settings are isolated in a temporary folder.
@@ -304,13 +313,19 @@ Host-specific items are adapted, not copied:
   `indSecTrans` → `secaoTransversal`; `idFormacao` → formation properties) show
   the item's label beside the id in Edição and the Árvore (`3 · Cimento`; fluids
   without `rotulo` show `API · RGO`). Editing offers the existing items; the id
-  alone is stored and copied. An id that matches no item shows `⚠` in red;
+  alone is stored and copied. An id that matches no item shows a warning icon;
   right-click › *Ir para …* selects the referenced item. The table lives in
   `core/references.py` until the schema carries the link (`x-ref`).
 - **Preferências › Geral › Tamanho da fonte**: a list whose first item is the
   default, *Padrão (N pt)* (the system font, at least 9.5 pt, plus 2 points),
   then 8–24 pt. It applies at once to every window; chart tick labels keep
   their size.
+- **Theme and density** (*Exibir › Tema*, or *Preferências › Geral*): *Seguir o
+  sistema* (the default) follows the operating system's light or dark setting
+  and switches with it; *Escuro* and *Claro* fix the theme. *Compacta* shows
+  more rows in tables and trees (28 px controls and 24 px rows instead of 32
+  and 28). Interface text uses the system font; numbers in tables use tabular
+  digits so columns line up.
 - Engine rows left empty (no name, no executable) are removed when Preferências
   closes, on *Aplicar* and at start-up (so the bundled engine is still added).
 

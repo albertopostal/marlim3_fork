@@ -958,3 +958,21 @@ def test_writes_go_through_symbolic_links(tmp_path):
     link.symlink_to(real)
     jobs.write_json_atomic(link, {"x": 1})
     assert link.is_symlink() and '"x": 1' in real.read_text()
+
+
+def test_the_full_tables_never_redefine_a_base_key():
+    """``i18n_full`` is merged over ``i18n``: a key defined in both with another text silently replaces
+    the first (a status chip once showed "{count} em execução")."""
+    import ast
+
+    from marlim3_ui.core import i18n, i18n_full
+
+    tree = ast.parse(Path(i18n.__file__).read_text(encoding="utf-8"))
+    base = {}
+    for node in tree.body:
+        target = node.targets[0] if isinstance(node, ast.Assign) else getattr(node, "target", None)
+        if getattr(target, "id", None) in ("_PT", "_EN") and isinstance(node.value, ast.Dict):
+            base[target.id] = {ast.literal_eval(k): ast.literal_eval(v) for k, v in zip(node.value.keys, node.value.values)}
+    clashes = [f"{name} {key}" for name, full in (("_PT", i18n_full.PT), ("_EN", i18n_full.EN))
+               for key in set(base[name]) & set(full) if base[name][key] != full[key]]
+    assert not clashes, clashes

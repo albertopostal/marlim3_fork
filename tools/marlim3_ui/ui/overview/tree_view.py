@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 from PySide6.QtCore import (
-    QAbstractItemModel, QItemSelectionModel, QModelIndex, QSize, QSortFilterProxyModel, Qt, QTimer, Signal,
+    QAbstractItemModel, QItemSelectionModel, QModelIndex, QSize, QSortFilterProxyModel, Qt, Signal,
 )
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLineEdit, QTreeView, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTreeView, QVBoxLayout, QWidget
 
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
 from ...core.jsondoc import Node
 from ...core.presentation import format_cell
 from ..tree_icons import icon_for
+from ..components.search_field import SearchField
 from ..table_tools import TableTools
 from ..widgets import Panel, ghost_button, help_tooltip, icon_button
 
@@ -186,13 +187,8 @@ class TreePanel(Panel):
         lay = QVBoxLayout(content)
         lay.setContentsMargins(8, 8, 8, 8)
         lay.setSpacing(8)
-        self.filter = QLineEdit()
-        self.filter.setClearButtonEnabled(True)
-        self.filter.setPlaceholderText(tr("tree.filter"))
-        self.filter.setAccessibleName(tr("tree.filter"))
-        self._filter_timer = QTimer(self, singleShot=True, interval=180)
-        self._filter_timer.timeout.connect(self._apply_filter)
-        self.filter.textChanged.connect(lambda _t: self._filter_timer.start())
+        self.filter = SearchField(tr("tree.filter"))
+        self.filter.searched.connect(lambda _t: self._apply_filter())
         lay.addWidget(self.filter)
 
         self.view = QTreeView()
@@ -222,7 +218,7 @@ class TreePanel(Panel):
 
     def retranslate(self) -> None:
         self.set_title(tr("tree.title"))
-        self.filter.setPlaceholderText(tr("tree.filter"))
+        self.filter.set_placeholder(tr("tree.filter"))
         self.root_btn.setToolTip(tr("tree.root"))
         self.collapse_btn.setToolTip(tr("tree.collapseAll"))
         self.collapse_btn.setAccessibleName(tr("tree.collapseAll"))

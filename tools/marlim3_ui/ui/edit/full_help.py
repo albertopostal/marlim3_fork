@@ -13,12 +13,13 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLineEdit, QTableView, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableView, QVBoxLayout, QWidget
 
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
 from ...core.presentation import format_cell
 from ..theme import tokens
+from ..components.search_field import SearchField
 from ..table_tools import TableTools
 from ..widgets import Panel
 
@@ -168,8 +169,7 @@ class FullHelpPanel(Panel):
         content = QWidget()
         lay = QVBoxLayout(content)
         lay.setContentsMargins(8, 8, 8, 8)
-        self.filter = QLineEdit(placeholderText=tr("help.full.filter"))
-        self.filter.setClearButtonEnabled(True)
+        self.filter = SearchField(tr("help.full.filter"))
         self.filter.textChanged.connect(self.proxy.setFilterFixedString)
         lay.addWidget(self.filter)
         self.view = QTableView()
@@ -203,7 +203,7 @@ class FullHelpPanel(Panel):
 
     def retranslate(self) -> None:
         self.set_title(tr("help.full.title"))
-        self.filter.setPlaceholderText(tr("help.full.filter"))
+        self.filter.set_placeholder(tr("help.full.filter"))
         self.model.headerDataChanged.emit(Qt.Horizontal, 0, len(COLUMNS) - 1)
 
     def _reload(self) -> None:

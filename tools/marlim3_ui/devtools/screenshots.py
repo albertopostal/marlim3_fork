@@ -4,7 +4,8 @@ Run from the repository root (CI uploads the folder for review on every pull req
 
     QT_QPA_PLATFORM=offscreen uv run --group ui python -m marlim3_ui.devtools.screenshots shots/
 
-Each image is ``<theme>-<screen>.png``. ``manifest.json`` records the versions, the font, the window
+Each image is ``<theme>-<screen>.png``; ``<theme>-gallery.png`` is the whole design-system gallery
+(``python -m marlim3_ui.gallery``). ``manifest.json`` records the versions, the font, the window
 size and the window's minimum size (``minimumSizeHint``), so two sets can be compared. Settings,
 recent files and the batch are isolated in a temporary folder: the user's own are never read or
 changed. Fonts come from the system until the design system bundles its own, so images taken on
@@ -118,6 +119,7 @@ def capture(out: Path, themes=THEMES, size=DEFAULT_SIZE, model: Path = DEFAULT_M
     """
     import PySide6
     from PySide6.QtCore import QSettings, QStandardPaths, qVersion
+    from PySide6.QtGui import QImage
     from PySide6.QtWidgets import QApplication
 
     from .. import __version__
@@ -169,6 +171,20 @@ def capture(out: Path, themes=THEMES, size=DEFAULT_SIZE, model: Path = DEFAULT_M
                 finally:
                     _close(window)
                     set_services(None)
+                if not only or "gallery" in only:  # every component of the design system on one page
+                    from .. import gallery
+
+                    shown = gallery.Gallery()
+                    shown.resize(*size)
+                    shown.show()
+                    _pump(app, settle)
+                    file = f"{name}-gallery.png"
+                    gallery.save(shown, out / file)
+                    image = QImage(str(out / file))
+                    manifest["screens"].append({"file": file, "theme": name, "screen": "gallery",
+                                                "width": image.width(), "height": image.height()})
+                    shown.close()
+                    shown.deleteLater()
     finally:
         i18n.set_language(language)
         theme.apply(app, theme.DARK, 0)

@@ -150,6 +150,17 @@ def test_up_one_level(window, model):  # A13
     assert not table.up_btn.isEnabled()
 
 
+def test_table_breadcrumb_shows_the_path_and_goes_to_a_level(window, model):
+    open_overview(window, model)
+    table = window.current_tab().table
+    window.docs.select("/fonteGasLift/0")
+    assert table.crumb.parts() == ["/", "fonteGasLift", "0"] and not table.path_label.isVisibleTo(table)
+    table.crumb.activated.emit(1)
+    assert window.docs.selection == "/fonteGasLift"
+    table.crumb.activated.emit(0)
+    assert window.docs.selection == "" and table.crumb.parts() == ["/"]
+
+
 def test_list_shown_without_brackets(window, tmp_path):  # A06
     f = tmp_path / "m.mr3"
     f.write_text('{"sistema": "MULTIFASICO", "a": [100], "b": [20, 30]}')

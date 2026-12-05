@@ -8,7 +8,7 @@ from collections.abc import Callable
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox,
+    QDialog, QDialogButtonBox, QInputDialog, QListWidget, QListWidgetItem, QMenu, QMessageBox,
     QVBoxLayout, QWidget,
 )
 
@@ -16,6 +16,8 @@ from ..core import jsonpointer as jp
 from ..core import schema_defaults
 from ..core.editing import EditRejected, copy_payload, plan_paste
 from ..core.i18n import tr
+from .components.empty_state import EmptyState
+from .components.search_field import SearchField
 from .services import services
 
 
@@ -27,8 +29,7 @@ class PropertyChooser(QDialog):
         self.setWindowTitle(title)
         self.resize(520, 460)
         lay = QVBoxLayout(self)
-        self.filter = QLineEdit(placeholderText=tr("tree.schema.filter"))
-        self.filter.setClearButtonEnabled(True)
+        self.filter = SearchField(tr("tree.schema.filter"))
         lay.addWidget(self.filter)
         self.list = QListWidget()
         self.list.setWordWrap(True)
@@ -40,7 +41,7 @@ class PropertyChooser(QDialog):
             item.setToolTip(f"<qt><b>{o.key}</b><br>{o.description or tr('help.noDescription')}</qt>")
             self.list.addItem(item)
         lay.addWidget(self.list, 1)
-        self.empty = QLabel(tr("tree.schema.none"), objectName="muted")
+        self.empty = EmptyState("info", tr("tree.schema.none"), compact=True)
         self.empty.setVisible(not options)
         lay.addWidget(self.empty)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)

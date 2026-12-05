@@ -20,6 +20,7 @@ from ...core.jsondoc import Node
 from ...core.presentation import format_cell
 from ..table_tools import TableTools
 from .. import icons
+from ..components.breadcrumb import Breadcrumb
 from ..widgets import HelpCard, Panel, ghost_button, help_tooltip
 
 PAGE_SIZE = 200
@@ -379,6 +380,9 @@ class TablePanel(Panel):
         self.path_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.path_label.setWordWrap(True)
         nav.addWidget(self.path_label, 1)
+        self.crumb = Breadcrumb(accessible=tr("table.path"))  # where the table is; a level goes there
+        self.crumb.activated.connect(self._go_to_level)
+        nav.addWidget(self.crumb, 1)
         lay.addLayout(nav)
 
         self.view = _Table(self)
@@ -479,6 +483,11 @@ class TablePanel(Panel):
             self.path_label.setText(tr("table.invalidDoc"))
         else:
             self.path_label.setText(jp.display(c.selection))
+        valid = bool(doc and doc.visual_ok)
+        self.path_label.setVisible(not valid)
+        self.crumb.setVisible(valid)
+        if valid:
+            self.crumb.set_parts(["/", *jp.split(c.selection)])
         self.up_btn.setEnabled(bool(doc and doc.visual_ok and c.selection))
         is_array = lay.mode in ("objects", "scalars") or (node is not None and node.kind == "array")
         self.add_btn.setEnabled(bool(is_array and c.editor and c.editor.can_add_row(c.selection)))
@@ -506,6 +515,10 @@ class TablePanel(Panel):
         self.help.show_help(pointer, self.controller.help_for(pointer))
 
     # ---- interactions
+
+    def _go_to_level(self, level: int) -> None:
+        """Breadcrumb level ``level`` (0 is the root) becomes the table."""
+        self.controller.select(jp.join(jp.split(self.controller.selection)[:level]))
 
     def go_up(self) -> None:
         parent = jp.parent(self.controller.selection)

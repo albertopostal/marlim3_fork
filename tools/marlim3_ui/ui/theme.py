@@ -272,6 +272,10 @@ QPushButton:focus, QToolButton:focus {{ outline: none; border-color: {t.accent};
 QPushButton[role="primary"] {{ background: {t.accent}; color: {t.accent_text}; border-color: {t.accent}; font-weight: 600; }}
 QPushButton[role="primary"]:disabled {{ background: {t.raised}; color: {t.disabled}; border-color: {t.separator}; }}
 QPushButton[role="danger"] {{ color: {t.error}; }}
+QPushButton[role="danger"]:hover {{ border-color: {t.error}; }}
+QPushButton[role="danger"]:disabled, QPushButton[role="ghost"]:disabled {{ color: {t.disabled}; }}
+QPushButton[role="ghost"] {{ background: transparent; border-color: transparent; color: {t.muted}; }}
+QPushButton[role="ghost"]:hover {{ color: {t.text}; border-color: {t.border_strong}; }}
 QToolButton[role="ghost"] {{ background: transparent; border: 1px solid transparent; padding: 2px 6px; color: {t.muted}; }}
 QToolButton[role="ghost"]:hover {{ color: {t.text}; border-color: {t.border_strong}; }}
 QToolButton[role="ghost"]:focus {{ border-color: {t.accent}; }}
@@ -358,6 +362,13 @@ QProgressBar::chunk {{ background: {t.accent}; border-radius: 3px; }}
 QScrollArea, QStackedWidget {{ background: transparent; border: none; }}
 QGraphicsView {{ background: transparent; border: none; }}
 
+QFrame#toast {{ background: {t.raised}; border: 1px solid {t.border_strong}; border-radius: 8px; }}
+QToolButton#breadcrumbLink {{ background: transparent; border: none; color: {t.muted}; padding: 2px 4px;
+    border-radius: 4px; }}
+QToolButton#breadcrumbLink:hover {{ color: {t.text}; background: {t.raised}; }}
+QToolButton#breadcrumbLink:focus {{ color: {t.text}; border: 1px solid {t.accent}; }}
+QLabel#breadcrumbCurrent {{ color: {t.text}; padding: 2px 4px; }}
+
 QSplitter::handle {{ background: {t.bg}; }}
 QSplitter::handle:hover {{ background: {t.accent}; }}
 
@@ -395,8 +406,9 @@ QToolBar#mainToolbar::separator {{ background: {t.separator}; width: 1px; margin
 QToolBar#mainToolbar QToolButton {{ background: transparent; border: 1px solid transparent; padding: 4px 10px; }}
 QToolBar#mainToolbar QToolButton:hover {{ background: {t.raised}; border-color: {t.separator}; }}
 QToolBar#mainToolbar QToolButton:disabled {{ background: transparent; border-color: transparent; }}
-QToolButton#runButton {{ font-weight: 600; padding-right: 22px; }}
-QToolButton#runButton::menu-button {{ border: none; border-left: 1px solid {t.separator}; width: 18px; }}
+QToolButton[split="true"] {{ padding-right: 22px; }}
+QToolButton[split="true"]::menu-button {{ border: none; border-left: 1px solid {t.separator}; width: 18px; }}
+QToolButton#runButton {{ font-weight: 600; }}
 QToolButton#stopButton {{ color: {t.error}; }}
 QStatusBar {{ background: {t.sunken}; border-top: 1px solid {t.separator}; color: {t.muted}; }}
 QStatusBar QLabel {{ padding: 0 8px; }}

@@ -1632,7 +1632,8 @@ def test_help_menu_opens_logs_and_copies_diagnostics(window):
     text = QApplication.clipboard().text()
     for name in ("Marlim 3 UI:", "Python:", "PySide6:", "Qt:", "Engines:"):
         assert name in text
-    assert window.statusBar().currentMessage() == main_window.tr("notice.diagnosticsCopied")
+    toast = main_window.Toast.for_window(window)
+    assert toast.isVisible() and toast.text() == main_window.tr("notice.diagnosticsCopied")
 
 
 #: Qt classes the stylesheet need not name: plain containers that draw nothing of their own,
