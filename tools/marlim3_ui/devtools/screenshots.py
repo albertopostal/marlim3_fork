@@ -215,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
 
     app = QApplication(sys.argv[:1])
     app.setOrganizationName("Marlim3Screenshots")
-    app.setApplicationName("Marlim3 UI")
+    app.setApplicationName("Marlim 3")
     themes = [t for t in args.themes.split(",") if t]
     only = {s for s in args.only.split(",") if s} or None
     manifest = capture(args.out, themes, (width, height), args.model.resolve(), only, args.settle)

@@ -330,7 +330,8 @@ class DocumentTab(Retranslatable, Themed, QWidget):
             return True
         answer = QMessageBox.question(
             self, tr("dialog.unsaved.title"), tr("dialog.unsaved.text", name=self.title()),
-            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Save)
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save)
         if answer == QMessageBox.StandardButton.Save:
             return self.save()
         return answer == QMessageBox.StandardButton.Discard

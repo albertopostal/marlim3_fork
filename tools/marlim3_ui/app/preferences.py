@@ -77,6 +77,7 @@ RESULTS_RECENT = Key("results/recentFolders", list, (),
                      doc=f"result folders added, most recent first, at most {MAX_RECENT}")
 RESULTS_DISPLAY = Key("results/display", str, "same", RESULT_DISPLAYS)
 ASSOCIATION_OFFERED = Key("association/offered", bool, False, doc="the .mr3 association was offered once")
+UPDATE_CHECK = Key("updates/check", bool, False, doc="look for a newer release on GitHub at startup (off by default)")
 
 PANEL_VISIBLE = Family("layout/{}", bool, True, "a document panel shown (View menu)")
 PANE_SIZES = Family("layout/{}/sizes", list, None, "sizes of a splitter's panes")
@@ -90,7 +91,7 @@ AXIS_UNIT = Family("plots/{}/{}/{}", str, "", "unit shown on a chart axis: chart
 KEYS: tuple[Key, ...] = (VERSION, THEME, FONT_SIZE, DENSITY, LANGUAGE, RESTORE_SESSION, RECENT_FILES,
                          PINNED_FILES, SESSION_FILES, WINDOW_GEOMETRY, BOTTOM_VISIBLE, BOTTOM_SPLITTER, RESULTS_MARKERS,
                          RESULTS_RECENT,
-                         RESULTS_DISPLAY, ASSOCIATION_OFFERED)
+                         RESULTS_DISPLAY, ASSOCIATION_OFFERED, UPDATE_CHECK)
 FAMILIES: tuple[Family, ...] = (PANEL_VISIBLE, PANE_SIZES, PANE_COLLAPSED, TABLE_FIT, TABLE_WRAP, TABLE_HIDDEN,
                                 TABLE_HIDDEN_IN, AXIS_UNIT)
 

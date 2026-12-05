@@ -51,7 +51,8 @@ class AppStyle(QProxyStyle):
 def apply_row_height(view: QAbstractItemView) -> None:
     """Table rows as tall as the density says (``metrics().row``), unless the view fixed its own."""
     header = view.verticalHeader() if isinstance(view, QTableView) else None
-    if header is None or header.property("fixedRows") or header.sectionResizeMode(0) == QHeaderView.ResizeMode.ResizeToContents:
+    if (header is None or header.property("fixedRows")
+            or header.sectionResizeMode(0) == QHeaderView.ResizeMode.ResizeToContents):
         return
     header.setMinimumSectionSize(min(header.minimumSectionSize(), metrics().row))
     header.setDefaultSectionSize(metrics().row)

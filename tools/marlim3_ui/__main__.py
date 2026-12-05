@@ -50,7 +50,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--add-to-batch", nargs="+", metavar="MODEL", help="add models to the batch and open Simulação")
     parser.add_argument("--new-instance", action="store_true",
                         help="do not hand the files over to a running Marlim 3")
+    parser.add_argument("--smoke-test", action="store_true",
+                        help="start, show the window, quit after a moment (exit code 0): checks a build")
     args = parser.parse_args(argv)
+    if args.smoke_test:  # no hand-over to a running app, no association offer, no restored session
+        os.environ["MARLIM3_UI_NO_SINGLE_INSTANCE"] = os.environ["MARLIM3_UI_NO_ASSOCIATION"] = "1"
 
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
@@ -60,10 +64,13 @@ def main(argv: list[str] | None = None) -> int:
     from .ui import live, theme
     from .ui.main_window import MainWindow, windows
 
+    from PySide6.QtCore import QSettings
+
+    from .app import identity
+    from .app.services import config_dir, data_dir
+
     app = QApplication(sys.argv[:1])
-    app.setOrganizationName("Marlim3")
-    app.setApplicationName("Marlim3 UI")
-    app.setApplicationDisplayName("Marlim 3")
+    identity.apply(app)
 
     server = None
     if not (args.new_instance or os.environ.get("MARLIM3_UI_NO_SINGLE_INSTANCE")):
@@ -74,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     _start_diagnostics(app)
+    identity.migrate(QSettings(), [config_dir(), data_dir()])  # once, from the name of earlier versions
     ctx = install(AppContext())  # the composition root, on the GUI thread before any background work
     prefs = ctx.prefs  # migrated to the current version when the services start
     theme_name = args.theme or prefs.get(pref.THEME)  # follows the system by default
@@ -83,7 +91,14 @@ def main(argv: list[str] | None = None) -> int:
     window = MainWindow(prefs)
     window.setAttribute(Qt.WA_DeleteOnClose)  # closing it while other windows stay open frees it
     window.show()
-    window.restore_session()
+    if prefs.get(pref.UPDATE_CHECK) and not args.smoke_test:
+        _check_for_updates(ctx)
+    if args.smoke_test:
+        from PySide6.QtCore import QTimer
+
+        QTimer.singleShot(1500, app.quit)
+    else:
+        window.restore_session()
     open_request(window, args.models, args.add_to_batch or [])
     if server is not None:
         server.on_request = lambda models, batch: open_request(_active_window(window), models, batch)
@@ -102,6 +117,22 @@ def main(argv: list[str] | None = None) -> int:
 
     diagnostics.uninstall_hooks()
     return code
+
+
+def _check_for_updates(ctx) -> None:
+    """Help › Procurar atualizações ao iniciar (off by default): a notice when a newer release exists."""
+    from . import __version__
+    from .core import updates
+    from .core.i18n import tr
+
+    def done(release) -> None:
+        if release is not None and updates.is_newer(release.version, __version__):
+            ctx.services.notice.emit(tr("update.available", version=release.version, url=release.url))
+
+    def failed(e: BaseException) -> None:  # offline or blocked: not worth bothering the user
+        logging.getLogger(LOGGER).info("update check failed: %s", e)
+
+    ctx.tasks.run(updates.latest_release, done, failed)
 
 
 def _start_diagnostics(app) -> None:

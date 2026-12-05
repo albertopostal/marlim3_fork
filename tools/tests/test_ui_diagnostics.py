@@ -191,6 +191,6 @@ def test_uninstall_restores_the_previous_hooks():
 
 def test_diagnostic_info_lists_versions_and_the_log_file(logs):
     text = diagnostics.diagnostic_info({"Engines": "3.10.3 (native)"})
-    for name in ("Marlim 3 UI:", "marlim3:", "Python:", "OS:", "Engines: 3.10.3 (native)"):
+    for name in ("Marlim 3:", "Python:", "OS:", "Engines: 3.10.3 (native)"):
         assert name in text
     assert f"Log file: {logs}" in text

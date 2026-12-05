@@ -220,7 +220,8 @@ class FindBar(Retranslatable, Themed, QWidget):
             lay.addWidget(w, stretch)
         self.replace_widgets = (self.replacement, self.replace_btn, self.replace_all_btn)
         self.hide()
-        for keys, slot in ((QKeySequence.StandardKey.Find, lambda: self.open_bar(False)), ("Ctrl+H", lambda: self.open_bar(True)),
+        for keys, slot in ((QKeySequence.StandardKey.Find, lambda: self.open_bar(False)),
+                           ("Ctrl+H", lambda: self.open_bar(True)),
                            ("Ctrl+G", self.ask_line), (QKeySequence.StandardKey.FindNext, lambda: self.step(1)),
                            (QKeySequence.StandardKey.FindPrevious, lambda: self.step(-1))):
             QShortcut(QKeySequence(keys), host, slot, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)

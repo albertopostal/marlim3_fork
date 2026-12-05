@@ -40,4 +40,5 @@ class DropOverlay(QWidget):
         icon = QRect(self.width() // 2 - 20, self.height() // 2 - 44, 40, 40)
         icons.icon("drop", "accent").paint(p, icon)
         p.setPen(QColor(t.text))
-        p.drawText(QRect(0, icon.bottom() + 12, self.width(), 30), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, tr("start.drop"))
+        p.drawText(QRect(0, icon.bottom() + 12, self.width(), 30), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+                   tr("start.drop"))

@@ -135,8 +135,8 @@ class WrapHeader(QHeaderView):
         step = QFontMetrics(font).lineSpacing()
         top = r.top() + max(0, (r.height() - step * len(lines)) // 2)
         for i, line in enumerate(lines):
-            painter.drawText(QRect(r.left(), top + i * step, r.width(), step), int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter),
-                             line)
+            painter.drawText(QRect(r.left(), top + i * step, r.width(), step),
+                             int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter), line)
         painter.restore()
 
     def viewportEvent(self, e) -> bool:  # noqa: N802 - Qt API

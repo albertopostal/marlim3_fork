@@ -55,6 +55,30 @@ a = Analysis(
 )
 
 pyz = PYZ(a.pure)
+
+# One version source (_version.py): the Windows version resource and the installer read it too.
+sys.path.insert(0, str(tools))
+from marlim3_ui.resources import marlim3_version  # noqa: E402
+
+version = marlim3_version()
+numbers = tuple((list(int(p) for p in version.split("+")[0].split(".") if p.isdigit()) + [0, 0, 0, 0])[:4])
+version_file = Path(workpath) / "version_info.txt"
+version_file.parent.mkdir(parents=True, exist_ok=True)
+version_file.write_text(f"""VSVersionInfo(
+  ffi=FixedFileInfo(filevers={numbers}, prodvers={numbers}),
+  kids=[
+    StringFileInfo([StringTable("040904B0", [
+      StringStruct("CompanyName", "Marlim 3"),
+      StringStruct("FileDescription", "Marlim 3"),
+      StringStruct("FileVersion", "{version}"),
+      StringStruct("InternalName", "Marlim3-UI"),
+      StringStruct("OriginalFilename", "Marlim3-UI.exe"),
+      StringStruct("ProductName", "Marlim 3"),
+      StringStruct("ProductVersion", "{version}")])]),
+    VarFileInfo([VarStruct("Translation", [1033, 1200])])
+  ]
+)
+""", encoding="utf-8")
 icon = tools / "marlim3_desktop" / "assets" / "icons" / (
     "app-icon.ico" if sys.platform.startswith("win") else "app-icon.icns")
 
@@ -69,6 +93,7 @@ exe = EXE(
     upx=False,
     console=False,
     icon=str(icon) if icon.is_file() and sys.platform != "linux" else None,
+    version=str(version_file) if sys.platform.startswith("win") else None,
 )
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="Marlim3-UI")
 
