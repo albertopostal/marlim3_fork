@@ -51,10 +51,21 @@ and accents.
   their own.
   - **Tramo** (formerly *Visão Geral*): on the left the **XY** (projections, colouring, cell boundaries,
     PNG/SVG) over the **Condições ambientais e paredes** chart (its **Séries ▾**
-    menu chooses the curves, shown as removable chips); on the right
+    menu chooses the curves, shown as removable chips) and the **Linha do tempo**; on the right
     the **Árvore** (JSON tree) and the **Edição** (table) side by side, with
     the **Ajuda Contextual** (card of the selected property and the schema
     property list with descriptions) below them.
+  - **Linha do tempo**: one row for each object whose schedule changes over simulated time
+    (valves, chokes, ESPs, sources, the separator, the time step, the pig launch), with
+    its XY symbol at each change and a bar for the ramp between two rows of its `tempo`
+    table. Hovering a symbol shows the object's whole schedule at once, with the rows of
+    that change marked; a click selects the object. Changes closer together than a symbol
+    merge into one with a count. The wheel zooms the time axis (Shift+wheel pans), dragging
+    pans, a double click or the fit button shows the whole simulation; the dashed line is
+    `tempoFinal`. While the case runs, the rows fill up to the time the engine has reached
+    (the `Tempo=` lines on its output), with the time and percentage in the pane's header;
+    after the run the line stays where it stopped, coloured by the outcome. Models with
+    Portuguese keys only, as for the XY.
   - Tramo follows the window's width: three columns from 1600 px; from 1200 px
     Ajuda Contextual becomes a drawer over the right edge, opened from the rail on
     that edge, the ▥ menu or Ctrl+Alt+B (Esc closes it); below 1200 px the two
@@ -65,7 +76,7 @@ and accents.
   - Every pane resizes and collapses from the chevron in its header; a pane
     collapsed sideways becomes a strip with its title (click to expand). The
     **▥** button at the top right lists the panes of the current view (Tramo:
-    XY, Ambiente, Árvore, Edição, Ajuda Contextual; Tabela: Árvore, Edição,
+    XY, Ambiente, Linha do tempo, Árvore, Edição, Ajuda Contextual; Tabela: Árvore, Edição,
     Ajuda Contextual; Texto: Árvore) to show or hide them, plus *Mostrar todos
     os painéis*. Árvore and Ajuda Contextual (Ctrl+B / Ctrl+Alt+B) apply to
     every tab; sizes and collapsed panes are remembered.

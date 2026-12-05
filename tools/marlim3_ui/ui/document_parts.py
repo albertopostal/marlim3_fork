@@ -26,12 +26,12 @@ VIEWS = ("overview", "table", "summary", "text", "sections")
 VIEW_KEYS = {"overview": "app.tab.overview", "table": "edit.tab.table", "summary": "edit.tab.summary",
              "text": "edit.tab.text", "sections": "edit.tab.sections"}
 PANEL_KEYS = {"explorer": ("work_top", "tree"), "inspector": ("work", "help")}  # toggle name -> splitter, pane
-DEFAULT_SIZES = {"overview": [620, 820], "xy": [520, 320], "work": [560, 260], "work_top": [300, 480],
+DEFAULT_SIZES = {"overview": [620, 820], "xy": [460, 260, 200], "work": [560, 260], "work_top": [300, 480],
                  "text": [280, 900]}
 # Panes the ▥ button offers per view: (splitter attribute, pane key)
 VIEW_PANES = {
-    "overview": (("xy_split", "xy"), ("xy_split", "ambient"), ("work_top", "tree"), ("work_top", "table"),
-                 ("work", "help")),
+    "overview": (("xy_split", "xy"), ("xy_split", "ambient"), ("xy_split", "timeline"), ("work_top", "tree"),
+                 ("work_top", "table"), ("work", "help")),
     "table": (("work_top", "tree"), ("work_top", "table"), ("work", "help")),
     "text": (("text_split", "tree"),),
 }
@@ -168,7 +168,8 @@ class LayoutMemory(QObject):
         for name, (sizes, collapsed) in pending.items():
             sp = self.splitters[name]
             if isinstance(sp, PaneSplitter):
-                sp.restore(sizes, collapsed)
+                if not sp.restore(sizes, collapsed):  # saved before a pane was added: the defaults
+                    sp.restore(DEFAULT_SIZES[name], collapsed)
                 continue
             try:
                 sizes = [int(v) for v in sizes]

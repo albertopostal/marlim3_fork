@@ -1111,8 +1111,8 @@ def test_flow_layout_wraps_instead_of_widening(qapp):
 def test_every_pane_collapses_restores_and_is_remembered(window, models, prefs):
     tab = window.open_path(models[0])
     QApplication.processEvents()
-    panes = [(tab.xy.split, "xy"), (tab.xy.split, "ambient"), (tab.work_top, "tree"), (tab.work_top, "table"),
-             (tab.work, "help")]
+    panes = [(tab.xy.split, "xy"), (tab.xy.split, "ambient"), (tab.xy.split, "timeline"), (tab.work_top, "tree"),
+             (tab.work_top, "table"), (tab.work, "help")]
     for sp, key in panes:
         before = sp.sizes()[sp.indexOf(sp.panes[key])]
         sp.set_collapsed(key, True)
@@ -1381,8 +1381,8 @@ def test_tramo_panels_menu_lists_the_panes_of_each_view(window, models):
         tab.view_bar.fill_panels()
         return [a.text() for a in tab.panels_menu.actions() if a.isCheckable()]
 
-    assert titles() == [tab.xy.xy.raw_title, tab.xy.ambient.raw_title, tab.tree.raw_title, tab.table.raw_title,
-                        tab.inspector.raw_title]
+    assert titles() == [tab.xy.xy.raw_title, tab.xy.ambient.raw_title, tab.xy.timeline.raw_title, tab.tree.raw_title,
+                        tab.table.raw_title, tab.inspector.raw_title]
     tab.view_bar.fill_panels()
     next(a for a in tab.panels_menu.actions() if a.text() == tab.xy.ambient.raw_title).trigger()
     assert tab.xy.split.is_collapsed("ambient")
