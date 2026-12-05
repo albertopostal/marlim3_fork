@@ -68,12 +68,12 @@ class WrapHeader(QHeaderView):
 
     def _text(self, logical: int) -> str:
         m = self.model()
-        value = m.headerData(logical, Qt.Horizontal, Qt.DisplayRole) if m is not None else None
+        value = m.headerData(logical, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole) if m is not None else None
         return "" if value is None else str(value)
 
     def _font(self) -> QFont:
         f = QFont(self.font())
-        f.setWeight(QFont.DemiBold)  # the theme draws header titles semi-bold
+        f.setWeight(QFont.Weight.DemiBold)  # the theme draws header titles semi-bold
         return f
 
     def title_lines(self, logical: int, width: int | None = None) -> list[str]:
@@ -121,7 +121,7 @@ class WrapHeader(QHeaderView):
         text = opt.text
         opt.text = ""
         painter.save()
-        self.style().drawControl(QStyle.CE_Header, opt, painter, self)  # background, borders, sort arrow
+        self.style().drawControl(QStyle.ControlElement.CE_Header, opt, painter, self)  # background, borders, sort arrow
         painter.restore()
         painter.save()
         font = self._font()
@@ -135,16 +135,16 @@ class WrapHeader(QHeaderView):
         step = QFontMetrics(font).lineSpacing()
         top = r.top() + max(0, (r.height() - step * len(lines)) // 2)
         for i, line in enumerate(lines):
-            painter.drawText(QRect(r.left(), top + i * step, r.width(), step), int(Qt.AlignHCenter | Qt.AlignVCenter),
+            painter.drawText(QRect(r.left(), top + i * step, r.width(), step), int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter),
                              line)
         painter.restore()
 
     def viewportEvent(self, e) -> bool:  # noqa: N802 - Qt API
-        if e.type() == QEvent.ToolTip:  # the whole title when it had to be shortened
+        if e.type() == QEvent.Type.ToolTip:  # the whole title when it had to be shortened
             logical = self.logicalIndexAt(e.pos())
             if logical >= 0:
                 m = self.model()
-                tip = m.headerData(logical, Qt.Horizontal, Qt.ToolTipRole) if m is not None else None
+                tip = m.headerData(logical, Qt.Orientation.Horizontal, Qt.ItemDataRole.ToolTipRole) if m is not None else None
                 text = self._text(logical)
                 shown = "".join(self.title_lines(logical)).replace(ZWSP, "")
                 tip = tip or (text if shown.replace(" ", "") != text.replace(" ", "") else None)
@@ -169,7 +169,7 @@ def wrap_lines(text: str, font: QFont, width: int, max_lines: int) -> list[str]:
     soft = _BREAKS.sub(ZWSP, text)
     layout = QTextLayout(soft, font)
     option = QTextOption()
-    option.setWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
+    option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
     layout.setTextOption(option)
     lines: list[str] = []
     layout.beginLayout()
@@ -183,7 +183,7 @@ def wrap_lines(text: str, font: QFont, width: int, max_lines: int) -> list[str]:
     lines = [ln.replace(ZWSP, "").strip() for ln in lines] or [""]
     if len(lines) > max_lines:
         rest = " ".join(lines[max_lines - 1:])
-        lines = lines[:max_lines - 1] + [QFontMetrics(font).elidedText(rest, Qt.ElideRight, width)]
+        lines = lines[:max_lines - 1] + [QFontMetrics(font).elidedText(rest, Qt.TextElideMode.ElideRight, width)]
     return lines
 
 
@@ -198,7 +198,7 @@ def _quote(text: str) -> str:
 
 
 def _cell(index) -> str:
-    v = index.data(Qt.DisplayRole)
+    v = index.data(Qt.ItemDataRole.DisplayRole)
     return "" if v is None else str(v)
 
 
@@ -254,7 +254,7 @@ def _header(view) -> QHeaderView:
 
 
 def _header_text(view, col: int) -> str:
-    v = view.model().headerData(col, Qt.Horizontal, Qt.DisplayRole)
+    v = view.model().headerData(col, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole)
     return "" if v is None else str(v)
 
 
@@ -352,7 +352,7 @@ class TableTools(QObject):
         saved_fit, saved_wrap = p.get(pref.TABLE_FIT.of(self.key)), p.get(pref.TABLE_WRAP.of(self.key))
         self.fit = fit if saved_fit is None else saved_fit
         self.header.set_wrap(wrap if saved_wrap is None else saved_wrap)
-        self.header.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.header.customContextMenuRequested.connect(self._menu)
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self.apply)
@@ -360,7 +360,7 @@ class TableTools(QObject):
         self._watch_model()
         view.viewport().installEventFilter(self)
         if copy:
-            sc = QShortcut(QKeySequence.Copy, view, context=Qt.WidgetWithChildrenShortcut)
+            sc = QShortcut(QKeySequence.StandardKey.Copy, view, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
             sc.activated.connect(self.copy_selection)
             self.shortcut = sc
         self.apply()  # hidden columns at once; widths again once the view has its size
@@ -385,7 +385,7 @@ class TableTools(QObject):
             self.view.setHorizontalHeader(new)
         else:
             self.view.setHeader(new)
-        new.setSectionResizeMode(QHeaderView.Interactive)
+        new.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         for i, w in enumerate(widths[:new.count()]):
             new.resizeSection(i, w)
         for v, logical in enumerate(order[:new.count()]):
@@ -425,7 +425,7 @@ class TableTools(QObject):
             self.schedule()
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt API
-        if event.type() == QEvent.Resize and self.fit:
+        if event.type() == QEvent.Type.Resize and self.fit:
             self.schedule()
         return False
 
@@ -477,7 +477,7 @@ class TableTools(QObject):
         self.apply_hidden()
         for c in self.fixed:
             if c < self.header.count():
-                self.header.setSectionResizeMode(c, QHeaderView.Fixed)
+                self.header.setSectionResizeMode(c, QHeaderView.ResizeMode.Fixed)
         if self.fit:
             self.widths.fit_width()
         self.header._relayout()
@@ -533,7 +533,7 @@ class TableTools(QObject):
         wrap.toggled.connect(self.set_wrap)
         if self.copy_enabled:
             menu.addSeparator()
-            menu.addAction(tr("tables.copySelection"), self.copy_selection).setShortcut(QKeySequence.Copy)
+            menu.addAction(tr("tables.copySelection"), self.copy_selection).setShortcut(QKeySequence.StandardKey.Copy)
             menu.addAction(tr("tables.copySelectionHeaders"), lambda: self.copy_selection(True))
             menu.addAction(tr("tables.copyTable"), self.copy_table)
         return menu

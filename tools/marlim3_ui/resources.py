@@ -7,6 +7,8 @@ read from ``docs/schemas`` (the canonical copy); a frozen build copies them to
 
 from __future__ import annotations
 
+from typing import Any
+
 import os
 import sys
 from pathlib import Path
@@ -70,7 +72,7 @@ def marlim3_version() -> str:
     meipass = getattr(sys, "_MEIPASS", None)
     f = Path(meipass) / "_version.py" if meipass else PACKAGE_DIR.parents[1] / "_version.py"
     try:
-        ns: dict = {}
+        ns: dict[str, Any] = {}
         exec(compile(f.read_text(encoding="utf-8"), str(f), "exec"), ns)
         return str(ns.get("__version__", "unknown"))
     except OSError:

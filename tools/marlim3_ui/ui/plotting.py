@@ -60,7 +60,7 @@ def export_plot(item, path: str, width: int = 1200, height: int = 700) -> None:
         device.setTitle(Path(path).stem)
         _paint_plot(item, device, width, height)
         return
-    device = QImage(width * EXPORT_SCALE, height * EXPORT_SCALE, QImage.Format_ARGB32_Premultiplied)
+    device = QImage(width * EXPORT_SCALE, height * EXPORT_SCALE, QImage.Format.Format_ARGB32_Premultiplied)
     device.setDevicePixelRatio(EXPORT_SCALE)
     _paint_plot(item, device, width, height)
     if not device.save(path):
@@ -77,8 +77,8 @@ def _paint_plot(item, device, width: int, height: int) -> None:
     painter = QPainter(device)
     items = [i for i in scene.items() if hasattr(i, "setExportMode")]
     try:
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setRenderHint(QPainter.TextAntialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         target = QRectF(0, 0, width, height)
         painter.fillRect(target, QColor(tokens().surface))
         item.setGeometry(QRectF(old.topLeft(), target.size()))
@@ -223,7 +223,7 @@ class PlotView(pg.PlotWidget):
         self.showGrid(x=True, y=True, alpha=0.18)
         self.scene().sigMouseClicked.connect(self._scene_clicked)
         self.scene().sigMouseMoved.connect(self.crosshair.moved)
-        self.setFocusPolicy(Qt.StrongFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
     # ---- data access
 
@@ -345,17 +345,17 @@ class PlotView(pg.PlotWidget):
         self.extenders.append(fn)
 
     def _scene_clicked(self, ev) -> None:
-        if ev.button() == Qt.RightButton and not ev.isAccepted():
+        if ev.button() == Qt.MouseButton.RightButton and not ev.isAccepted():
             ev.accept()
             self.build_menu(ev.scenePos()).exec(ev.screenPos().toPoint())
-        elif ev.button() == Qt.LeftButton and ev.double() and not ev.isAccepted() and self.reset_on_double_click:
+        elif ev.button() == Qt.MouseButton.LeftButton and ev.double() and not ev.isAccepted() and self.reset_on_double_click:
             self.reset_zoom()
 
     def keyPressEvent(self, e) -> None:  # noqa: N802 - Qt API
-        if e.key() == Qt.Key_Home:
+        if e.key() == Qt.Key.Key_Home:
             self.reset_zoom()
             return
-        if e.matches(QKeySequence.Copy):
+        if e.matches(QKeySequence.StandardKey.Copy):
             self.copy_image()
             return
         super().keyPressEvent(e)

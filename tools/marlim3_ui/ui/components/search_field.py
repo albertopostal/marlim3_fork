@@ -20,7 +20,7 @@ class SearchField(QLineEdit):
         self.setObjectName("searchField")
         self.setClearButtonEnabled(True)
         self.set_placeholder(placeholder)
-        self.icon_action = self.addAction(icons.icon("search", "text_subtle"), QLineEdit.LeadingPosition)
+        self.icon_action = self.addAction(icons.icon("search", "text_subtle"), QLineEdit.ActionPosition.LeadingPosition)
         self._timer = QTimer(self, singleShot=True, interval=debounce)
         self._timer.timeout.connect(lambda: self.searched.emit(self.text()))
         self.textChanged.connect(lambda _t: self._timer.start())
@@ -31,7 +31,7 @@ class SearchField(QLineEdit):
         self.setAccessibleName(text)
 
     def keyPressEvent(self, e) -> None:  # noqa: N802 - Qt API
-        if e.key() == Qt.Key_Escape and self.text():
+        if e.key() == Qt.Key.Key_Escape and self.text():
             self.clear()
             e.accept()
             return

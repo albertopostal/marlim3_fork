@@ -46,7 +46,7 @@ class ActivityBar(Retranslatable, Themed, QFrame):
             self.group.addButton(b)
         self.buttons[name] = b
         self.icons[name] = ico
-        self.lay.addWidget(b, 0, Qt.AlignHCenter)
+        self.lay.addWidget(b, 0, Qt.AlignmentFlag.AlignHCenter)
 
     def retranslate(self) -> None:
         for name, _ico, key in PAGES + (SETTINGS_PAGE,):

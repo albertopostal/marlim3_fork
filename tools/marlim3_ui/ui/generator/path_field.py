@@ -33,7 +33,7 @@ class PathField(QWidget):
         self.toggle.setIcon(icons.icon("menu", "muted", active="text"))
         self.toggle.setToolTip(tr("gen.path.all"))
         self.toggle.setAccessibleName(tr("gen.path.all"))
-        self.toggle.setFocusPolicy(Qt.NoFocus)
+        self.toggle.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.toggle.clicked.connect(self._toggle_all)
         row.addWidget(self.edit, 1)
         row.addWidget(self.toggle)
@@ -42,8 +42,8 @@ class PathField(QWidget):
         self.proxy.setSourceModel(model)
         self.list = QListView()
         self.list.setModel(self.proxy)
-        self.list.setFocusPolicy(Qt.NoFocus)  # clicking the list keeps the focus (and the text) in the edit
-        self.list.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.list.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # clicking the list keeps the focus (and the text) in the edit
+        self.list.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.list.setMaximumHeight(180)
         self.list.setUniformItemSizes(True)
         self.list.clicked.connect(self._pick)
@@ -104,17 +104,17 @@ class PathField(QWidget):
             self.committed.emit()
 
     def eventFilter(self, obj, e) -> bool:  # noqa: N802 - Qt API
-        if obj is self.edit and e.type() == QEvent.KeyPress and self.list.isVisible():
+        if obj is self.edit and e.type() == QEvent.Type.KeyPress and self.list.isVisible():
             key = e.key()
-            if key in (Qt.Key_Down, Qt.Key_Up, Qt.Key_PageDown, Qt.Key_PageUp):
-                step = {Qt.Key_Down: 1, Qt.Key_Up: -1, Qt.Key_PageDown: 8, Qt.Key_PageUp: -8}[key]
+            if key in (Qt.Key.Key_Down, Qt.Key.Key_Up, Qt.Key.Key_PageDown, Qt.Key.Key_PageUp):
+                step = {Qt.Key.Key_Down: 1, Qt.Key.Key_Up: -1, Qt.Key.Key_PageDown: 8, Qt.Key.Key_PageUp: -8}[key]
                 row = max(0, min(self.proxy.rowCount() - 1, self.list.currentIndex().row() + step))
                 self.list.setCurrentIndex(self.proxy.index(row, 0))
                 return True
-            if key == Qt.Key_Escape:
+            if key == Qt.Key.Key_Escape:
                 self.list.hide()
                 return True
-            if key == Qt.Key_Tab and self.list.currentIndex().isValid():
+            if key == Qt.Key.Key_Tab and self.list.currentIndex().isValid():
                 self._pick(self.list.currentIndex())
                 return True
         return super().eventFilter(obj, e)

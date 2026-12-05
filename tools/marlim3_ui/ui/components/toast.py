@@ -20,17 +20,17 @@ class Toast(QFrame):
     def __init__(self, host: QWidget):
         super().__init__(host)
         self.setObjectName("toast")
-        self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setFocusPolicy(Qt.NoFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(12, 8, 14, 8)
         lay.setSpacing(8)
         self.icon_view = IconView(size=16)
         self.label = QLabel()
-        self.label.setTextFormat(Qt.PlainText)
+        self.label.setTextFormat(Qt.TextFormat.PlainText)
         self.label.setWordWrap(True)
         self.label.setMaximumWidth(420)
-        lay.addWidget(self.icon_view, 0, Qt.AlignTop)
+        lay.addWidget(self.icon_view, 0, Qt.AlignmentFlag.AlignTop)
         lay.addWidget(self.label, 1)
         self._timer = QTimer(self, singleShot=True)
         self._timer.timeout.connect(self.hide)
@@ -41,7 +41,7 @@ class Toast(QFrame):
     @classmethod
     def for_window(cls, window: QWidget) -> Toast:
         """The window's toast (made on first use)."""
-        toast = window.findChild(Toast, "toast", Qt.FindDirectChildrenOnly)
+        toast = window.findChild(Toast, "toast", Qt.FindChildOption.FindDirectChildrenOnly)
         return toast or cls(window)
 
     def show_message(self, text: str, kind: str = "success", duration: int = DURATION_MS) -> None:
@@ -64,7 +64,7 @@ class Toast(QFrame):
             self.move(host.width() - self.width() - MARGIN, host.height() - self.height() - MARGIN - 24)
 
     def eventFilter(self, obj: QObject, e: QEvent) -> bool:  # noqa: N802 - Qt API: follow the window's size
-        if obj is self.parentWidget() and e.type() == QEvent.Resize and self.isVisible():
+        if obj is self.parentWidget() and e.type() == QEvent.Type.Resize and self.isVisible():
             self._place()
         return False
 

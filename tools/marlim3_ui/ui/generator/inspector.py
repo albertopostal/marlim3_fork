@@ -158,16 +158,16 @@ class ColumnInspector(Retranslatable, QGroupBox):
         self.match_list.clear()
         for p in c["found"]:
             item = QListWidgetItem(jp.display(p))
-            item.setData(Qt.UserRole, p)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Checked if p in c["selected"] else Qt.Unchecked)
+            item.setData(Qt.ItemDataRole.UserRole, p)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if p in c["selected"] else Qt.CheckState.Unchecked)
             self.match_list.addItem(item)
         self.match_list.blockSignals(False)
         if c["found"] or not c["match"]:
             self.match_count.setText(self.vm.match_count(c))
 
     def _kept(self, item: QListWidgetItem) -> None:
-        self.vm.keep(self.col, item.data(Qt.UserRole), item.checkState() == Qt.Checked)
+        self.vm.keep(self.col, item.data(Qt.ItemDataRole.UserRole), item.checkState() == Qt.CheckState.Checked)
         self.match_count.setText(self.vm.match_count(self.vm.columns[self.col]))
         self.changed.emit()
 

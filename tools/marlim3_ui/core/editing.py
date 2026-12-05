@@ -19,6 +19,7 @@ from .jsondoc import Document, EditError, Node, TextEdit, dumps, indent_unit, in
 from .jsondoc import pretty, reindent, remove_item, remove_member, replace_value
 from .presentation import CellError, parse_cell
 from .schema import SchemaIndex
+from .model import as_dict
 
 
 class EditRejected(EditError):
@@ -57,7 +58,7 @@ class Editor:
         if parent is None or parent.kind != "object":
             raise EditRejected(tr("edit.missingNode", pointer=jp.display(pointer)))
         self._check_schema(pointer, ..., value)
-        return insert_member(self.doc.text, parent, jp.last(pointer), dumps(value))
+        return insert_member(self.doc.text, parent, jp.leaf(pointer), dumps(value))
 
     # ---- values
 
@@ -101,11 +102,14 @@ class Editor:
                 if parent is None or parent.kind != "object":
                     raise EditRejected(tr("edit.missingNode", pointer=jp.display(pointer)))
                 self._check_schema(pointer, ..., value)
-                missing.setdefault(parent_ptr, {})[jp.last(pointer)] = dumps(value)
+                missing.setdefault(parent_ptr or "", {})[jp.leaf(pointer)] = dumps(value)  # never None here
                 continue
             edits.append(self._edit_for(pointer, value))
         for parent_ptr, entries in missing.items():
-            edits.append(insert_members(self.doc.text, self.doc.node(parent_ptr), list(entries.items())))
+            parent_node = self.doc.node(parent_ptr)
+            if parent_node is None:  # checked above, before any edit
+                raise EditRejected(tr("edit.missingNode", pointer=jp.display(parent_ptr)))
+            edits.append(insert_members(self.doc.text, parent_node, list(entries.items())))
         if not edits:
             return self.doc.revision
         return self.doc.apply(edits, expected_revision)
@@ -135,19 +139,21 @@ class Editor:
         elif array_pointer in self._row_templates:
             source = self._row_templates[array_pointer]
         else:
-            source = self._schema_item(array_pointer, arr)
-            if source is None:
+            item = self._schema_item(array_pointer, arr)
+            if item is None:
                 raise EditRejected(tr("table.noFirstItem"))
+            source = item
         return self.doc.apply([insert_item(self.doc.text, arr, source)], expected_revision)
 
     def remove_row(self, array_pointer: str, index: int, expected_revision: int) -> int:
         self.doc._check(expected_revision)
         self._require_visual()
         arr = self.doc.node(array_pointer)
-        if arr is None or arr.kind != "array" or not 0 <= index < len(arr.items or []):
+        items = (arr.items or []) if arr is not None else []
+        if arr is None or arr.kind != "array" or not 0 <= index < len(items):
             raise EditRejected(tr("edit.missingNode", pointer=jp.display(jp.child(array_pointer, index))))
-        if len(arr.items) == 1:
-            item = arr.items[0]
+        if len(items) == 1:
+            item = items[0]
             self._row_templates[array_pointer] = self.doc.text[item.start : item.end]
         return self.doc.apply([remove_item(self.doc.text, arr, index)], expected_revision)
 
@@ -214,11 +220,12 @@ class Editor:
         self._require_visual()
         if not pointer:
             raise EditRejected(tr("edit.rootRemove"))
-        parent = self.doc.node(jp.parent(pointer))
-        token = jp.last(pointer)
+        parent_ptr = jp.parent(pointer) or ""  # pointer is below the root here
+        parent = self.doc.node(parent_ptr)
+        token = jp.leaf(pointer)
         if parent is not None and parent.kind == "array":
             idx = jp.array_index(token)
-            return self.remove_row(jp.parent(pointer), idx if idx is not None else -1, expected_revision)
+            return self.remove_row(parent_ptr, idx if idx is not None else -1, expected_revision)
         if parent is None or parent.kind != "object":
             raise EditRejected(tr("edit.missingNode", pointer=jp.display(pointer)))
         indexes = [i for i, m in enumerate(parent.members or []) if m.key == token]
@@ -236,6 +243,8 @@ class Editor:
         if not self.can_toggle(pointer):
             raise EditRejected(tr("edit.noActive"))
         flag = self.doc.node(jp.child(pointer, "ativo"))
+        if flag is None:  # can_toggle found it
+            raise EditRejected(tr("edit.noActive"))
         return self.set_value(jp.child(pointer, "ativo"), not flag.value, expected_revision)
 
     def sort_by_schema(self, expected_revision: int) -> int:
@@ -245,6 +254,8 @@ class Editor:
         if not self.schema:
             raise EditRejected(tr("edit.noSchema"))
         root = self.doc.parsed.root
+        if root is None:  # _require_visual let it through: never
+            raise EditRejected(tr("edit.visualSuspended"))
         text = self.doc.text
         new = text[: root.start] + self._sorted(text, root, self.schema.schema) + text[root.end:]
         if new == text:
@@ -265,7 +276,7 @@ class Editor:
             return "".join(out)
         if node.kind != "object" or not node.members:
             return text[node.start:node.end]
-        props = sub.get("properties") if isinstance(sub.get("properties"), dict) else {}
+        props = as_dict(sub.get("properties"))
         order = {k: i for i, k in enumerate(props)}
         members = node.members
         chunks = [text[m.key_start:m.value.start] + self._sorted(text, m.value, props.get(m.key)) for m in members]

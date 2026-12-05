@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from dataclasses import dataclass, field
 
 from .geometry import PRODUCTION, SERVICE, Line, build_line
@@ -33,7 +35,7 @@ class ModelSummary:
     lines: list[LineSummary] = field(default_factory=list)
 
 
-def fluid_key(doc: dict) -> str:
+def fluid_key(doc: dict[str, Any]) -> str:
     cfg = config(doc)
     if is_injector(doc):
         cc = doc.get("CondicaoContPocInjec")
@@ -51,7 +53,7 @@ def _line_summary(line: Line) -> LineSummary:
                        line.min_cell_pointer, line.max_cell_pointer)
 
 
-def summarize(doc: dict, lines: tuple[Line, Line] | None = None) -> ModelSummary:
+def summarize(doc: dict[str, Any], lines: tuple[Line, Line] | None = None) -> ModelSummary:
     cfg = config(doc)
     prod, serv = lines or (build_line(doc, PRODUCTION), build_line(doc, SERVICE))
     return ModelSummary(

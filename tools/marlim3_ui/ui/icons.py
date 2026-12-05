@@ -104,9 +104,9 @@ def _render(file: str, color: str, size: int, scale: float, filled: bool) -> QPi
     renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
     side = max(1, round(size * scale))
     pm = QPixmap(side, side)
-    pm.fill(Qt.transparent)
+    pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
-    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     renderer.render(painter, QRectF(0, 0, side, side))
     painter.end()
     pm.setDevicePixelRatio(scale)
@@ -122,9 +122,9 @@ class SvgIconEngine(QIconEngine):
         self.file, self.color, self.active, self.filled = file, color, active, filled
 
     def _colour_for(self, mode, state) -> str:
-        if mode == QIcon.Disabled:
+        if mode == QIcon.Mode.Disabled:
             return tokens().disabled
-        if self.active and (state == QIcon.On or mode in (QIcon.Active, QIcon.Selected)):
+        if self.active and (state == QIcon.State.On or mode in (QIcon.Mode.Active, QIcon.Mode.Selected)):
             return colour(self.active)
         return colour(self.color)
 
@@ -145,7 +145,7 @@ class SvgIconEngine(QIconEngine):
         y = rect.y() + (rect.height() - side) // 2
         painter.drawPixmap(QRect(x, y, side, side), pm)
 
-    def availableSizes(self, mode=QIcon.Normal, state=QIcon.Off) -> list[QSize]:  # noqa: N802 - Qt API
+    def availableSizes(self, mode=QIcon.Mode.Normal, state=QIcon.State.Off) -> list[QSize]:  # noqa: N802 - Qt API
         return [QSize(s, s) for s in SIZES]
 
     def clone(self) -> SvgIconEngine:
@@ -172,9 +172,9 @@ def pixmap(name: str, size: int, color: str, knockout: str) -> QPixmap:
     svg = _source(name).replace(INK, color).replace(KNOCKOUT, knockout).replace(KNOCKOUT.upper(), knockout)
     renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
     pm = QPixmap(size, size)
-    pm.fill(Qt.transparent)
+    pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
-    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     renderer.render(painter, QRectF(0, 0, size, size))
     painter.end()
     return pm
@@ -193,12 +193,12 @@ def icon(name: str, color: str | None = None, active: str | None = None, knockou
     knockout = colour(knockout, "bg")
     ico = QIcon()
     for s in SIZES:
-        ico.addPixmap(pixmap(name, s, color, knockout), QIcon.Normal, QIcon.Off)
-        ico.addPixmap(pixmap(name, s, active, knockout), QIcon.Normal, QIcon.On)
-        ico.addPixmap(pixmap(name, s, active, knockout), QIcon.Active, QIcon.Off)
-        ico.addPixmap(pixmap(name, s, active, knockout), QIcon.Active, QIcon.On)
-        ico.addPixmap(pixmap(name, s, active, knockout), QIcon.Selected, QIcon.Off)
-        ico.addPixmap(pixmap(name, s, t.disabled, knockout), QIcon.Disabled, QIcon.Off)
+        ico.addPixmap(pixmap(name, s, color, knockout), QIcon.Mode.Normal, QIcon.State.Off)
+        ico.addPixmap(pixmap(name, s, active, knockout), QIcon.Mode.Normal, QIcon.State.On)
+        ico.addPixmap(pixmap(name, s, active, knockout), QIcon.Mode.Active, QIcon.State.Off)
+        ico.addPixmap(pixmap(name, s, active, knockout), QIcon.Mode.Active, QIcon.State.On)
+        ico.addPixmap(pixmap(name, s, active, knockout), QIcon.Mode.Selected, QIcon.State.Off)
+        ico.addPixmap(pixmap(name, s, t.disabled, knockout), QIcon.Mode.Disabled, QIcon.State.Off)
     return ico
 
 

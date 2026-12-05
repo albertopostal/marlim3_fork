@@ -69,8 +69,9 @@ class Node:
             return found
         if self.kind == "array":
             idx = jp.array_index(token)
-            if idx is not None and idx < len(self.items or []):
-                return self.items[idx]
+            items = self.items or []
+            if idx is not None and idx < len(items):
+                return items[idx]
         return None
 
     def walk(self) -> Iterator[Node]:
@@ -123,7 +124,8 @@ class _Parser:
         self.issues: list[Issue] = []
 
     def ws(self, pos: int) -> int:
-        return _WS.match(self.text, pos).end()
+        m = _WS.match(self.text, pos)
+        return m.end() if m else pos  # the pattern matches the empty string: always a match
 
     def fail_at(self, pos: int, what: str | None = None) -> _Syntax:
         if pos >= len(self.text):
@@ -518,7 +520,10 @@ class Document:
     def value(self) -> Any:
         return self._parse.root.to_python() if self._parse.root else None
 
-    def node(self, pointer: str) -> Node | None:
+    def node(self, pointer: str | None) -> Node | None:
+        """The node at ``pointer``; None when it does not exist (or ``pointer`` is None: above the root)."""
+        if pointer is None:
+            return None
         node = self._parse.root
         for token in jp.split(pointer):
             if node is None:

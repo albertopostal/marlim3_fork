@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import IO
+
 import codecs
 import datetime as _dt
 import json
@@ -14,7 +16,7 @@ import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 from ..i18n import tr
 from ..results import MANIFEST_FILE, TERMINAL, failure_evidence, manifest_template, output_base
@@ -24,6 +26,9 @@ from .history import Job, _Tail
 from .plan import RunPlan, destination, prepare_case
 from .process import EngineCheck, _group_kwargs, _wsl_base, check_engine, stop_wsl, terminate, wsl_wrapper
 from .staging import backup, inventory, revalidate, stage
+
+if TYPE_CHECKING:
+    from ..schema import SchemaIndex
 
 logger = logging.getLogger("marlim3_ui.core.jobs")
 
@@ -41,7 +46,7 @@ class JobService:
         self._queue: list[tuple[str, RunPlan]] = []
         self._active: set[str] = set()
         self._wsl: dict[str, tuple[list[str], str, str]] = {}  # job id -> (wsl base, control, token)
-        self._procs: dict[str, subprocess.Popen] = {}
+        self._procs: dict[str, subprocess.Popen[Any]] = {}
         self._cancel: set[str] = set()
         self._tails: dict[str, dict[str, _Tail]] = {}
         self._lock = threading.RLock()
@@ -83,7 +88,7 @@ class JobService:
     def unreconciled(self) -> list[Job]:
         return [j for j in self._snapshot() if j.unreconciled]
 
-    def _await_exit(self, job: Job, proc: subprocess.Popen) -> None:
+    def _await_exit(self, job: Job, proc: subprocess.Popen[Any]) -> None:
         """A process that outlived a failed run: when it ends, the job fails and its destination is freed."""
         proc.wait()
         with self._lock:
@@ -170,7 +175,7 @@ class JobService:
 
     # ---- plan
 
-    def plan(self, input_file: Path, engine: Engine | None, output_setting: str, schema=None,
+    def plan(self, input_file: Path, engine: Engine | None, output_setting: str, schema: SchemaIndex | None = None,
              engine_count: int = 1, check: EngineCheck | None = None) -> RunPlan:
         input_file = Path(input_file).resolve()
         check = check or check_engine(engine)
@@ -298,7 +303,7 @@ class JobService:
         for t in stoppers:
             t.join(max(0.0, deadline - time.monotonic()))
 
-    def _terminate_job(self, job_id: str, proc: subprocess.Popen) -> None:
+    def _terminate_job(self, job_id: str, proc: subprocess.Popen[Any]) -> None:
         wsl = self._wsl.get(job_id)
         if wsl is None:
             terminate(proc)
@@ -317,7 +322,7 @@ class JobService:
             self._persist(job)
         self.on_change(job)
 
-    def _pump(self, job: Job, stream, channel: str, sink) -> None:
+    def _pump(self, job: Job, stream: IO[bytes], channel: str, sink: IO[bytes]) -> None:
         tail = self._tails[job.id][channel]
         # Incremental: a character split between two reads is decoded whole (no "Simula��o").
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
@@ -339,6 +344,8 @@ class JobService:
         backed_up = False
         try:
             revalidate(plan)
+            if case is None or engine is None or output is None:  # revalidate() rejects incomplete plans
+                raise RunError("Invalid plan")
             staged, deps_dir, rewrites = stage(self._job_dir(job.id), case)
             # Last point where a cancel needs no clean-up. After the backup, a
             # cancel is applied to the process right after it is spawned.
@@ -351,7 +358,8 @@ class JobService:
                 backed_up = True
             if engine.kind == "wsl":
                 dist, linux_exe = wsl_target(engine.executable, engine.distribution)
-                conv = lambda p: host_to_wsl(str(p), dist)  # noqa: E731
+                def conv(p: Path) -> str:
+                    return host_to_wsl(str(p), dist)
                 engine_args = [linux_exe, "-i", conv(staged), "-d", conv(output) + "/",
                                "-o", conv(output / "simulacao.log"), "-p", conv(deps_dir) + "/"]
             else:
@@ -435,15 +443,15 @@ class JobService:
             if not isinstance(e, (RunError, OSError)):
                 logger.exception("job %s: unexpected error", job.id)
             with self._lock:
-                proc = self._procs.pop(job.id, None)
-            if proc is not None and proc.poll() is None:
+                orphan = self._procs.pop(job.id, None)
+            if orphan is not None and orphan.poll() is None:
                 # The process outlived its supervisor: stop it before releasing the destination.
-                self._terminate_job(job.id, proc)
-                if proc.poll() is None:
+                self._terminate_job(job.id, orphan)
+                if orphan.poll() is None:
                     with self._lock:
-                        self._procs[job.id] = proc  # a later Parar can still reach it
+                        self._procs[job.id] = orphan  # a later Parar can still reach it
                     self._update(job, state="stopping", unreconciled=True, error=tr("run.err.stopUnconfirmed"))
-                    threading.Thread(target=self._await_exit, args=(job, proc), daemon=True).start()
+                    threading.Thread(target=self._await_exit, args=(job, orphan), daemon=True).start()
                     return
             error = str(e) if isinstance(e, (RunError, OSError)) else f"{type(e).__name__}: {e}"
             if backed_up and job.pid is None:

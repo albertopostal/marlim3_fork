@@ -8,7 +8,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 from .. import jsonpointer as jp
 from ..i18n import tr
@@ -39,8 +39,11 @@ def rewrite_references(text: str, sets: list[tuple[str, str]]) -> str:
         node = parsed.root
         tokens = jp.split(pointer)
         for i, token in enumerate(tokens):
+            if node is None:  # the root of a valid document, or a node found on the previous token
+                raise RunError(f"File reference {pointer} not found.")
+            idx = jp.array_index(token)
             if node.kind == "object":
-                matches = [m for m in node.members if m.key == token]
+                matches = [m for m in node.members or [] if m.key == token]
                 if len(matches) > 1:
                     raise RunError(f"Ambiguous file reference {pointer}: duplicate key {token!r}.")
                 if not matches:
@@ -50,8 +53,8 @@ def rewrite_references(text: str, sets: list[tuple[str, str]]) -> str:
                     node = None
                     break
                 node = matches[0].value
-            elif node.kind == "array" and jp.array_index(token) is not None and jp.array_index(token) < len(node.items):
-                node = node.items[jp.array_index(token)]
+            elif node.kind == "array" and idx is not None and idx < len(node.items or []):
+                node = (node.items or [])[idx]
             else:
                 raise RunError(f"File reference {pointer} not found.")
         if node is not None:
@@ -129,6 +132,8 @@ def inventory(folder: Path) -> Inventory:
 
 def revalidate(plan: RunPlan) -> None:
     case = plan.case
+    if case is None or plan.output is None:  # start() accepts only complete plans
+        raise RunError("Invalid plan")
     if sha256_file(case.input) != case.input_hash:
         raise RunError(tr("run.err.changed", path=case.input))
     for d in case.dependencies:
@@ -141,7 +146,7 @@ def revalidate(plan: RunPlan) -> None:
         raise RunError(tr("run.err.changed", path=plan.output))
 
 
-def stage(job_dir: Path, case: PreparedCase) -> tuple[Path, Path, list[dict]]:
+def stage(job_dir: Path, case: PreparedCase) -> tuple[Path, Path, list[dict[str, Any]]]:
     """Copy the input and its dependencies into ``job_dir`` with their references rewritten."""
     jdir = job_dir
     input_dir, deps_dir = jdir / "input", jdir / "dependencies"

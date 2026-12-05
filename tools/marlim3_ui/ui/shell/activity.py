@@ -74,10 +74,10 @@ class ActivityItem(Retranslatable, QToolButton):
         self.lay.setSpacing(6)
         self.spinner = Spinner(icons.icon("preparing", "accent"), 14)
         self.label = QLabel()
-        self.label.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.spinner.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.lay.addWidget(self.spinner, 0, Qt.AlignVCenter)
-        self.lay.addWidget(self.label, 0, Qt.AlignVCenter)
+        self.label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.spinner.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.lay.addWidget(self.spinner, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.lay.addWidget(self.label, 0, Qt.AlignmentFlag.AlignVCenter)
         self.clicked.connect(self.open_popover)
         tasks = window.svc.tasks
         for signal in (tasks.taskStarted, tasks.taskEnded, tasks.locksChanged, window.svc.jobsChanged):
@@ -122,7 +122,7 @@ class ActivityPopover(QFrame):
     """The list of running work; rows are rebuilt whenever something starts, ends or reports."""
 
     def __init__(self, activity: Activity, window):
-        super().__init__(window, Qt.Popup)
+        super().__init__(window, Qt.WindowType.Popup)
         self.setObjectName("activityPopover")
         self.activity, self.window_ = activity, window
         self.setMinimumWidth(380)
@@ -169,11 +169,11 @@ class ActivityPopover(QFrame):
         text = QVBoxLayout()
         text.setSpacing(2)
         name = QLabel(title)
-        name.setTextFormat(Qt.PlainText)
+        name.setTextFormat(Qt.TextFormat.PlainText)
         text.addWidget(name)
         if detail:
             d = QLabel(detail, objectName="muted")
-            d.setTextFormat(Qt.PlainText)
+            d.setTextFormat(Qt.TextFormat.PlainText)
             d.setWordWrap(True)
             text.addWidget(d)
         if extra is not None:
@@ -184,7 +184,7 @@ class ActivityPopover(QFrame):
             b.setIconSize(QSize(14, 14))
             b.setEnabled(enabled)
             b.clicked.connect(slot)
-            lay.addWidget(b, 0, Qt.AlignTop)
+            lay.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
         self.lay.addWidget(row)
         self.rows.append(row)
 

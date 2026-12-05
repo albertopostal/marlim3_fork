@@ -14,6 +14,7 @@ import tempfile
 import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from collections.abc import Iterable
 from typing import Any
 
 MAX_ENGINES = 10
@@ -83,7 +84,7 @@ def without_empty_engines(s: Settings) -> Settings:
     return replace(s, engines=engines)
 
 
-def make_engine_id(name: str, taken: list[str] | set[str] = ()) -> str:
+def make_engine_id(name: str, taken: Iterable[str] = ()) -> str:
     """Stable id from a display name: accents removed, invalid characters replaced, suffix on clash."""
     folded = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
     base = re.sub(r"[^A-Za-z0-9_.-]+", "-", folded).strip("-.").lower()[:32] or "motor"

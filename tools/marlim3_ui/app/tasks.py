@@ -42,13 +42,13 @@ class TaskHandle(QObject):
         super().__init__(parent)
         self.title, self.cancellable, self.exclusive = title, cancellable, exclusive
         self.cancel_event = threading.Event()
-        self.future: Future | None = None
+        self.future: Future[Any] | None = None
         self.done = False
         self._orphan = False
         if owner is not None:
             owner.destroyed.connect(self._owner_gone)
 
-    def _owner_gone(self, *_a) -> None:
+    def _owner_gone(self, *_a: object) -> None:
         self._orphan = True
 
     @property
@@ -84,7 +84,7 @@ class TaskManager(QObject):
     def __init__(self, parent: QObject | None = None, workers: int = WORKERS):
         super().__init__(parent)
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="marlim3-ui")
-        self._deliver.connect(self._invoke, Qt.QueuedConnection)
+        self._deliver.connect(self._invoke, Qt.ConnectionType.QueuedConnection)
         self._locks: dict[str, threading.Event] = {}
         self.active: list[TaskHandle] = []
 
@@ -134,11 +134,11 @@ class TaskManager(QObject):
         self.active.append(handle)
         self.taskStarted.emit(handle)
 
-        def finished(fut: Future) -> None:
+        def finished(fut: Future[Any]) -> None:
             try:
                 result = fut.result()
             except CancelledError:
-                self.call_soon(lambda: (self._end(handle), handle.deleteLater()))
+                self.call_soon(lambda: self._end_and_delete(handle))
                 return
             except BaseException as e:  # noqa: BLE001 - errors are reported, never swallowed
                 err = e
@@ -168,6 +168,10 @@ class TaskManager(QObject):
         if handle.exclusive is not None:
             self.release(handle.exclusive)
         self.taskEnded.emit(handle)
+
+    def _end_and_delete(self, handle: TaskHandle) -> None:
+        self._end(handle)
+        handle.deleteLater()
 
     def _finish(self, handle: TaskHandle, result: Any) -> None:
         self._end(handle)

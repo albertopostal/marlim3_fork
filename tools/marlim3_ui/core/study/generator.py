@@ -10,13 +10,16 @@ import os
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TYPE_CHECKING
 from collections.abc import Callable
 
 from .. import jsonpointer as jp
 from .config import DEPENDENCY_KEYS, MANIFEST, StudyConfig, StudyError, output_directory, save_config
 from .naming import NameRegistry, effective_template
 from .planner import apply_case, plan
+
+if TYPE_CHECKING:
+    from ..schema import SchemaIndex
 
 
 # ---------------------------------------------------------------- generation
@@ -32,9 +35,9 @@ class GenerationResult:
     warnings: list[str] = field(default_factory=list)
 
 
-def _rebase_dependencies(doc: Any, base_dir: Path, dest: Path, warnings: list[str]) -> list[dict]:
+def _rebase_dependencies(doc: Any, base_dir: Path, dest: Path, warnings: list[str]) -> list[dict[str, Any]]:
     """Make file references relative to the destination; never copy or run them."""
-    deps: list[dict] = []
+    deps: list[dict[str, Any]] = []
 
     def visit(node: Any, ptr: str) -> None:
         if isinstance(node, dict):
@@ -66,7 +69,7 @@ def _rebase_dependencies(doc: Any, base_dir: Path, dest: Path, warnings: list[st
     return deps
 
 
-def generate(config: StudyConfig, base: Any, base_text: str, base_path: Path, schema=None,
+def generate(config: StudyConfig, base: Any, base_text: str, base_path: Path, schema: SchemaIndex | None = None,
              cancel: threading.Event | None = None,
              progress: Callable[[int, int, str], None] | None = None) -> GenerationResult:
     """Generate the study incrementally. Cancel keeps generated files; a failure stops publishing."""

@@ -36,19 +36,19 @@ class PropertyChooser(QDialog):
         for o in options:
             text = f"{o.key}  ·  {o.type or '?'}" + (f"  [{o.unit}]" if o.unit else "")
             item = QListWidgetItem(text)
-            item.setData(Qt.UserRole, o.key)
-            item.setData(Qt.UserRole + 1, f"{o.key} {o.description}".lower())
+            item.setData(Qt.ItemDataRole.UserRole, o.key)
+            item.setData(Qt.ItemDataRole.UserRole + 1, f"{o.key} {o.description}".lower())
             item.setToolTip(f"<qt><b>{o.key}</b><br>{o.description or tr('help.noDescription')}</qt>")
             self.list.addItem(item)
         lay.addWidget(self.list, 1)
         self.empty = EmptyState("info", tr("tree.schema.none"), compact=True)
         self.empty.setVisible(not options)
         lay.addWidget(self.empty)
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
-        self.ok_btn = buttons.button(QDialogButtonBox.Ok)
+        self.ok_btn = buttons.button(QDialogButtonBox.StandardButton.Ok)
         self.ok_btn.setEnabled(bool(options))
         self.filter.textChanged.connect(self._apply)
         self.list.itemDoubleClicked.connect(lambda _i: self.accept())
@@ -60,7 +60,7 @@ class PropertyChooser(QDialog):
         first = None
         for i in range(self.list.count()):
             item = self.list.item(i)
-            hidden = bool(t) and t not in item.data(Qt.UserRole + 1)
+            hidden = bool(t) and t not in item.data(Qt.ItemDataRole.UserRole + 1)
             item.setHidden(hidden)
             if not hidden and first is None:
                 first = item
@@ -70,7 +70,7 @@ class PropertyChooser(QDialog):
 
     def selected_key(self) -> str | None:
         item = self.list.currentItem()
-        return item.data(Qt.UserRole) if item and not item.isHidden() else None
+        return item.data(Qt.ItemDataRole.UserRole) if item and not item.isHidden() else None
 
 
 def _schema_value(controller, pointer: str):
@@ -141,7 +141,7 @@ def paste_item(widget: QWidget, controller, target: str) -> None:
         return
 
     def confirm(message: str) -> bool:
-        return QMessageBox.question(widget, tr("tree.paste"), message) == QMessageBox.Yes
+        return QMessageBox.question(widget, tr("tree.paste"), message) == QMessageBox.StandardButton.Yes
 
     if action == "replace-same":
         if confirm(tr("tree.paste.replace", pointer=jp.display(where))):

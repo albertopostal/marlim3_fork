@@ -83,7 +83,7 @@ def _json(text: str) -> Any:
     return json.loads(text, parse_constant=bad_constant)
 
 
-def _schema_types(schema: dict | None) -> set[str]:
+def _schema_types(schema: dict[str, Any] | None) -> set[str]:
     if not schema:
         return set()
     t = schema.get("type")
@@ -92,7 +92,7 @@ def _schema_types(schema: dict | None) -> set[str]:
     return {t} if isinstance(t, str) else set()
 
 
-def parse_cell(text: str, previous: Any = ..., schema: dict | None = None) -> Any:
+def parse_cell(text: str, previous: Any = ..., schema: dict[str, Any] | None = None) -> Any:
     """Interpret edited cell text.
 
     The previous value's type wins (a list stays a list); when there is no

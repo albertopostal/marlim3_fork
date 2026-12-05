@@ -261,8 +261,8 @@ def export_tplppl(window: QWidget, folders: list[Path], on_done=None) -> bool:
                 answer = QMessageBox.warning(
                     window, tr("bar.tplppl"),
                     tr("tplppl.confirm", count=len(conv.conflicts), path=folder, files=listing),
-                    QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
-                if answer != QMessageBox.Yes:
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
+                if answer != QMessageBox.StandardButton.Yes:
                     conv.discard()
                     summary.append((folder, "skipped", tr("tplppl.batch.declined")))
                     return next_folder()

@@ -69,7 +69,7 @@ class OverviewView(Retranslatable, QWidget):
         self.full = FullXYView(docs)
         self.xy = self.full.xy
         self.slot = _Slot()
-        self.split = QSplitter(Qt.Horizontal)
+        self.split = QSplitter(Qt.Orientation.Horizontal)
         self.split.setHandleWidth(6)
         self.split.addWidget(self.full)
         self.split.addWidget(self.slot)
@@ -82,7 +82,7 @@ class OverviewView(Retranslatable, QWidget):
         self.columns.hide()
         self.rail = Rail()
         self.rail.hide()
-        lay.addWidget(self.columns, 0, Qt.AlignLeft)
+        lay.addWidget(self.columns, 0, Qt.AlignmentFlag.AlignLeft)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
@@ -150,11 +150,11 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.table.goto_text = self.goto_text
         self.table.show_help = lambda: self.set_panel_visible("inspector", True)
         self.inspector = InspectorPanel(self.docs)
-        self.work_top = PaneSplitter(Qt.Horizontal)
+        self.work_top = PaneSplitter(Qt.Orientation.Horizontal)
         self.work_top.add_pane("tree", self.tree, 0)
         self.work_top.add_pane("table", self.table, 1)
         self.table.setMinimumWidth(280)
-        self.work = PaneSplitter(Qt.Vertical)
+        self.work = PaneSplitter(Qt.Orientation.Vertical)
         self.work.addWidget(self.work_top)
         self.work.setStretchFactor(0, 1)
         self.work.add_pane("help", self.inspector, 0)
@@ -174,7 +174,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         # Texto: an Árvore of its own beside the text, for navigation
         self.text_tree = _tree(self)
         self.text_tree.revealing.connect(lambda: self.text_split.set_collapsed("tree", False))
-        self.text_split = PaneSplitter(Qt.Horizontal)
+        self.text_split = PaneSplitter(Qt.Orientation.Horizontal)
         self.text_split.add_pane("tree", self.text_tree, 0)
         self.text_split.addWidget(self.text)
         self.text_split.setStretchFactor(1, 1)
@@ -330,10 +330,10 @@ class DocumentTab(Retranslatable, Themed, QWidget):
             return True
         answer = QMessageBox.question(
             self, tr("dialog.unsaved.title"), tr("dialog.unsaved.text", name=self.title()),
-            QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
-        if answer == QMessageBox.Save:
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Save)
+        if answer == QMessageBox.StandardButton.Save:
             return self.save()
-        return answer == QMessageBox.Discard
+        return answer == QMessageBox.StandardButton.Discard
 
     def shutdown(self) -> None:
         self.runs.shutdown()

@@ -20,6 +20,8 @@ This module holds no widget code: it imports only ``QtGui`` for the key sequence
 
 from __future__ import annotations
 
+from typing import Any
+
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -71,9 +73,9 @@ class Command:
     id: str
     title: str
     icon: str
-    keys: tuple = ()
+    keys: tuple[Any, ...] = ()
     run: str = ""
-    args: tuple = ()
+    args: tuple[Any, ...] = ()
     when: Predicate | None = None
     checked: Predicate | None = None
     checkable: bool = False
@@ -97,6 +99,11 @@ class Command:
                 if not seq.isEmpty() and seq not in out:
                     out.append(seq)
         return out
+
+
+def _state_is(attr: str, value: str) -> Predicate:
+    """``when``/``checked`` test: the app state's ``attr`` equals ``value``."""
+    return lambda s: getattr(s, attr) == value
 
 
 def _has_doc(s: AppState) -> bool:
@@ -136,10 +143,10 @@ COMMANDS: tuple[Command, ...] = (
     Command("go.anything", "palette.goTo", "search", ("Ctrl+K",), "show_palette", ("",)),
     Command("view.palette", "palette.commands", "command", ("Ctrl+Shift+P",), "show_palette", (">",)),
     *(Command(f"view.theme.{mode}", f"menu.theme.{mode}", f"theme-{mode}", (), "set_theme", (mode,),
-              checked=lambda s, m=mode: s.theme == m, checkable=True, group="theme")
+              checked=_state_is("theme", mode), checkable=True, group="theme")
       for mode in ("system", "dark", "light")),
     *(Command(f"view.language.{code}", name, "language", (), "set_language", (code,),
-              checked=lambda s, c=code: s.language == c, checkable=True, literal=True, group="language")
+              checked=_state_is("language", code), checkable=True, literal=True, group="language")
       for code, name in LANGUAGE_NAMES),
     Command("view.explorer", "tree.title", "explorer", ("Ctrl+B",), "set_panel_visible", ("explorer",),
             when=lambda s: s.has_tab, checked=lambda s: s.explorer, checkable=True),
@@ -198,7 +205,7 @@ RECENT, DEMOS = "@recent", "@demos"  # submenus the window fills when they open
 
 #: The menu bar: (title key, icon or None, entries); an entry is a command id, ``SEPARATOR``,
 #: a dynamic submenu (``RECENT``, ``DEMOS``) or a nested (title key, icon, entries).
-MENUS: tuple = (
+MENUS: tuple[Any, ...] = (
     ("menu.file", None, (
         "file.open", ("menu.recent", "reopen", RECENT), ("menu.demos", "demos", DEMOS), "file.reopenClosed",
         "window.new", SEPARATOR,
@@ -221,9 +228,9 @@ MENUS: tuple = (
     ("menu.help", None, ("help.openLogs", "help.copyDiagnostics", SEPARATOR, "help.about")),
 )
 
-TOOLBAR: tuple = ("file.open", "file.save", "edit.undo", "edit.redo")
+TOOLBAR: tuple[Any, ...] = ("file.open", "file.save", "edit.undo", "edit.redo")
 
-TAB_MENU: tuple = (
+TAB_MENU: tuple[Any, ...] = (
     "tab.save", SEPARATOR, "tab.run", "tab.addToBatch", SEPARATOR,
     "tab.copyPath", "tab.reveal", "tab.openExternal", SEPARATOR,
     "tab.moveToWindow", SEPARATOR,
@@ -241,7 +248,7 @@ WITHOUT_SHORTCUT: frozenset[str] = frozenset({
 })
 
 
-def menu_ids(entries: tuple = MENUS) -> list[str]:
+def menu_ids(entries: tuple[Any, ...] = MENUS) -> list[str]:
     """Every command id the menu bar shows, in order."""
     out: list[str] = []
     for entry in entries:

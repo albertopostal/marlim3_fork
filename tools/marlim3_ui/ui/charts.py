@@ -11,7 +11,7 @@ from .design import charts as design
 from .plotting import PlotView, UnitAxis
 from .theme import tokens
 
-PEN_STYLES = {"solid": Qt.SolidLine, "dash": Qt.DashLine, "dot": Qt.DotLine, "dashdot": Qt.DashDotLine}
+PEN_STYLES = {"solid": Qt.PenStyle.SolidLine, "dash": Qt.PenStyle.DashLine, "dot": Qt.PenStyle.DotLine, "dashdot": Qt.PenStyle.DashDotLine}
 
 
 def series_style(n: int) -> design.SeriesStyle:
@@ -28,7 +28,7 @@ def pen_style(dash: str | bool) -> Qt.PenStyle:
     """A dash name of ``design.charts.DASHES`` (``True`` means ``"dash"``) as a Qt pen style."""
     if isinstance(dash, bool):
         dash = "dash" if dash else "solid"
-    return PEN_STYLES.get(dash, Qt.SolidLine)
+    return PEN_STYLES.get(dash, Qt.PenStyle.SolidLine)
 
 
 class MultiAxisPlot(Themed, PlotView):

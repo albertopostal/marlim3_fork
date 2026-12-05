@@ -24,10 +24,10 @@ class EmptyState(QWidget):
         self.title = QLabel(title, objectName="emptyTitle" if not compact else "sectionTitle")
         self.hint = QLabel(hint, objectName="emptyHint")
         for w in (self.title, self.hint):
-            w.setAlignment(Qt.AlignHCenter)
+            w.setAlignment(Qt.AlignmentFlag.AlignHCenter)
             w.setWordWrap(True)
-            w.setTextFormat(Qt.PlainText)
-        lay.addWidget(self.icon_view, 0, Qt.AlignHCenter)
+            w.setTextFormat(Qt.TextFormat.PlainText)
+        lay.addWidget(self.icon_view, 0, Qt.AlignmentFlag.AlignHCenter)
         lay.addWidget(self.title)
         lay.addWidget(self.hint)
         self.actions_row = QHBoxLayout()

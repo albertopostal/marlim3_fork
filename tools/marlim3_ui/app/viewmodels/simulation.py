@@ -12,13 +12,19 @@ Starting runs needs dialogs (unsaved files, replacing results), so the page call
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
+from typing import Any
+
 import os
 import re
 import shlex
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractListModel, QAbstractTableModel, QModelIndex, QObject, Qt, Signal
+from PySide6.QtCore import (
+    QAbstractListModel, QAbstractTableModel, QModelIndex, QObject, QPersistentModelIndex, Qt, Signal,
+)
 
 from ...core import results as results_mod
 from ...core.i18n import tr
@@ -31,10 +37,10 @@ LOG_NAME = re.compile(r"\.(?:log|txt)$", re.IGNORECASE)
 PREFERRED_LOGS = ("simulacao.log", "stdout.log", "stderr.log")
 COLUMNS = ("input", "engine", "state", "elapsed", "output", "started")
 
-PathRole = Qt.UserRole
-JobIdRole = Qt.UserRole + 1
-StateRole = Qt.UserRole + 2  # (icon name, colour role, label key) of ``results.DISPLAY``
-RunningRole = Qt.UserRole + 3
+PathRole = Qt.ItemDataRole.UserRole
+JobIdRole = Qt.ItemDataRole.UserRole + 1
+StateRole = Qt.ItemDataRole.UserRole + 2  # (icon name, colour role, label key) of ``results.DISPLAY``
+RunningRole = Qt.ItemDataRole.UserRole + 3
 
 
 def model_files(folder: Path) -> list[Path]:
@@ -76,7 +82,7 @@ def display(job: Job) -> tuple[str, str, str]:
 
 
 class BatchModel(QAbstractListModel):
-    def __init__(self, svc, parent: QObject | None = None):
+    def __init__(self, svc: Any, parent: QObject | None = None):
         super().__init__(parent)
         self.svc = svc
         self.files: list[str] = []
@@ -89,16 +95,16 @@ class BatchModel(QAbstractListModel):
         self.active = self.svc.jobs.active_inputs()
         self.endResetModel()
 
-    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:  # noqa: N802 - Qt API
+    def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: N802 - Qt API
         return 0 if parent.isValid() else len(self.files)
 
-    def data(self, index: QModelIndex, role: int = Qt.DisplayRole):
+    def data(self, index: QModelIndex | QPersistentModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         if not index.isValid():
             return None
         f = self.files[index.row()]
-        if role == Qt.DisplayRole:
+        if role == Qt.ItemDataRole.DisplayRole:
             return Path(f).name
-        if role in (Qt.ToolTipRole, PathRole):
+        if role in (Qt.ItemDataRole.ToolTipRole, PathRole):
             return f
         if role == RunningRole:
             return path_key(Path(f)) in self.active
@@ -106,7 +112,7 @@ class BatchModel(QAbstractListModel):
 
 
 class RunsModel(QAbstractTableModel):
-    def __init__(self, svc, parent: QObject | None = None):
+    def __init__(self, svc: Any, parent: QObject | None = None):
         super().__init__(parent)
         self.svc = svc
         self.filter = STATUS_FILTERS[0]
@@ -118,7 +124,7 @@ class RunsModel(QAbstractTableModel):
         self.reload()
 
     def filtered(self) -> list[Job]:
-        jobs = self.svc.jobs.visible()
+        jobs: list[Job] = self.svc.jobs.visible()
         if self.filter == "runningOrFailed":
             return [j for j in jobs if j.state in ("running", "failed") or j.unreconciled]
         if self.filter == "all":
@@ -136,23 +142,23 @@ class RunsModel(QAbstractTableModel):
         col = COLUMNS.index("elapsed")
         for r in rows:
             i = self.index(r, col)
-            self.dataChanged.emit(i, i, [Qt.DisplayRole])
+            self.dataChanged.emit(i, i, [Qt.ItemDataRole.DisplayRole])
 
     def row_of(self, job_id: str) -> int:
         return next((r for r, j in enumerate(self.jobs) if j.id == job_id), -1)
 
-    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:  # noqa: N802 - Qt API
+    def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: N802 - Qt API
         return 0 if parent.isValid() else len(self.jobs)
 
-    def columnCount(self, parent: QModelIndex = QModelIndex()) -> int:  # noqa: N802 - Qt API
+    def columnCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: N802 - Qt API
         return 0 if parent.isValid() else len(COLUMNS)
 
-    def headerData(self, section: int, orientation, role: int = Qt.DisplayRole):  # noqa: N802 - Qt API
-        if orientation == Qt.Horizontal and role == Qt.DisplayRole:
+    def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole) -> Any:  # noqa: N802 - Qt API
+        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
             return tr("sim.col." + COLUMNS[section])
         return None
 
-    def data(self, index: QModelIndex, role: int = Qt.DisplayRole):
+    def data(self, index: QModelIndex | QPersistentModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         if not index.isValid():
             return None
         job = self.jobs[index.row()]
@@ -161,21 +167,21 @@ class RunsModel(QAbstractTableModel):
             return job.id
         if role == StateRole:
             return display(job)
-        if role == Qt.DisplayRole:
+        if role == Qt.ItemDataRole.DisplayRole:
             return {"input": Path(job.input).name, "engine": job.engine.get("name", ""), "state": tr(display(job)[2]),
                     "elapsed": elapsed(job), "output": job.output,
                     "started": (job.startedAt or "").replace("T", " ")[:19]}[col]
-        if role == Qt.ToolTipRole:
+        if role == Qt.ItemDataRole.ToolTipRole:
             return job.input if col == "input" else self.data(index)
-        if role == Qt.TextAlignmentRole and col == "elapsed":
-            return int(Qt.AlignRight | Qt.AlignVCenter)
+        if role == Qt.ItemDataRole.TextAlignmentRole and col == "elapsed":
+            return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         return None
 
 
 class SimulationViewModel(QObject):
     changed = Signal()  # enabled states may have changed (batch, jobs or the chosen case)
 
-    def __init__(self, svc, parent: QObject | None = None):
+    def __init__(self, svc: Any, parent: QObject | None = None):
         super().__init__(parent)
         self.svc = svc
         self.case = ""
@@ -184,11 +190,11 @@ class SimulationViewModel(QObject):
         svc.batchChanged.connect(self._batch_changed)
         svc.jobsChanged.connect(self._jobs_changed)
 
-    def _batch_changed(self, *_a) -> None:
+    def _batch_changed(self, *_a: object) -> None:
         self.batch.reload()
         self.changed.emit()
 
-    def _jobs_changed(self, *_a) -> None:
+    def _jobs_changed(self, *_a: object) -> None:
         self.batch.reload()
         self.runs.reload()
         self.changed.emit()
@@ -219,7 +225,7 @@ class SimulationViewModel(QObject):
         active = self.svc.jobs.active_inputs()
         return any(path_key(Path(f)) in active for f in self.svc.batch())
 
-    def stop_inputs(self, inputs) -> None:
+    def stop_inputs(self, inputs: Iterable[str | Path]) -> None:
         for f in inputs:
             for job in self.svc.jobs.active_for(Path(f)):
                 self.svc.jobs.stop(job.id)
@@ -231,7 +237,7 @@ class SimulationViewModel(QObject):
 
     # ---- the batch
 
-    def add(self, paths) -> tuple[int, int]:
+    def add(self, paths: Iterable[str | Path]) -> tuple[int, int]:
         """Add files and folders (their models, not recursive): (added, offered)."""
         files: list[Path] = []
         for p in map(Path, paths):
@@ -246,7 +252,7 @@ class SimulationViewModel(QObject):
         self.add([p])
         return ""
 
-    def remove(self, files) -> None:
+    def remove(self, files: Iterable[str]) -> None:
         for f in files:
             self.svc.remove_from_batch(f)
 

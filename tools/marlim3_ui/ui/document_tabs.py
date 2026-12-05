@@ -25,9 +25,9 @@ class DocumentTabBar(QTabBar):
         self.setTabsClosable(True)
         self.setDocumentMode(True)
         self.setExpanding(False)
-        self.setElideMode(Qt.ElideMiddle)
+        self.setElideMode(Qt.TextElideMode.ElideMiddle)
         self.setUsesScrollButtons(True)
-        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
         self.tabCloseRequested.connect(self.closeRequested)
         self._press_index = -1
@@ -40,14 +40,14 @@ class DocumentTabBar(QTabBar):
         btn.setToolTip(tr("tab.close"))
         btn.setAccessibleName(tr("tab.close"))
         btn.setAutoRaise(True)
-        btn.setCursor(Qt.ArrowCursor)
-        btn.setFocusPolicy(Qt.NoFocus)
+        btn.setCursor(Qt.CursorShape.ArrowCursor)
+        btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         btn.clicked.connect(lambda _c=False, b=btn: self._close_from(b))
-        self.setTabButton(index, QTabBar.RightSide, btn)
+        self.setTabButton(index, QTabBar.ButtonPosition.RightSide, btn)
 
     def _close_from(self, btn: QToolButton) -> None:
         for i in range(self.count()):
-            if self.tabButton(i, QTabBar.RightSide) is btn:
+            if self.tabButton(i, QTabBar.ButtonPosition.RightSide) is btn:
                 self.closeRequested.emit(i)
                 return
 
@@ -57,11 +57,11 @@ class DocumentTabBar(QTabBar):
             self.menuRequested.emit(index, self.mapToGlobal(pos))
 
     def mousePressEvent(self, e) -> None:
-        self._press_index = self.tabAt(e.position().toPoint()) if e.button() == Qt.LeftButton else -1
+        self._press_index = self.tabAt(e.position().toPoint()) if e.button() == Qt.MouseButton.LeftButton else -1
         super().mousePressEvent(e)
 
     def mouseReleaseEvent(self, e) -> None:
-        if e.button() == Qt.MiddleButton:
+        if e.button() == Qt.MouseButton.MiddleButton:
             index = self.tabAt(e.position().toPoint())
             if index >= 0:
                 self.closeRequested.emit(index)
@@ -71,12 +71,12 @@ class DocumentTabBar(QTabBar):
 
     def mouseMoveEvent(self, e) -> None:
         pos = e.position().toPoint()
-        if (self._press_index >= 0 and e.buttons() & Qt.LeftButton
+        if (self._press_index >= 0 and e.buttons() & Qt.MouseButton.LeftButton
                 and (pos.y() < -DETACH_DISTANCE or pos.y() > self.height() + DETACH_DISTANCE)):
             self._press_index = -1
             # End Qt's own drag-to-reorder before the tab leaves.
-            release = QMouseEvent(QEvent.MouseButtonRelease, e.position(), e.globalPosition(),
-                                  Qt.LeftButton, Qt.NoButton, e.modifiers())
+            release = QMouseEvent(QEvent.Type.MouseButtonRelease, e.position(), e.globalPosition(),
+                                  Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton, e.modifiers())
             super().mouseReleaseEvent(release)
             # Reordering may have moved the dragged tab: it is the current one.
             self.detachRequested.emit(self.currentIndex(), e.globalPosition().toPoint())
@@ -102,7 +102,7 @@ class DocumentTabWidget(QTabWidget):
         self._corner_lay = QHBoxLayout(self.corner)
         self._corner_lay.setContentsMargins(0, 0, 0, 0)
         self._shown: DocumentTab | None = None
-        self.setCornerWidget(self.corner, Qt.TopRightCorner)
+        self.setCornerWidget(self.corner, Qt.Corner.TopRightCorner)
         self.currentChanged.connect(lambda _i: self._show_view_bar(self.current()))
 
     def _show_view_bar(self, tab: DocumentTab | None) -> None:

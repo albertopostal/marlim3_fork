@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import threading
 from dataclasses import asdict, dataclass, field
 
@@ -13,7 +15,7 @@ class Job:
     id: str
     input: str
     output: str
-    engine: dict
+    engine: dict[str, Any]
     state: str = "queued"
     error: str | None = None
     startedAt: str | None = None
@@ -27,11 +29,11 @@ class Job:
     hidden: bool = False  # "Limpar lista": hidden from the status table, history kept
     logDirectory: str | None = None
 
-    def to_json(self) -> dict:
+    def to_json(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
-    def from_json(cls, d: dict) -> Job:
+    def from_json(cls, d: dict[str, Any]) -> Job:
         known = {k: d[k] for k in cls.__dataclass_fields__ if k in d}
         return cls(**known)
 

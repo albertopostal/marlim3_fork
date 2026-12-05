@@ -66,7 +66,7 @@ class Crosshair:
         self.on = on
         pi = self.view.getPlotItem()
         if on and not self.items:
-            pen = pg.mkPen(tokens().text_subtle, width=1, style=Qt.DashLine)
+            pen = pg.mkPen(tokens().text_subtle, width=1, style=Qt.PenStyle.DashLine)
             self.items = (pg.InfiniteLine(angle=90, movable=False, pen=pen),
                           pg.InfiniteLine(angle=0, movable=False, pen=pen),
                           pg.TextItem(color=tokens().text, anchor=(0, 1), fill=pg.mkBrush(tokens().raised)))

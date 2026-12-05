@@ -92,14 +92,14 @@ class ErrorDialog(Retranslatable, QDialog):
         lay.setSpacing(8)
         self.summary = QLabel(objectName="errorSummary")
         self.summary.setWordWrap(True)
-        self.summary.setTextFormat(Qt.PlainText)
-        self.summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.summary.setTextFormat(Qt.TextFormat.PlainText)
+        self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.explanation = QLabel(objectName="muted")
         self.explanation.setWordWrap(True)
         self.count = QLabel(objectName="muted")
         self.details = QPlainTextEdit(readOnly=True)
         self.details.setFont(mono_font())
-        self.details.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.details.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         buttons = QHBoxLayout()
         self.copy_btn = QPushButton()
         self.copy_btn.clicked.connect(self.copy_details)
@@ -160,7 +160,7 @@ class ErrorReporter(QObject):
         super().__init__(parent)
         self.dialog: ErrorDialog | None = None
         # Emitted from a worker thread, the queued connection runs ``_show`` on this object's (GUI) thread.
-        self.reported.connect(self._show, Qt.QueuedConnection)
+        self.reported.connect(self._show, Qt.ConnectionType.QueuedConnection)
 
     def report(self, summary: str, details: str) -> None:
         """Safe from any thread (the ``report`` callback of ``diagnostics.install_hooks``)."""

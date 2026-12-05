@@ -160,7 +160,7 @@ class TabHost:
         tab.docs.flush()
         self._take(tab)
         w = type(self)(self.prefs)
-        w.setAttribute(Qt.WA_DeleteOnClose)
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         w.set_engine(self.engine_id)
         w.resize(self.size())
         if pos is not None:

@@ -143,7 +143,7 @@ class ElidedLabel(QLabel):
 
     def __init__(self, text: str = "", parent: QWidget | None = None, **kw):
         super().__init__(text, parent, **kw)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt API
         return QSize(self.MIN_WIDTH, super().minimumSizeHint().height())
@@ -152,7 +152,7 @@ class ElidedLabel(QLabel):
         p = QPainter(self)
         r = self.contentsRect()
         p.setPen(self.palette().color(self.foregroundRole()))
-        p.drawText(r, int(self.alignment()), self.fontMetrics().elidedText(self.text(), Qt.ElideMiddle, r.width()))
+        p.drawText(r, int(self.alignment()), self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideMiddle, r.width()))
 
 
 MIN_SCROLL_BODY = 64  # a scrollable pane's body never gets shorter than this
@@ -192,9 +192,9 @@ class Panel(QFrame):
         outer = self.layout()
         outer.removeWidget(self.body)
         scroll = QScrollArea(objectName="panelScroll")
-        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(self.body)
         scroll.setMinimumHeight(MIN_SCROLL_BODY)
         outer.addWidget(scroll, 1)
@@ -217,12 +217,12 @@ class ElidingComboBox(QComboBox):
 
     def __init__(self, parent: QWidget | None = None, chars: int = 10):
         super().__init__(parent)
-        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.setMinimumContentsLength(chars)
         self.currentTextChanged.connect(lambda _t: self._update_tip())
 
     def _label_width(self, opt: QStyleOptionComboBox) -> int:
-        field = self.style().subControlRect(QStyle.CC_ComboBox, opt, QStyle.SC_ComboBoxEditField, self)
+        field = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, opt, QStyle.SubControl.SC_ComboBoxEditField, self)
         icon = self.iconSize().width() + 4 if not opt.currentIcon.isNull() else 0
         return max(0, field.width() - icon - 2)
 
@@ -230,7 +230,7 @@ class ElidingComboBox(QComboBox):
         """The current text as it is shown (ending in "…" when it does not fit)."""
         opt = QStyleOptionComboBox()
         self.initStyleOption(opt)
-        return self.fontMetrics().elidedText(opt.currentText, Qt.ElideRight, self._label_width(opt))
+        return self.fontMetrics().elidedText(opt.currentText, Qt.TextElideMode.ElideRight, self._label_width(opt))
 
     def _update_tip(self) -> None:
         text = self.currentText()
@@ -244,15 +244,15 @@ class ElidingComboBox(QComboBox):
         painter = QStylePainter(self)
         opt = QStyleOptionComboBox()
         self.initStyleOption(opt)
-        painter.drawComplexControl(QStyle.CC_ComboBox, opt)
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, opt)
         if self.currentIndex() < 0 and self.placeholderText():
             palette = QPalette(opt.palette)  # the option's palette may be a copy: change one and set it back
-            palette.setBrush(QPalette.ButtonText, palette.placeholderText())
+            palette.setBrush(QPalette.ColorRole.ButtonText, palette.placeholderText())
             opt.palette = palette
             opt.currentText = self.placeholderText()
         if not self.isEditable():
-            opt.currentText = self.fontMetrics().elidedText(opt.currentText, Qt.ElideRight, self._label_width(opt))
-        painter.drawControl(QStyle.CE_ComboBoxLabel, opt)
+            opt.currentText = self.fontMetrics().elidedText(opt.currentText, Qt.TextElideMode.ElideRight, self._label_width(opt))
+        painter.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, opt)
 
 
 def alive(obj) -> bool:
@@ -268,7 +268,7 @@ def context_menu(widget: QWidget, builder) -> None:
     For scroll areas (lists, tables, trees, editors) ``pos`` is in viewport coordinates.
     """
     target = widget.viewport() if hasattr(widget, "viewport") else widget
-    widget.setContextMenuPolicy(Qt.CustomContextMenu)
+    widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
 
     def show(pos) -> None:
         menu = builder(pos)
@@ -303,8 +303,8 @@ def ghost_button(text: str, tooltip: str = "", accessible: str | None = None) ->
     b.setProperty("role", "ghost")
     b.setToolTip(tooltip)
     b.setAccessibleName(accessible or tooltip or text)
-    b.setCursor(Qt.PointingHandCursor)
-    b.setFocusPolicy(Qt.StrongFocus)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    b.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
     return b
 
 
@@ -321,15 +321,15 @@ class Banner(QFrame):
         self.icon = IconView(size=18)
         self.text = QLabel()
         self.text.setWordWrap(True)
-        self.text.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.text.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.text.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.extra = QHBoxLayout()
         self.close_btn = icon_button("close", tr("app.dismiss"))
         self.close_btn.clicked.connect(self.hide)
-        lay.addWidget(self.icon, 0, Qt.AlignTop)
+        lay.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
         lay.addWidget(self.text, 1)
         lay.addLayout(self.extra)
-        lay.addWidget(self.close_btn, 0, Qt.AlignTop)
+        lay.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignTop)
         self.hide()
 
     def show_message(self, kind: str, message: str, actions: list[QWidget] | None = None) -> None:
@@ -364,8 +364,8 @@ class BannerSlot(QWidget):
         self.setVisible(not banner.isHidden())
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt API
-        if obj is self.banner and event.type() in (QEvent.Show, QEvent.Hide, QEvent.ShowToParent,
-                                                   QEvent.HideToParent):
+        if obj is self.banner and event.type() in (QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.ShowToParent,
+                                                   QEvent.Type.HideToParent):
             self.setVisible(not self.banner.isHidden())
         return False
 
@@ -398,9 +398,9 @@ class HelpCard(Retranslatable, QFrame):
         for row, key in enumerate(("path", "unit", "default")):
             lab = QLabel(objectName="helpLabel")
             val = QLabel()
-            val.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            val.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             val.setWordWrap(True)
-            grid.addWidget(lab, row, 0, Qt.AlignTop)
+            grid.addWidget(lab, row, 0, Qt.AlignmentFlag.AlignTop)
             grid.addWidget(val, row, 1)
             self.labels[key], self.values[key] = lab, val
         grid.setColumnStretch(1, 1)
@@ -408,7 +408,7 @@ class HelpCard(Retranslatable, QFrame):
         self.description.setOpenLinks(False)
         self.description.setMaximumHeight(96)
         self.description.setMinimumHeight(40)
-        self.description.setFrameShape(QFrame.NoFrame)
+        self.description.setFrameShape(QFrame.Shape.NoFrame)
         grid.addWidget(self.description, 3, 0, 1, 2)
         lay.addWidget(self.content)
         self._collapsed = False
@@ -476,9 +476,9 @@ class _Rail(QToolButton):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("paneRail")
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedWidth(RAIL_WIDTH)
-        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
 
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
         return QSize(RAIL_WIDTH, self.fontMetrics().horizontalAdvance(self.text()) + 32)
@@ -495,7 +495,7 @@ class _Rail(QToolButton):
         side = 14
         _chevron("collapsed").paint(p, QRect(10, (self.width() - side) // 2, side, side))  # rotated with the text
         p.drawText(QRect(10 + side + 6, 0, self.height() - side - 22, self.width()),
-                   int(Qt.AlignLeft | Qt.AlignVCenter), self.text())
+                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text())
 
 
 Rail = _Rail  # also the edge that opens a drawer
@@ -524,7 +524,7 @@ class PaneSplitter(QSplitter):
 
     @property
     def horizontal(self) -> bool:
-        return self.orientation() == Qt.Horizontal
+        return self.orientation() == Qt.Orientation.Horizontal
 
     def add_pane(self, key: str, panel: Panel, stretch: int = 0, scroll: bool | None = None) -> None:
         """``scroll``: the body scrolls when the pane is shorter than its content; by default in a

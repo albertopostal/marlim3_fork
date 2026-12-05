@@ -31,7 +31,7 @@ def button(text: str, role: str = "secondary", icon: str | None = None, tooltip:
         b.setIconSize(QSize(16, 16))
     if tooltip:
         b.setToolTip(tooltip)
-    b.setCursor(Qt.PointingHandCursor)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
     return b
 
 
@@ -44,8 +44,8 @@ class SplitButton(QToolButton):
         self.setObjectName(objectName)
         self.setProperty("split", True)
         self.setText(text)
-        self.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.setPopupMode(QToolButton.MenuButtonPopup)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         self.setIconSize(QSize(16, 16))
         if icon:
             self.setIcon(icons.icon(icon, "text"))

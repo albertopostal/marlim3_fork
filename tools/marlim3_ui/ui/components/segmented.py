@@ -27,13 +27,13 @@ class SegmentedControl(QWidget):
             b = QToolButton(objectName="segment")
             b.setText(text)
             b.setCheckable(True)
-            b.setFocusPolicy(Qt.StrongFocus)
-            b.setCursor(Qt.PointingHandCursor)
+            b.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setAccessibleName(f"{accessible}: {text}" if accessible else text)
             if rest and rest[0]:
                 b.setIcon(icons.icon(rest[0], "muted", active="text"))
                 b.setIconSize(QSize(16, 16))
-                b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if text else Qt.ToolButtonIconOnly)
+                b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if text else Qt.ToolButtonStyle.ToolButtonIconOnly)
             b.setProperty("position", "first" if i == 0 else "last" if i == len(options) - 1 else "middle")
             self.group.addButton(b)
             self.buttons[key] = b

@@ -62,6 +62,8 @@ _PKG = "marlim3_ui._marlim3_tools"
 
 def _load(name: str, path: Path) -> ModuleType:
     spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ConversionUnavailable(f"cannot load {path}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
@@ -83,7 +85,7 @@ def _converter() -> ModuleType:
                 raise ConversionUnavailable("marlim3 tools not found")
             pkg = types.ModuleType(_PKG)
             pkg.__path__ = [str(root)]
-            pkg.__version__ = marlim3_version()
+            pkg.__version__ = marlim3_version()  # type: ignore[attr-defined]
             sys.modules[_PKG] = pkg
             sub = types.ModuleType(_PKG + "._conversores")
             sub.__path__ = [str(root / "_conversores")]

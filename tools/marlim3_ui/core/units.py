@@ -63,8 +63,11 @@ def transform(src: str | None, dst: str | None) -> tuple[float, float]:
     f = family(src)
     if f is None or dst is None or family(dst) != f:
         return 1.0, 0.0
-    a1, b1 = FAMILIES[f][canonical(src)]
-    a2, b2 = FAMILIES[f][canonical(dst)]
+    cs, cd = canonical(src), canonical(dst)
+    if cs is None or cd is None:
+        return 1.0, 0.0
+    a1, b1 = FAMILIES[f][cs]
+    a2, b2 = FAMILIES[f][cd]
     return a1 / a2, (b1 - b2) / a2
 
 

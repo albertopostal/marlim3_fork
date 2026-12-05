@@ -128,6 +128,47 @@ ignore = [
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["PySide6.QtCore.QModelIndex"]  # the invalid index, the usual Qt default argument
 
+[tool.mypy]
+# The desktop interface only (CI: .github/workflows/ui.yml). core/ and app/ are checked with --strict;
+# ui/ in the default mode, with a ratchet on its remaining errors (marlim3_ui/devtools/mypy_ratchet.py).
+python_version = "3.12"
+mypy_path = "tools"
+explicit_package_bases = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["pyqtgraph", "pyqtgraph.*", "jsonschema", "jsonschema.*", "tplppl", "tplppl.*", "marlim3", "marlim3.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# PySide6 sets Qt properties from keyword arguments (QLabel(text, objectName="muted")), which its stubs do
+# not declare.
+module = ["marlim3_ui.ui.*", "marlim3_ui.gallery", "marlim3_ui.devtools.*"]
+disable_error_code = ["call-overload", "call-arg"]
+
+[tool.importlinter]
+# The layers of the desktop interface (MODERNIZATION_PLAN §3.1). That app/ has no QtWidgets import is a
+# test (tests/test_ui_app_state.py): import-linter cannot name a module inside an external package.
+root_package = "marlim3_ui"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "core is pure Python: no Qt, no app, no ui"
+type = "forbidden"
+source_modules = ["marlim3_ui.core"]
+forbidden_modules = ["PySide6", "pyqtgraph", "marlim3_ui.app", "marlim3_ui.ui"]
+
+[[tool.importlinter.contracts]]
+name = "app does not import ui or pyqtgraph"
+type = "forbidden"
+source_modules = ["marlim3_ui.app"]
+forbidden_modules = ["pyqtgraph", "marlim3_ui.ui"]
+
+[[tool.importlinter.contracts]]
+name = "layers: ui above app above core"
+type = "layers"
+layers = ["marlim3_ui.ui", "marlim3_ui.app", "marlim3_ui.core"]
+
 [tool.coverage.run]
 source = ["marlim3"]
 omit = [

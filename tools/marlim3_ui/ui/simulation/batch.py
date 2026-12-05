@@ -26,11 +26,11 @@ class BatchList(QListView):
     def __init__(self, panel: BatchPanel):
         super().__init__()
         self.panel = panel
-        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setUniformItemSizes(True)
 
     def keyPressEvent(self, e) -> None:  # noqa: N802 - Qt API
-        if e.key() in (Qt.Key_Delete, Qt.Key_Backspace):
+        if e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.panel.remove_selected()
             return
         super().keyPressEvent(e)

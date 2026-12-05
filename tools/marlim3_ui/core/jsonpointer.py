@@ -53,6 +53,14 @@ def last(pointer: str) -> str | None:
     return tokens[-1] if tokens else None
 
 
+def leaf(pointer: str) -> str:
+    """Last token of a pointer below the root (the root has none: ``ValueError``)."""
+    tokens = split(pointer)
+    if not tokens:
+        raise ValueError("the root pointer has no last token")
+    return tokens[-1]
+
+
 def is_ancestor(ancestor: str, pointer: str) -> bool:
     """True when ``ancestor`` is a strict ancestor of ``pointer``."""
     return pointer != ancestor and pointer.startswith(ancestor + "/")

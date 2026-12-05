@@ -31,7 +31,7 @@ class StayOpenMenu(QMenu):
 
     def keyPressEvent(self, e) -> None:  # noqa: N802 - Qt API
         action = self.activeAction()
-        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space) and action is not None and action.isCheckable():
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space) and action is not None and action.isCheckable():
             action.trigger()
             return
         super().keyPressEvent(e)
@@ -46,8 +46,8 @@ class MultiSelect(QWidget):
         self.flow = FlowLayout(self)
         self.flow.setContentsMargins(0, 0, 0, 0)
         self.button = QToolButton(objectName="multiSelect")
-        self.button.setPopupMode(QToolButton.InstantPopup)
-        self.button.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.menu = StayOpenMenu(self.button)
         self.button.setMenu(self.menu)
         self.flow.addWidget(self.button)
@@ -114,11 +114,11 @@ class MultiSelect(QWidget):
         for key in chosen:
             if key not in self.chips:
                 chip = QToolButton(objectName="chip")
-                chip.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-                chip.setLayoutDirection(Qt.RightToLeft)  # the × after the text
+                chip.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+                chip.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # the × after the text
                 chip.setIcon(icons.icon("close", "muted", active="text"))
                 chip.setIconSize(QSize(12, 12))
-                chip.setCursor(Qt.PointingHandCursor)
+                chip.setCursor(Qt.CursorShape.PointingHandCursor)
                 chip.clicked.connect(lambda _c=False, k=key: self.actions_[k].setChecked(False))
                 self._label_chip(chip, key)
                 self.chips[key] = chip

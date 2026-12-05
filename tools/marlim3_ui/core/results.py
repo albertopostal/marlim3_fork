@@ -71,7 +71,7 @@ def classify_dat(name: str) -> tuple[str, str] | None:
 
 
 def failure_evidence(text: str | None) -> bool:
-    return bool(text) and any(r.search(text) for r in FAILURE_RES)
+    return bool(text) and any(r.search(text) for r in FAILURE_RES if text)
 
 
 def output_base(input_file: Path, setting: str | None) -> Path:
@@ -100,7 +100,7 @@ class FolderInspection:
     folder: Path
     exists: bool = False
     dat_files: list[Path] = field(default_factory=list)
-    manifest: dict | None = None
+    manifest: dict[str, Any] | None = None
     log_failure: bool = False
     errors: list[str] = field(default_factory=list)
 

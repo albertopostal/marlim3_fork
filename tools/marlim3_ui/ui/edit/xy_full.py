@@ -50,7 +50,7 @@ class AmbientChart(Retranslatable, LazyRefresh, Panel):
         self.export_btn = icon_button("image", tr("export.image"))  # as on the XY toolbar
         self.export_btn.clicked.connect(lambda: save_image_dialog(self, self.plot.getPlotItem(), "ambiente.png"))
         bl.addWidget(self.series, 1)
-        bl.addWidget(self.export_btn, 0, Qt.AlignTop)
+        bl.addWidget(self.export_btn, 0, Qt.AlignmentFlag.AlignTop)
         self.plot = MultiAxisPlot(export_name="ambiente")
         self.note = IconLabel(objectName="muted", wrap=True)
         content = QWidget()
@@ -130,8 +130,8 @@ class FullXYView(Themed, QWidget):
         for key in ("line", "section", "temperature", "roughness", "diameter"):
             self.color.addItem(tr("xy.color." + key), key)
         for combo in (self.projection, self.color):  # as wide as their longest choice, so the bar stays one row
-            combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
-            combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+            combo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.more_menu = QMenu(self)
         self.mirror_cb = self.more_menu.addAction(tr("xy.mirror"))
         self.cells_cb = self.more_menu.addAction(tr("xy.cells"))
@@ -140,7 +140,7 @@ class FullXYView(Themed, QWidget):
             a.setCheckable(True)
         self.fit_btn = icon_button("fit", tr("xy.menu.fit"))
         self.more_btn = icon_button("more", tr("xy.more"))
-        self.more_btn.setPopupMode(QToolButton.InstantPopup)
+        self.more_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.more_btn.setMenu(self.more_menu)
         self.export_btn = icon_button("image", tr("export.image"))
         tools = QWidget()
@@ -158,7 +158,7 @@ class FullXYView(Themed, QWidget):
         self.xy.body_layout.insertWidget(0, bar)
         self.bar = bar
         self.ambient = AmbientChart(controller)
-        self.split = PaneSplitter(Qt.Vertical)
+        self.split = PaneSplitter(Qt.Orientation.Vertical)
         self.split.add_pane("xy", self.xy, 3)
         self.split.add_pane("ambient", self.ambient, 2)
         lay.addWidget(self.split, 1)

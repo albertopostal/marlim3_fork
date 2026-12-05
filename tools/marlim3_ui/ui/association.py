@@ -91,8 +91,8 @@ def offer_once(parent: QWidget, prefs: Preferences) -> None:
         return
     prefs.set(pref.ASSOCIATION_OFFERED, True)  # recorded before asking: never insist
     answer = QMessageBox.question(parent, tr("assoc.title"), tr("assoc.text"),
-                                  QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-    if answer == QMessageBox.Yes:
+                                  QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+    if answer == QMessageBox.StandardButton.Yes:
         apply(parent)
 
 

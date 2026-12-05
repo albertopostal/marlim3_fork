@@ -26,7 +26,7 @@ class StateDelegate(QStyledItemDelegate):
     """The state as a chip: icon and word in the state's colour, inside a rounded outline."""
 
     def paint(self, painter: QPainter, option, index) -> None:
-        if option.state & QStyle.State_Selected:
+        if option.state & QStyle.StateFlag.State_Selected:
             painter.fillRect(option.rect, QColor(tokens().selection))
         name, role, key = index.data(StateRole)
         colour = QColor(tokens().status(role))
@@ -36,13 +36,13 @@ class StateDelegate(QStyledItemDelegate):
         fm = painter.fontMetrics()  # what drawText will use
         w = min(option.rect.width() - 8, fm.horizontalAdvance(text) + 40)
         chip = QRect(option.rect.left() + 4, option.rect.center().y() - 11, w, 22)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(colour)
-        painter.setBrush(Qt.NoBrush)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRoundedRect(chip.adjusted(0, 0, -1, -1), 11, 11)
         icons.icon(name, role).paint(painter, QRect(chip.left() + 8, chip.center().y() - 7, 14, 14))
-        painter.drawText(chip.adjusted(28, 0, -6, 0), Qt.AlignVCenter | Qt.AlignLeft,
-                         fm.elidedText(text, Qt.ElideRight, chip.width() - 34))
+        painter.drawText(chip.adjusted(28, 0, -6, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                         fm.elidedText(text, Qt.TextElideMode.ElideRight, chip.width() - 34))
         painter.restore()
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802 - Qt API
@@ -152,12 +152,12 @@ class RunsPanel(Retranslatable, Panel):
             return
         answer = QMessageBox.warning(self, tr("run.recover.button"),
                                      tr("run.recover.confirm", input=job.input, output=job.output),
-                                     QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
-        if answer == QMessageBox.Yes:
+                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
+        if answer == QMessageBox.StandardButton.Yes:
             self.vm.svc.jobs.recover(job.id)
 
     def clear(self) -> None:
-        if QMessageBox.question(self, tr("sim.clear"), tr("sim.clear.confirm")) == QMessageBox.Yes:
+        if QMessageBox.question(self, tr("sim.clear"), tr("sim.clear.confirm")) == QMessageBox.StandardButton.Yes:
             self.vm.svc.jobs.clear_finished()
             self.vm.runs.reload()
 
@@ -203,5 +203,5 @@ class RunsPanel(Retranslatable, Panel):
         self.more_btn.setToolTip(tr("doc.more"))
         self.more_btn.setAccessibleName(tr("doc.more"))
         self.split.refresh_labels()
-        self.vm.runs.headerDataChanged.emit(Qt.Horizontal, 0, len(COLUMNS) - 1)
+        self.vm.runs.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, len(COLUMNS) - 1)
         self.refresh()

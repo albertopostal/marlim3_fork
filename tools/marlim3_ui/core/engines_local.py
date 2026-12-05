@@ -11,6 +11,8 @@ through WSL get ``_WSL`` (``3.10.3_WSL``). The user may type any name.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import os
 import re
 import sys
@@ -48,7 +50,7 @@ def list_local_engines(folder: Path | None = None, windows: bool | None = None) 
         return []
     windows = sys.platform.startswith("win") if windows is None else windows
 
-    def key(p: Path):
+    def key(p: Path) -> tuple[tuple[int, ...], str]:
         v = version_from_path(p)
         return (tuple(int(x) for x in v.split(".")) if v else (), p.name)
 
@@ -65,7 +67,7 @@ def find_local_engine(folder: Path | None = None, windows: bool | None = None) -
     if not found:
         return None
 
-    def key(p: Path):
+    def key(p: Path) -> tuple[tuple[int, ...], str]:
         v = version_from_path(p)
         return (tuple(int(x) for x in v.split(".")) if v else (), p.name)
 
@@ -91,7 +93,7 @@ def suggest_engine_name(path: str | Path, wsl: bool = False) -> str:
     return f"{base}_WSL" if wsl else base
 
 
-def unique_name(name: str, taken) -> str:
+def unique_name(name: str, taken: Iterable[str]) -> str:
     """``name``, or ``name (2)``, ``name (3)``… when another engine already uses it."""
     taken = {t.strip().casefold() for t in taken if t}
     if name.casefold() not in taken:
