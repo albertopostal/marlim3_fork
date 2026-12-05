@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
-from PySide6.QtCore import QEvent, QPoint, QSettings, QStandardPaths  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QSettings, QStandardPaths, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
@@ -182,3 +182,98 @@ def test_palette_command_entry_runs_its_action(window, qtbot):
             palette.list.setCurrentRow(i)
     palette.accept()
     assert window.bottom.isVisible() != before
+
+
+# ---- small screens and the responsive Tramo
+
+
+def test_window_minimum_is_1024_by_640_and_it_fits_small_laptops(window, qtbot):
+    window.open_path(DEMO)
+    _settle(qtbot)
+    assert window.minimumSize().toTuple() == (1024, 640)
+    assert window.minimumSizeHint().height() <= 640  # every page, even with stacked panes
+    for size in ((1366, 768), (1280, 720)):
+        window.resize(*size)
+        _settle(qtbot)
+        assert window.size().toTuple() == size
+
+
+def test_width_classes():
+    from marlim3_ui.ui.overview import responsive as r
+
+    assert r.width_class(1920) == r.WIDE and r.width_class(1600) == r.WIDE
+    assert r.width_class(1599) == r.MEDIUM and r.width_class(1200) == r.MEDIUM
+    assert r.width_class(1199) == r.NARROW
+
+
+def test_medium_width_moves_ajuda_contextual_to_a_drawer(window, qtbot):
+    window.resize(1700, 900)
+    tab = window.open_path(DEMO)
+    _settle(qtbot)
+    assert tab.tramo.mode == "wide" and not tab.work.is_detached("help")
+    window.resize(1366, 800)
+    _settle(qtbot)
+    drawer, rail = tab.tramo.drawer, tab.overview.rail
+    assert tab.tramo.mode == "medium" and tab.work.is_detached("help")
+    assert not drawer.isVisible() and rail.isVisible()
+    rail.click()
+    assert drawer.isVisible() and not rail.isVisible()
+    assert window.commands.action("view.inspector").isChecked()
+    qtbot.keyClick(drawer, Qt.Key_Escape)
+    assert not drawer.isVisible() and rail.isVisible()
+    tab.show_view("table")  # Tabela has the width: Ajuda Contextual back in place
+    assert not tab.work.is_detached("help") and tab.inspector.parent() is tab.work
+    tab.show_view("overview")
+    window.resize(1700, 900)
+    _settle(qtbot)
+    assert not tab.work.is_detached("help") and tab.work.count() == 2
+
+
+def test_narrow_width_shows_the_columns_as_tabs(window, qtbot):
+    tab = window.open_path(DEMO)
+    window.resize(1100, 700)
+    _settle(qtbot)
+    ov = tab.overview
+    assert tab.tramo.mode == "narrow" and not ov.columns.isHidden()
+    assert not ov.full.isHidden() and ov.slot.isHidden()
+    ov.columns.buttons["model"].click()
+    assert ov.full.isHidden() and not ov.slot.isHidden()
+    window.resize(1700, 900)
+    _settle(qtbot)
+    assert ov.columns.isHidden() and not ov.full.isHidden() and not ov.slot.isHidden()
+
+
+def test_tramo_split_is_remembered_per_width_class(window, qtbot):
+    from marlim3_ui.app import preferences as pref
+
+    tab = window.open_path(DEMO)
+    window.resize(1700, 900)
+    _settle(qtbot)
+    tab.overview.split.setSizes([900, 600])
+    tab._save_sizes()
+    wide = window.prefs.get(pref.PANE_SIZES.of("overview"))
+    window.resize(1366, 800)
+    _settle(qtbot)
+    tab.overview.split.setSizes([400, 800])
+    tab._save_sizes()
+    assert window.prefs.get(pref.PANE_SIZES.of("overview")) == wide  # the wide sizes are kept
+    medium = window.prefs.get(pref.PANE_SIZES.of("overview.medium"))
+    assert medium[0] < medium[1]
+    window.resize(1700, 900)
+    _settle(qtbot)
+    a, b = tab.overview.split.sizes()
+    assert a > b  # back to the wide split
+
+
+def test_series_picker_chips(window, qtbot):
+    tab = window.open_path(DEMO)
+    _settle(qtbot)
+    amb = tab.xy.ambient
+    picker = amb.series
+    assert set(picker.chips) == picker.selected() == amb.selected
+    picker.actions_["rugosidade"].setChecked(True)
+    assert "rugosidade" in picker.chips and "rugosidade" in amb.selected
+    picker.chips["rugosidade"].click()
+    assert "rugosidade" not in picker.chips and "rugosidade" not in amb.selected
+    picker.set_selected(set())
+    assert not picker.chips and amb.selected == set()

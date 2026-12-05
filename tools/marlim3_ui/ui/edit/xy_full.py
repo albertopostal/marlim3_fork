@@ -10,13 +10,14 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
 
-from ..live import Themed
+from ..live import Retranslatable, Themed
 from ...core import ambient, geometry
 from ...core.i18n import tr
 from ..charts import MultiAxisPlot, series_color
 from ..overview.xy_view import XYOptions, XYPanel
 from ..plotting import save_image_dialog, submenu
 from ..components.icon_label import IconLabel
+from ..components.multi_select import MultiSelect
 from ..widgets import FlowLayout, LazyRefresh, Panel, PaneSplitter
 
 
@@ -31,26 +32,25 @@ def _pair(label: QLabel, field: QWidget) -> QWidget:
     return w
 
 
-class AmbientChart(LazyRefresh, Panel):
+class AmbientChart(Retranslatable, LazyRefresh, Panel):
     """Second chart, always against measured length, one Y axis per unit (service dashed)."""
 
     def __init__(self, controller, parent: QWidget | None = None):
         super().__init__(tr("ambient.title"), parent)
         self.controller = controller
         self.selected = set(ambient.DEFAULT_SELECTION)
-        self.boxes: dict[str, QCheckBox] = {}
+        # one "Séries ▾" menu (ambient conditions, then walls) and a chip per chosen series
+        self.series = MultiSelect(tr("ambient.series"),
+                                  ([(k, tr("ambient." + k)) for k in ambient.AMBIENT_FIELDS],
+                                   [(k, tr("ambient." + k)) for k in ambient.WALL_FIELDS]), self.selected)
+        self.series.changed.connect(self._chosen)
         box_row = QWidget()
-        bl = FlowLayout(box_row)
+        bl = QHBoxLayout(box_row)
         bl.setContentsMargins(8, 4, 8, 0)
-        for key in ambient.AMBIENT_FIELDS + ambient.WALL_FIELDS:
-            cb = QCheckBox(tr("ambient." + key))
-            cb.setChecked(key in self.selected)
-            cb.toggled.connect(lambda on, k=key: self._toggle(k, on))
-            self.boxes[key] = cb
-            bl.addWidget(cb)
         self.export_btn = QPushButton(tr("export.image"))
         self.export_btn.clicked.connect(lambda: save_image_dialog(self, self.plot.getPlotItem(), "ambiente.png"))
-        bl.add_trailing(self.export_btn)
+        bl.addWidget(self.series, 1)
+        bl.addWidget(self.export_btn, 0, Qt.AlignTop)
         self.plot = MultiAxisPlot(export_name="ambiente")
         self.note = IconLabel(objectName="muted", wrap=True)
         content = QWidget()
@@ -61,8 +61,16 @@ class AmbientChart(LazyRefresh, Panel):
         lay.addWidget(self.note)
         self.body_layout.addWidget(content)
 
-    def _toggle(self, key: str, on: bool) -> None:
-        (self.selected.add if on else self.selected.discard)(key)
+    def retranslate(self) -> None:
+        self.set_title(tr("ambient.title"))
+        self.series.set_title(tr("ambient.series"))
+        for key in ambient.AMBIENT_FIELDS + ambient.WALL_FIELDS:
+            self.series.set_text(key, tr("ambient." + key))
+        self.export_btn.setText(tr("export.image"))
+        self.rebuild()
+
+    def _chosen(self, keys: set[str]) -> None:
+        self.selected = set(keys)
         self.rebuild()
 
     def rebuild(self) -> None:

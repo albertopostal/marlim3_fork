@@ -7,7 +7,7 @@ import html
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QPainter, QPalette
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QSizePolicy, QSplitter, QStyle,
+    QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QScrollArea, QSizePolicy, QSplitter, QStyle,
     QStyleOptionComboBox, QStylePainter, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -155,6 +155,9 @@ class ElidedLabel(QLabel):
         p.drawText(r, int(self.alignment()), self.fontMetrics().elidedText(self.text(), Qt.ElideMiddle, r.width()))
 
 
+MIN_SCROLL_BODY = 64  # a scrollable pane's body never gets shorter than this
+
+
 class Panel(QFrame):
     """Rounded surface with a header (title + actions) and a body."""
 
@@ -179,6 +182,23 @@ class Panel(QFrame):
         self.body_layout.setContentsMargins(0, 0, 0, 0)
         self.body_layout.setSpacing(0)
         outer.addWidget(self.body, 1)
+        self.frame = self.body  # what is shown below the header: the body, or the scroll area around it
+
+    def make_scrollable(self) -> None:
+        """Put the body in a vertical scroll area: the pane can then be shorter than its content
+        (a short window scrolls the pane instead of growing past the screen)."""
+        if self.frame is not self.body:
+            return
+        outer = self.layout()
+        outer.removeWidget(self.body)
+        scroll = QScrollArea(objectName="panelScroll")
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(self.body)
+        scroll.setMinimumHeight(MIN_SCROLL_BODY)
+        outer.addWidget(scroll, 1)
+        self.frame = scroll
 
     def add_action(self, w: QWidget) -> None:
         self.actions.addWidget(w)
@@ -478,6 +498,9 @@ class _Rail(QToolButton):
                    int(Qt.AlignLeft | Qt.AlignVCenter), self.text())
 
 
+Rail = _Rail  # also the edge that opens a drawer
+
+
 class PaneSplitter(QSplitter):
     """Splitter whose :class:`Panel` children collapse to their header (or to a rail) and back.
 
@@ -497,12 +520,17 @@ class PaneSplitter(QSplitter):
         self.panes: dict[str, Panel] = {}
         self._saved: dict[str, int] = {}
         self._mins: dict[str, QSize] = {}
+        self._detached: dict[str, tuple[int, list[int], bool]] = {}  # key -> index, sizes, collapsed
 
     @property
     def horizontal(self) -> bool:
         return self.orientation() == Qt.Horizontal
 
-    def add_pane(self, key: str, panel: Panel, stretch: int = 0) -> None:
+    def add_pane(self, key: str, panel: Panel, stretch: int = 0, scroll: bool | None = None) -> None:
+        """``scroll``: the body scrolls when the pane is shorter than its content; by default in a
+        vertical splitter, so stacked panes never add up to more than the screen."""
+        if scroll if scroll is not None else not self.horizontal:
+            panel.make_scrollable()
         self.addWidget(panel)
         self.setStretchFactor(self.count() - 1, stretch)
         btn = ghost_button("", "")
@@ -523,9 +551,44 @@ class PaneSplitter(QSplitter):
     def is_collapsed(self, key: str) -> bool:
         return self.panes[key].collapsed
 
+    # ---- a pane shown elsewhere (a drawer)
+
+    def is_detached(self, key: str) -> bool:
+        return key in self._detached
+
+    def detach(self, key: str) -> Panel:
+        """Take pane ``key`` out (to show it elsewhere, closed at first). It stays in ``panes``:
+        ``set_collapsed`` then only records the state and emits ``collapsedChanged``, so the
+        menus and toggles keep working; ``attach`` puts it back as it was."""
+        p = self.panes[key]
+        if key not in self._detached:
+            self._detached[key] = (self.indexOf(p), self.state()["sizes"], p.collapsed)
+            if p.collapsed:  # undo the collapsed look: shown elsewhere, it is open or hidden as a whole
+                self.set_collapsed(key, False)
+                self._detached[key] = (*self._detached[key][:2], True)
+            p.setParent(None)
+            p.collapsed = True
+            self.refresh_labels()  # its toggle now closes the drawer
+        return p
+
+    def attach(self, key: str) -> None:
+        if key not in self._detached:
+            return
+        index, sizes, collapsed = self._detached.pop(key)
+        p = self.panes[key]
+        p.collapsed = False
+        self.insertWidget(index, p)
+        p.show()
+        self.restore(sizes, [k for k, q in self.panes.items() if q.collapsed] + ([key] if collapsed else []))
+        self.collapsedChanged.emit(key, p.collapsed)  # the drawer's state is gone: tell the toggles
+
     def set_collapsed(self, key: str, on: bool) -> None:
         p = self.panes[key]
         if p.collapsed == on:
+            return
+        if key in self._detached:
+            p.collapsed = on
+            self.collapsedChanged.emit(key, on)
             return
         i = self.indexOf(p)
         if on:
@@ -533,7 +596,7 @@ class PaneSplitter(QSplitter):
             if sizes[i] > 0:
                 self._saved[key] = sizes[i]
             self._mins[key] = p.minimumSize()
-            p.body.hide()
+            p.frame.hide()
             p.setMinimumSize(0, 0)
             if self.horizontal:
                 p.header.hide()
@@ -542,7 +605,7 @@ class PaneSplitter(QSplitter):
             else:
                 p.setMaximumHeight(p.header.sizeHint().height())
         else:
-            p.body.show()
+            p.frame.show()
             p.header.show()
             if self.horizontal:
                 p.rail.hide()
@@ -593,6 +656,12 @@ class PaneSplitter(QSplitter):
         for p in self.panes.values():
             name = p.raw_title
             first = self.indexOf(p) == 0
+            if any(q is p for k, q in self.panes.items() if k in self._detached):
+                p.collapse_btn.setIcon(_chevron("close"))
+                p.collapse_btn.setProperty("icon", "close")
+                p.collapse_btn.setToolTip(tr("panel.collapse", name=name))
+                p.collapse_btn.setAccessibleName(tr("panel.collapse", name=name))
+                continue
             if self.horizontal:
                 name_ = "collapse-left" if first else "collapse-right"
             else:
@@ -608,6 +677,10 @@ class PaneSplitter(QSplitter):
                 p.rail.setAccessibleName(tr("panel.expand", name=name))
 
     def state(self) -> dict:
+        if self._detached:  # what it was before, so a detached pane changes nothing saved
+            return {"sizes": next(iter(self._detached.values()))[1],
+                    "collapsed": [k for k, p in self.panes.items() if p.collapsed and k not in self._detached]
+                    + [k for k, v in self._detached.items() if v[2]]}
         sizes = self.sizes()
         for key, p in self.panes.items():
             if p.collapsed and key in self._saved:
@@ -626,7 +699,8 @@ class PaneSplitter(QSplitter):
             for key, p in self.panes.items():
                 self._saved[key] = sizes[self.indexOf(p)]
         for key in self.panes:
-            self.set_collapsed(key, key in (collapsed or []))
+            if key not in self._detached:  # a pane in a drawer keeps its own state
+                self.set_collapsed(key, key in (collapsed or []))
         for p in self.panes.values():  # sizes above may predate the collapse
             if p.collapsed:
                 self._shrink(self.indexOf(p), RAIL_WIDTH if self.horizontal else p.header.sizeHint().height())

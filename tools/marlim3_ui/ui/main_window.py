@@ -61,6 +61,9 @@ from .widgets import Banner, BannerSlot
 log = logging.getLogger(__name__)
 
 
+MIN_WIDTH, MIN_HEIGHT = 1024, 640
+
+
 def windows() -> list[MainWindow]:
     """Every open window, in the order they opened (``context().workspace``)."""
     return context().workspace.windows
@@ -216,6 +219,7 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
         self._last_tab: DocumentTab | None = None
         self.setWindowIcon(QIcon(str(app_icon_path())))
         self.setAcceptDrops(True)
+        self.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)  # every page fits; panes scroll below their content
         self.resize(1480, 900)
 
         central = QWidget()
