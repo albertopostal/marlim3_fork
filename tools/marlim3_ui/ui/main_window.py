@@ -20,16 +20,18 @@ import logging
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QSettings, QSize, Qt, QUrl
-from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QGuiApplication, QIcon, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
     QMainWindow, QMenu, QMessageBox, QPushButton, QSizePolicy, QSplitter, QStackedWidget, QToolBar, QToolButton,
     QVBoxLayout, QWidget,
 )
 
-from .live import Retranslatable, Themed, broadcast_language, broadcast_theme
+from . import live
+from .live import Retranslatable, Themed, broadcast_theme
 from .. import __version__
 from ..app import preferences as pref
+from ..app.commands import DEMOS, RECENT, TOOLBAR, AppState
 from ..app.context import context
 from ..app.preferences import MAX_RECENT, Preferences
 from ..core import i18n
@@ -40,13 +42,13 @@ from ..resources import app_icon_path
 from . import errors, theme
 from .active_document import ActiveDocument
 from .bottom_panel import BottomPanel
+from .command_actions import CommandActions
 from .document_tab import DocumentTab, reveal_in_folder
 from .document_tabs import DocumentTabWidget
 from .icons import icon
 from .components.buttons import SplitButton
 from .components.status_chip import StatusChip
 from .components.toast import Toast
-from .plotting import submenu
 from .results_page import ResultsPage
 from .run_controller import RunController
 from .services import services
@@ -271,10 +273,10 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
         for name, b in self.activity.buttons.items():
             b.clicked.connect(lambda _c=False, n=name: self.show_page(n))
 
+        self.commands = CommandActions(self)  # every action, its shortcut, icon and enabled state
         self._build_toolbar()
         self._build_status_bar()
         self._build_menus()
-        self._build_shortcuts()
         self.activity.apply_theme()
         self._retranslate_chrome()
 
@@ -353,10 +355,7 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
         tb.setContextMenuPolicy(Qt.PreventContextMenu)
         self.addToolBar(Qt.TopToolBarArea, tb)
         self.toolbar = tb
-        self.tb_open = tb.addAction("", self.open_dialog)
-        self.tb_save = tb.addAction("", self.save)
-        self.tb_undo = tb.addAction("", lambda: self.docs.undo())
-        self.tb_redo = tb.addAction("", lambda: self.docs.redo())
+        self.commands.fill_toolbar(tb, TOOLBAR)
         tb.addSeparator()
         self.run_btn = SplitButton(objectName="runButton")  # run; the arrow picks the engine
         self.engine_menu = self.run_btn.menu_
@@ -421,125 +420,99 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
         sb.addPermanentWidget(self.sb_engine)
 
     def _build_menus(self) -> None:
-        mb = self.menuBar()
-        for old in mb.findChildren(QMenu, options=Qt.FindDirectChildrenOnly):
-            old.deleteLater()  # menus of the previous language
-        mb.clear()
-        f = submenu(mb, tr("menu.file"))
-        self.act_open = self._action(f, tr("menu.open"), self.open_dialog, QKeySequence.Open)
-        self.recent_menu = submenu(f, tr("menu.recent"))
+        """The menu bar, generated from ``app/commands.py`` (relabelled in place on a language change)."""
+        dynamic = self.commands.build_menu_bar(self.menuBar())
+        self.recent_menu, self.demos_menu = dynamic[RECENT], dynamic[DEMOS]
         self.recent_menu.aboutToShow.connect(self._fill_recent)
-        self.demos_menu = submenu(f, tr("menu.demos"))
         self.demos_menu.aboutToShow.connect(self._fill_demos)
-        self.act_reopen = self._action(f, tr("menu.reopenClosed"), self.reopen_closed, "Ctrl+Shift+T")
-        self._action(f, tr("menu.newWindow"), self.new_window, QKeySequence.New)
-        f.addSeparator()
-        self.act_save = self._action(f, tr("menu.save"), self.save, QKeySequence.Save)
-        self.act_save_as = self._action(f, tr("menu.saveAs"), self.save_as, QKeySequence.SaveAs)
-        self.act_save_all = self._action(f, tr("menu.saveAll"), self.save_all, "Ctrl+Alt+S")
-        self.act_reload = self._action(f, tr("menu.reload"), lambda: self.docs.reload())
-        f.addSeparator()
-        self.act_close_tab = self._action(f, tr("menu.closeTab"), self.close_current_tab, QKeySequence.Close)
-        self.act_move = self._action(f, tr("tab.moveToWindow"), lambda: self.detach_tab(self.current_tab()))
-        f.addSeparator()
-        self._action(f, tr("prefs.menu"), self.open_preferences, QKeySequence.Preferences)
-        if QKeySequence(QKeySequence.Preferences).isEmpty():
-            f.actions()[-1].setShortcut(QKeySequence("Ctrl+,"))
-        f.addSeparator()
-        self._action(f, tr("menu.quit"), self.quit_all, QKeySequence.Quit)
-
-        e = submenu(mb, tr("menu.edit"))
-        self.act_undo = self._action(e, tr("menu.undo"), lambda: self.docs.undo(), QKeySequence.Undo)
-        self.act_redo = self._action(e, tr("menu.redo"), lambda: self.docs.redo(), QKeySequence.Redo)
-        e.addSeparator()
-        self.act_sort = self._action(e, tr("edit.sort"), lambda: self.docs.sort_by_schema())
-
-        v = submenu(mb, tr("menu.view"))
-        tm = submenu(v, tr("menu.theme"))
-        group = QActionGroup(self)
-        current = theme.mode()
-        self.theme_actions: dict[str, QAction] = {}
-        for name, key in ((theme.SYSTEM, "menu.theme.system"), (theme.DARK, "menu.theme.dark"),
-                          (theme.LIGHT, "menu.theme.light")):
-            a = QAction(tr(key), self, checkable=True, checked=current == name)
-            a.triggered.connect(lambda _c=False, n=name: self.set_theme(n))
-            group.addAction(a)
-            tm.addAction(a)
-            self.theme_actions[name] = a
-        lm = submenu(v, tr("menu.language"))
-        lgroup = QActionGroup(self)
-        for code, label in (("pt-BR", "Português (Brasil)"), ("en", "English")):
-            a = QAction(label, self, checkable=True, checked=i18n.language() == code)
-            a.triggered.connect(lambda _c=False, c=code: self.set_language(c))
-            lgroup.addAction(a)
-            lm.addAction(a)
-        v.addSeparator()
-        self.act_explorer = self._action(v, tr("tree.title"), lambda on: self._toggle_panel("explorer", on), "Ctrl+B")
-        self.act_inspector = self._action(v, tr("inspector.title"), lambda on: self._toggle_panel("inspector", on),
-                                          "Ctrl+Alt+B")
-        self.act_bottom = self._action(v, tr("bottom.title"), lambda on: self.set_bottom_visible(on), "Ctrl+J")
-        for a in (self.act_explorer, self.act_inspector, self.act_bottom):
-            a.setCheckable(True)
-        v.addSeparator()
-        restore = QAction(tr("menu.restoreSession"), self, checkable=True, checked=self.restore_enabled())
-        restore.toggled.connect(lambda on: self.prefs.set(pref.RESTORE_SESSION, bool(on)))
-        v.addAction(restore)
-        self._action(v, tr("menu.fullScreen"), self._toggle_full_screen, QKeySequence.FullScreen)
-
-        m = submenu(mb, tr("menu.model"))
-        self.act_run = self._action(m, tr("bar.run"), self.run_current, "F5")
-        self.act_batch = self._action(m, tr("menu.addToBatch"), self.add_current_to_batch)
-        self.act_tplppl = self._action(m, tr("bar.tplppl"), lambda: self.runs.export_tplppl(self))
-        self.act_results = self._action(m, tr("menu.openResults"), self.open_current_results)
-        m.addSeparator()
-        self.act_external = self._action(m, tr("doc.openExternal"), lambda: self._on_tab("open_external"))
-        self.act_reveal = self._action(m, tr("doc.reveal"), lambda: self._on_tab("reveal"))
-
-        s = submenu(mb, tr("menu.simulation"))
-        self._action(s, tr("menu.center"), lambda: self.show_page("simulation"))
-        self._action(s, tr("menu.engine"), self.configure_engine)
-        s.addSeparator()
-        self._action(s, tr("menu.stopAll"), self.svc.jobs.stop_all)
-        hm = submenu(mb, tr("menu.help"))
-        self._action(hm, tr("menu.openLogs"), errors.open_log_folder)
-        self._action(hm, tr("menu.copyDiagnostics"), self.copy_diagnostics)
-        hm.addSeparator()
-        self._action(hm, tr("menu.about"), self._about)
         self._update_actions()
 
-    def _build_shortcuts(self) -> None:
-        """Window shortcuts with no menu entry: page switching and tab cycling."""
-        for i, (name, _ico, _key) in enumerate(PAGES, start=1):
-            a = QAction(self)
-            a.setShortcut(QKeySequence(f"Ctrl+{i}"))
-            a.triggered.connect(lambda _c=False, n=name: self.show_page(n))
-            self.addAction(a)
-        for seq, step in (("Ctrl+Tab", 1), ("Ctrl+Shift+Tab", -1), ("Ctrl+PgDown", 1), ("Ctrl+PgUp", -1)):
-            a = QAction(self)
-            a.setShortcut(QKeySequence(seq))
-            a.triggered.connect(lambda _c=False, s=step: self._cycle_tab(s))
-            self.addAction(a)
-
-    def _cycle_tab(self, step: int) -> None:
-        n = self.documents.count()
-        if n:
-            self.documents.setCurrentIndex((self.documents.currentIndex() + step) % n)
-
-    def _action(self, menu, text: str, slot, shortcut=None) -> QAction:
+    def _action(self, menu, text: str, slot) -> QAction:
         action = QAction(text, self)
-        if shortcut is not None:
-            action.setShortcut(QKeySequence(shortcut))
         action.triggered.connect(slot)
         menu.addAction(action)
         return action
 
-    def _on_tab(self, method: str) -> None:
-        tab = self.current_tab()
-        if tab is not None:
-            getattr(tab, method)()
+    # ---- command targets (app/commands.py names these methods)
 
-    def _toggle_full_screen(self) -> None:
+    def state(self, tab: DocumentTab | None = None) -> AppState:
+        """What the commands' enabled and checked states depend on, for ``tab`` (default: the current one)."""
+        tab = tab if tab is not None else self.current_tab()
+        doc = tab.docs.doc if tab is not None else None
+        runs = tab.runs if tab is not None else self.runs
+        job = runs.current_job() if tab is not None else None
+        bottom = getattr(self, "bottom", None)
+        return AppState(
+            has_tab=tab is not None, has_doc=doc is not None, has_path=bool(tab is not None and tab.path),
+            dirty=bool(tab is not None and tab.is_dirty_now()),
+            any_dirty=any(t.is_dirty_now() for t in self.documents.all_tabs()),
+            can_undo=bool(doc and doc.can_undo), can_redo=bool(doc and doc.can_redo),
+            can_sort=bool(doc and doc.visual_ok and tab.docs.schema), can_run=bool(runs.can_run()[0]),
+            running=bool(job and results_mod.is_active(job.state) and job.state != "stopping"),
+            has_results=bool(tab is not None and tab.runs.result_folder()), has_closed=bool(self.workspace.closed),
+            tab_count=self.documents.count(), tab_index=self.documents.indexOf(tab) if tab is not None else -1,
+            explorer=bool(tab is not None and tab.panel_visible("explorer")),
+            inspector=bool(tab is not None and tab.panel_visible("inspector")),
+            bottom=bool(bottom is not None and bottom.isVisibleTo(self)), theme=theme.mode(),
+            language=i18n.language(), restore_session=self.restore_enabled(), full_screen=self.isFullScreen())
+
+    def undo(self) -> None:
+        self.docs.undo()
+
+    def redo(self) -> None:
+        self.docs.redo()
+
+    def sort_by_schema(self) -> None:
+        self.docs.sort_by_schema()
+
+    def reload_current(self) -> None:
+        self.docs.reload()
+
+    def move_current_tab(self) -> None:
+        self.detach_tab(self.current_tab())
+
+    def set_restore_enabled(self, on: bool) -> None:
+        self.prefs.set(pref.RESTORE_SESSION, bool(on))
+
+    def toggle_full_screen(self) -> None:
         self.showNormal() if self.isFullScreen() else self.showFullScreen()
+
+    def cycle_tab(self, step: int) -> None:
+        n = self.documents.count()
+        if n:
+            self.documents.setCurrentIndex((self.documents.currentIndex() + step) % n)
+
+    def stop_current(self) -> None:
+        self.runs.stop()
+
+    def stop_all(self) -> None:
+        self.svc.jobs.stop_all()
+
+    def export_tplppl_current(self) -> None:
+        self.runs.export_tplppl(self)
+
+    def open_current_external(self) -> None:
+        if self.current_tab() is not None:
+            self.current_tab().open_external()
+
+    def reveal_current(self) -> None:
+        if self.current_tab() is not None:
+            self.current_tab().reveal()
+
+    def open_logs(self) -> None:
+        errors.open_log_folder()
+
+    def save_tab(self, tab: DocumentTab) -> None:
+        tab.save()
+
+    def copy_tab_path(self, tab: DocumentTab) -> None:
+        QApplication.clipboard().setText(str(tab.path))
+
+    def reveal_tab(self, tab: DocumentTab) -> None:
+        tab.reveal()
+
+    def open_tab_external(self, tab: DocumentTab) -> None:
+        tab.open_external()
 
     # ---- recent files
 
@@ -608,29 +581,8 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
             self.setWindowTitle(f"{mark}{tab.title()} — {tr('app.title')}")
 
     def _update_actions(self) -> None:
-        if not hasattr(self, "act_save"):
-            return
-        tab = self.current_tab()
-        doc = tab.docs.doc if tab else None
-        has = doc is not None
-        for a in (self.act_save, self.act_save_as, self.act_reload, self.act_close_tab, self.act_tplppl):
-            a.setEnabled(has)
-        self.act_move.setEnabled(has)
-        self.act_save_all.setEnabled(any(t.is_dirty_now() for t in self.documents.all_tabs()))
-        self.act_reopen.setEnabled(bool(self.workspace.closed))
-        for a in (self.act_batch, self.act_external, self.act_reveal):
-            a.setEnabled(bool(doc and doc.path))
-        self.act_undo.setEnabled(bool(doc and doc.can_undo))
-        self.act_redo.setEnabled(bool(doc and doc.can_redo))
-        self.act_sort.setEnabled(bool(doc and doc.visual_ok and tab.docs.schema))
-        self.act_results.setEnabled(bool(tab and tab.runs.result_folder()))
-        self.tb_save.setEnabled(bool(doc and doc.dirty))
-        self.tb_undo.setEnabled(bool(doc and doc.can_undo))
-        self.tb_redo.setEnabled(bool(doc and doc.can_redo))
-        for name, act in (("explorer", self.act_explorer), ("inspector", self.act_inspector)):
-            act.setEnabled(tab is not None)
-            act.setChecked(tab.panel_visible(name) if tab else False)
-        self.act_bottom.setChecked(self.bottom.isVisible() if hasattr(self, "bottom") else False)
+        if hasattr(self, "commands") and hasattr(self, "run_btn"):
+            self.commands.update(self.state())
 
     def _update_toolbar(self) -> None:
         if not hasattr(self, "run_btn"):
@@ -640,7 +592,7 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
         ok, why = runs.can_run()
         self.run_btn.setEnabled(tab is not None)
         self.run_btn.setToolTip(why or (runs.engine.name if runs.engine else ""))
-        self.act_run.setEnabled(ok)
+        self._update_actions()
         job = runs.current_job() if tab else None
         running = bool(job and results_mod.is_active(job.state))
         self.stop_action.setVisible(running)
@@ -666,10 +618,6 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
             b = self.activity.buttons[name]
             b.setToolTip(tr(key))
             b.setAccessibleName(tr(key))
-        self.tb_open.setText(tr("toolbar.open"))
-        self.tb_save.setText(tr("toolbar.save"))
-        self.tb_undo.setText(tr("menu.undo").replace("&", ""))
-        self.tb_redo.setText(tr("menu.redo").replace("&", ""))
         self.problems_btn.setToolTip(tr("bottom.toggleProblems"))
         self.run_btn.setText(tr("bar.run"))
         self.stop_btn.setText(tr("bar.stop"))
@@ -729,7 +677,7 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
 
     # ---- panels
 
-    def _toggle_panel(self, name: str, visible: bool) -> None:
+    def set_panel_visible(self, name: str, visible: bool) -> None:
         tab = self.current_tab()
         if tab is not None:
             tab.set_panel_visible(name, visible)
@@ -745,8 +693,7 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
             self.docs.flush()
         self.bottom.setVisible(visible)
         self.prefs.set(pref.BOTTOM_VISIBLE, bool(visible))
-        if hasattr(self, "act_bottom"):
-            self.act_bottom.setChecked(visible)
+        self._update_actions()
 
     def toggle_problems(self) -> None:
         showing = self.bottom.isVisible() and self.bottom.tabs.currentWidget() is self.bottom.problems
@@ -829,25 +776,7 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
         tab = self.documents.tab(index)
         if tab is None:
             return None
-        has_path = tab.path is not None
-        menu = QMenu(self)
-        menu.addAction(tr("menu.save").replace("&", ""), tab.save).setEnabled(tab.is_dirty_now())
-        menu.addSeparator()
-        menu.addAction(tr("bar.run"), lambda: self._run_tab(tab)).setEnabled(tab.runs.can_run()[0])
-        menu.addAction(tr("menu.addToBatch").replace("&", ""), lambda: self._add_to_batch(tab)).setEnabled(has_path)
-        menu.addSeparator()
-        menu.addAction(tr("doc.copyPath"),
-                       lambda: QApplication.clipboard().setText(str(tab.path))).setEnabled(has_path)
-        menu.addAction(tr("doc.reveal"), tab.reveal).setEnabled(has_path)
-        menu.addAction(tr("doc.openExternal"), tab.open_external).setEnabled(has_path)
-        menu.addSeparator()
-        menu.addAction(tr("tab.moveToWindow"), lambda: self.detach_tab(tab)).setEnabled(self.documents.count() > 1)
-        menu.addSeparator()
-        menu.addAction(tr("tab.close"), lambda: self.close_tab(tab))
-        menu.addAction(tr("tab.closeOthers"), lambda: self.close_others(tab)).setEnabled(self.documents.count() > 1)
-        menu.addAction(tr("tab.closeRight"), lambda: self.close_right(tab)).setEnabled(
-            index < self.documents.count() - 1)
-        return menu
+        return self.commands.build_tab_menu(self, self.state(tab), tab)
 
     # ---- messages
 
@@ -945,16 +874,16 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
     def run_current(self) -> None:
         tab = self.current_tab()
         if tab is not None:
-            self._run_tab(tab)
+            self.run_tab(tab)
 
-    def _run_tab(self, tab: DocumentTab) -> None:
+    def run_tab(self, tab: DocumentTab) -> None:
         ok, why = tab.runs.can_run()
         if not ok:
             tab.banner.show_message("error", why)
             return
         tab.runs.run(tab)
 
-    def _add_to_batch(self, tab: DocumentTab) -> None:
+    def add_tab_to_batch(self, tab: DocumentTab) -> None:
         if tab.path is None:
             return
         n = self.svc.add_to_batch([tab.path])
@@ -964,7 +893,7 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
     def add_current_to_batch(self) -> None:
         tab = self.current_tab()
         if tab is not None:
-            self._add_to_batch(tab)
+            self.add_tab_to_batch(tab)
 
     def show_batch(self) -> None:
         self.show_page("simulation")
@@ -1010,20 +939,18 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
         broadcast_theme()  # every window and widget restyles itself
 
     def apply_theme(self) -> None:
-        for name, action in getattr(self, "theme_actions", {}).items():
-            action.setChecked(name == theme.mode())
+        self._update_actions()  # the theme choice in the menu
         self._apply_icons()
         self.settings_page._fill_appearance()  # the menu and Preferências show the same choice
         self.bottom.problems.refresh()
         self._update_toolbar()
 
     def set_language(self, code: str) -> None:
-        i18n.set_language(code)
         self.prefs.set(pref.LANGUAGE, code)
-        broadcast_language()  # every window and widget relabels itself
+        live.set_language(code)  # every window and widget relabels itself, Qt's dialogs too
 
     def retranslate(self) -> None:
-        self._build_menus()
+        self.commands.retranslate()  # menus and actions relabel in place
         self._retranslate_chrome()
         self._update_all()
 
@@ -1036,7 +963,7 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
         """A notice that needs no action, as a toast over the window (errors use the banner instead)."""
         Toast.for_window(self).show_message(message, kind)
 
-    def _about(self) -> None:
+    def about(self) -> None:
         QMessageBox.about(self, tr("menu.about"), f"<b>Marlim 3</b> · {__version__}<br>{tr('about.text')}")
 
     # ---- session

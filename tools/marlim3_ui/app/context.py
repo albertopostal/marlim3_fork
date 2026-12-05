@@ -33,7 +33,7 @@ class AppContext(QObject):
         self.workspace = Workspace(self)
         self._services = services
         self.theme: Any = None  # ui.theme.ThemeState, made by the theme module on first use
-        self.language: Any = None  # ui.retranslate.LanguageManager, made on first use
+        self.language: Any = None  # the QTranslator of Qt's own strings (ui/live.py), made on first use
 
     @property
     def services(self) -> Services:
