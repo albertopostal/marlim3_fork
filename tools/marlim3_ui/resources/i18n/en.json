@@ -32,6 +32,7 @@
   "bar.copyResultsPath": "Copy results path",
   "bar.noResults": "No results found",
   "bar.openFolder": "Open folder",
+  "bar.path": "Path in the model",
   "bar.resultMenu": "Simulation actions: log, results, folder…",
   "bar.results": "Results:",
   "bar.run": "Run",

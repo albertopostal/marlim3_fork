@@ -8,7 +8,7 @@
   ``theme.apply``, or when the OS scheme changed). A widget that mixes in ``Themed`` has its
   ``apply_theme()`` called.
 
-Put the mixin first: ``class TopBar(Retranslatable, QFrame)``. A widget updates only itself
+Put the mixin first: ``class StartPage(Retranslatable, QWidget)``. A widget updates only itself
 and the non-widget objects it owns (a syntax highlighter, say): its child widgets get their
 own event. Calling ``retranslate()`` once in ``__init__`` is still how a widget fills its texts.
 """

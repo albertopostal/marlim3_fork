@@ -2,14 +2,17 @@
 
 Layout (Tramo)::
 
-    [Tramo | Tabela | Resumo | Texto | Seções]                  [▥] [⋯]
-    banner (parse errors, run messages)
-    ▶ Rodar · status · TPL/PPL · Salvar / results path
+    banner (parse errors, run messages; only while there is one)
     ┌XY (controls + plot)──┐┌Árvore──┐┌Edição───┐
     │                      ││        ││         │
     ├Ambiente──────────────┤├────────┴┴─────────┤
     │                      ││ Ajuda Contextual  │
     └──────────────────────┘└───────────────────┘
+
+The view switcher (Tramo · Tabela · Resumo · Texto · Seções, ▥ and ⋯) is ``view_bar``: the
+window's tab strip shows the current tab's bar beside the tabs (``DocumentTabWidget``), so it
+takes no row of its own, and it moves with the tab to another window. Running, the run state
+and the results live in the window's command bar.
 
 The right block (Árvore | Edição over Ajuda Contextual) is one widget, the
 *workbench*. Tabela shows the same workbench at full size: it moves between
@@ -45,12 +48,11 @@ from .edit.views import SectionsView, SummaryView
 from .edit.xy_full import FullXYView
 from .inspector import InspectorPanel
 from .overview.table_view import TablePanel
-from .overview.top_bar import TopBar
 from .overview.tree_view import TreePanel
 from .run_controller import RunController
 from .tree_actions import build_menu
 from . import icons
-from .widgets import Banner, PaneSplitter, ghost_button, icon_button
+from .widgets import Banner, BannerSlot, PaneSplitter, ghost_button, icon_button
 
 VIEWS = ("overview", "table", "summary", "text", "sections")
 VIEW_KEYS = {"overview": "app.tab.overview", "table": "edit.tab.table", "summary": "edit.tab.summary",
@@ -74,15 +76,14 @@ def reveal_in_folder(path: Path) -> None:
     QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
 
 
-class OverviewView(Retranslatable, Themed, QWidget):
-    """Tramo: run bar, then XY + Ambiente on the left and the workbench slot on the right."""
+class OverviewView(Retranslatable, QWidget):
+    """Tramo: XY + Ambiente on the left and the workbench slot on the right."""
 
     def __init__(self, docs, runs, tab: QWidget, parent: QWidget | None = None):
         super().__init__(parent)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        self.top_bar = TopBar(docs, runs, tab)
         self.full = FullXYView(docs)
         self.xy = self.full.xy
         self.slot = _Slot()
@@ -93,11 +94,7 @@ class OverviewView(Retranslatable, Themed, QWidget):
         self.split.setCollapsible(1, False)  # the XY column can be dragged closed; the workbench cannot
         self.split.setStretchFactor(0, 1)
         self.split.setStretchFactor(1, 1)
-        lay.addWidget(self.top_bar)
         lay.addWidget(self.split, 1)
-
-    def apply_theme(self) -> None:
-        self.top_bar.update_state()
 
     def retranslate(self) -> None:
         self.full.split.refresh_labels()
@@ -127,14 +124,12 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        lay.addWidget(self._view_bar())
+        self.view_bar = self._view_bar()  # shown in the window's tab strip while this tab is current
+        self.view_bar.setParent(self)
+        self.view_bar.hide()
 
         self.banner = Banner()
-        banner_wrap = QWidget()
-        bw = QVBoxLayout(banner_wrap)
-        bw.setContentsMargins(12, 8, 12, 0)
-        bw.addWidget(self.banner)
-        lay.addWidget(banner_wrap)
+        lay.addWidget(BannerSlot(self.banner, (12, 8, 12, 0)))
 
         # Workbench: Árvore | Edição over Ajuda Contextual (Visão Geral and Tabela)
         self.tree = TreePanel(self.docs)
@@ -213,7 +208,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
     def _view_bar(self) -> QWidget:
         bar = QWidget(objectName="viewBar")
         bl = QHBoxLayout(bar)
-        bl.setContentsMargins(12, 8, 12, 0)
+        bl.setContentsMargins(12, 2, 8, 2)
         bl.setSpacing(0)
         self.view_group = QButtonGroup(self)
         self.view_group.setExclusive(True)
@@ -224,7 +219,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
             self.view_group.addButton(b, i)
             self.view_buttons[name] = b
             bl.addWidget(b)
-        bl.addStretch(1)
+        bl.addSpacing(8)
         self.panels_btn = ghost_button("", "")
         self.panels_btn.setObjectName("panelsButton")
         self.panels_btn.setPopupMode(QToolButton.InstantPopup)

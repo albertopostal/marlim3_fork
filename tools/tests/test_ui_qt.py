@@ -186,7 +186,7 @@ def test_invalid_json_suspends_views(window, tmp_path):  # A05
 
 def test_status_chip_uses_icon_and_text(window, model, qtbot):
     open_overview(window, model)
-    chip = window.current_tab().overview.top_bar.status
+    chip = window.command_bar.status_chip
     qtbot.waitUntil(lambda: window.runs.state != "pending", timeout=5000)
     assert chip.text() == "Simulação pendente" and chip.icon_name() == "absent"
     assert chip.property("role") == "neutral" and not chip.spinner.icon().isNull()
@@ -198,7 +198,7 @@ def test_run_button_needs_engine_and_runs_default(window, model, qtbot, tmp_path
     from tests.test_ui_core import FAKE_ENGINE
 
     open_overview(window, model)
-    bar = window.current_tab().overview.top_bar
+    bar = window.command_bar  # the Tramo bar's run controls moved to the command bar
     assert not bar.run_btn.isEnabled()
     exe = tmp_path / "eng" / "Marlim3"
     exe.parent.mkdir()
@@ -214,4 +214,4 @@ def test_run_button_needs_engine_and_runs_default(window, model, qtbot, tmp_path
     qtbot.waitUntil(lambda: window.runs.state == "completed", timeout=20000)
     job = window.runs.current_job()
     assert job.engine["id"] == "fake"
-    assert "Simulação concluída" in bar.status.text()
+    assert "Simulação concluída" in bar.status_chip.text()

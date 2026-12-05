@@ -400,7 +400,6 @@ QFrame#panelHeader {{ background: transparent; border: none; border-bottom: 1px 
                       border-top-left-radius: 8px; border-top-right-radius: 8px; }}
 QLabel#panelTitle {{ color: {t.muted}; {type_font("strong")} }}
 QLabel#caption {{ color: {t.muted}; {type_font("caption")} }}
-QFrame#topBar {{ background: {t.surface}; border: none; border-radius: 8px; }}
 QFrame#helpCard {{ background: {t.raised}; border: none; border-radius: 8px; }}
 QLabel#helpLabel {{ color: {t.muted}; }}
 QLabel#muted {{ color: {t.muted}; }}
@@ -416,19 +415,19 @@ QLabel#emptyTitle {{ color: {t.text}; {type_font("heading")} }}
 QLabel#emptyHint {{ color: {t.muted}; }}
 QLabel#errorSummary {{ color: {t.error}; {type_font("title")} }}
 
-/* Application shell: activity bar, toolbar, document tabs, start page */
+/* Application shell: activity bar, command bar, document tabs and view switcher, start page */
 QFrame#activityBar {{ background: {t.sunken}; border: none; border-right: 1px solid {t.separator}; }}
 QToolButton#activity {{ background: transparent; border: none; border-left: 2px solid transparent;
     border-radius: 0; padding: 0; }}
 QToolButton#activity:hover {{ background: {t.surface}; }}
 QToolButton#activity:checked {{ border-left: 2px solid {t.accent}; background: {t.bg}; }}
 QToolButton#activity:focus {{ background: {t.surface}; }}
-QToolBar#mainToolbar {{ background: {t.bg}; border: none; border-bottom: 1px solid {t.separator};
+QToolBar#commandBar {{ background: {t.bg}; border: none; border-bottom: 1px solid {t.separator};
     padding: 4px 8px; spacing: 4px; }}
-QToolBar#mainToolbar::separator {{ background: {t.separator}; width: 1px; margin: 4px 8px; }}
-QToolBar#mainToolbar QToolButton {{ background: transparent; border: 1px solid transparent; padding: 4px 10px; }}
-QToolBar#mainToolbar QToolButton:hover {{ background: {t.raised}; border-color: {t.separator}; }}
-QToolBar#mainToolbar QToolButton:disabled {{ background: transparent; border-color: transparent; }}
+QToolBar#commandBar::separator {{ background: {t.separator}; width: 1px; margin: 4px 8px; }}
+QToolBar#commandBar QToolButton {{ background: transparent; border: 1px solid transparent; padding: 4px 10px; }}
+QToolBar#commandBar QToolButton:hover {{ background: {t.raised}; border-color: {t.separator}; }}
+QToolBar#commandBar QToolButton:disabled {{ background: transparent; border-color: transparent; }}
 QToolButton[split="true"] {{ padding-right: 22px; }}
 QToolButton[split="true"]::menu-button {{ border: none; border-left: 1px solid {t.separator}; width: 18px; }}
 QToolButton#runButton {{ font-weight: 600; }}
@@ -448,9 +447,9 @@ QTabWidget#documentTabs > QTabBar::tab:hover:!selected {{ background: {t.surface
 QToolButton#tabClose {{ background: transparent; border: none; border-radius: 4px; color: {t.text_subtle};
     padding: 0; min-width: 18px; max-width: 18px; min-height: 18px; max-height: 18px; }}
 QToolButton#tabClose:hover {{ background: {t.raised}; color: {t.text}; }}
-QWidget#viewBar {{ background: {t.bg}; }}
+QWidget#viewBar, QWidget#viewCorner {{ background: {t.sunken}; }}
 QToolButton#segment {{ background: {t.surface}; color: {t.muted}; border: 1px solid {t.separator};
-    border-radius: 0; padding: 4px 16px; font-weight: 600; }}
+    border-radius: 0; padding: 3px 12px; font-weight: 600; }}
 QToolButton#segment[position="first"] {{ border-top-left-radius: 6px; border-bottom-left-radius: 6px; }}
 QToolButton#segment[position="last"] {{ border-top-right-radius: 6px; border-bottom-right-radius: 6px;
     border-left: none; }}

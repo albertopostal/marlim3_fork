@@ -32,6 +32,7 @@
   "bar.copyResultsPath": "Copiar caminho dos resultados",
   "bar.noResults": "Nenhum resultado encontrado",
   "bar.openFolder": "Abrir pasta",
+  "bar.path": "Caminho no modelo",
   "bar.resultMenu": "Ações da simulação: log, resultados, pasta…",
   "bar.results": "Resultados:",
   "bar.run": "Rodar",

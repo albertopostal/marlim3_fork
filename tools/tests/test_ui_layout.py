@@ -1,0 +1,91 @@
+"""The shell's layout (phase 3): where content starts, what fits small screens, where controls live.
+
+Run: ``QT_QPA_PLATFORM=offscreen uv run --group ui --group dev pytest tools/tests/test_ui_layout.py``
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("pytestqt")
+
+from PySide6.QtCore import QEvent, QPoint, QSettings, QStandardPaths  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from marlim3_ui.app.context import AppContext, install  # noqa: E402
+from marlim3_ui.app.services import Services  # noqa: E402
+from marlim3_ui.ui import theme  # noqa: E402
+from marlim3_ui.ui.main_window import MainWindow, windows  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[2]
+DEMO = REPO / "demos" / "simplifiedProduction" / "producaoSimplificado.mr3"
+
+
+@pytest.fixture
+def window(qtbot, tmp_path):
+    QStandardPaths.setTestModeEnabled(True)
+    app = QApplication.instance()
+    theme.apply(app, theme.LIGHT, 0, theme.COMFORTABLE)
+    prefs = QSettings(str(tmp_path / "prefs.ini"), QSettings.IniFormat)
+    ctx = install(AppContext())
+    ctx.set_services(Services(prefs, tmp_path / "storage", tmp_path / "settings.json", tasks=ctx.tasks))
+    w = MainWindow(prefs)
+    w.resize(1480, 900)
+    w.show()
+    yield w
+    ctx.services.jobs.stop_all()
+    for win in list(windows()):
+        for t in win.documents.all_tabs():
+            t.docs.doc = None
+        win.close()
+        win.deleteLater()
+    ctx.workspace.clear()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    ctx.tasks.shutdown()
+    install(AppContext())
+
+
+def _settle(qtbot):
+    for _ in range(5):
+        QApplication.processEvents()
+    qtbot.wait(20)
+
+
+def test_tramo_content_starts_within_150_px_at_900_px(window, qtbot):
+    tab = window.open_path(DEMO)
+    _settle(qtbot)
+    assert window.height() == 900
+    top = tab.overview.split.mapTo(window, QPoint(0, 0)).y()
+    assert top <= 150, f"Tramo content starts at {top} px"
+
+
+def test_the_view_switcher_sits_in_the_tab_strip_and_follows_the_tab(window, qtbot, tmp_path):
+    other = tmp_path / "b.mr3"
+    other.write_bytes(DEMO.read_bytes())
+    a = window.open_path(DEMO)
+    b = window.open_path(other)
+    corner = window.documents.corner
+    assert corner.isAncestorOf(b.view_bar) and not corner.isAncestorOf(a.view_bar)
+    window.documents.setCurrentWidget(a)
+    assert corner.isAncestorOf(a.view_bar) and b.isAncestorOf(b.view_bar) and b.view_bar.isHidden()
+    moved = window.detach_tab(a)  # the switcher goes with its tab
+    assert moved.documents.corner.isAncestorOf(a.view_bar)
+    assert corner.isAncestorOf(b.view_bar)
+
+
+def test_the_run_controls_and_the_path_are_in_the_command_bar(window, qtbot):
+    tab = window.open_path(DEMO)
+    bar = window.command_bar
+    bar.update_state()
+    assert not hasattr(tab.overview, "top_bar")  # the Tramo bar is gone
+    tab.docs.select("/dutosProducao/0")
+    assert bar.crumb.parts() == [DEMO.name, "dutosProducao", "0"]
+    from marlim3_ui.ui.shell.command_bar import crumbs
+
+    labels, targets = crumbs("m.mr3", "/a/b~1c/d/e/f")
+    assert labels == ["m.mr3", "…", "b/c", "d", "e", "f"] and targets[1] == "/a" and targets[2] == "/a/b~1c"
+    bar._crumb_clicked(1)
+    assert tab.docs.selection == "/dutosProducao"

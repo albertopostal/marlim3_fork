@@ -1,10 +1,11 @@
-"""Tab strip of open models: movable, closable, detachable, with a context menu."""
+"""Tab strip of open models: movable, closable, detachable, with a context menu and the view switcher."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QMouseEvent
-from PySide6.QtWidgets import QTabBar, QTabWidget, QToolButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QTabBar, QTabWidget, QToolButton, QWidget
+from shiboken6 import isValid
 
 from ..core.i18n import tr
 from . import icons
@@ -84,6 +85,12 @@ class DocumentTabBar(QTabBar):
 
 
 class DocumentTabWidget(QTabWidget):
+    """The open models as tabs; beside them, the current tab's view switcher (its ``view_bar``).
+
+    The switcher belongs to its tab and goes back to it when the tab stops being current or
+    leaves the window, so a detached tab takes its switcher along.
+    """
+
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.bar = DocumentTabBar(self)
@@ -91,6 +98,36 @@ class DocumentTabWidget(QTabWidget):
         self.setDocumentMode(True)
         self.setObjectName("documentTabs")
         self.setIconSize(QSize(8, 8))  # the unsaved mark: a small dot before the name
+        self.corner = QWidget(objectName="viewCorner")
+        self._corner_lay = QHBoxLayout(self.corner)
+        self._corner_lay.setContentsMargins(0, 0, 0, 0)
+        self._shown: DocumentTab | None = None
+        self.setCornerWidget(self.corner, Qt.TopRightCorner)
+        self.currentChanged.connect(lambda _i: self._show_view_bar(self.current()))
+
+    def _show_view_bar(self, tab: DocumentTab | None) -> None:
+        old = self._shown
+        if old is tab:
+            return
+        if old is not None and isValid(old) and isValid(old.view_bar):
+            self._corner_lay.removeWidget(old.view_bar)
+            old.view_bar.hide()
+            old.view_bar.setParent(old)  # back home: it moves with its tab
+        self._shown = tab
+        if tab is not None:
+            self._corner_lay.addWidget(tab.view_bar)
+            tab.view_bar.show()
+        self.corner.adjustSize()
+
+    def tabRemoved(self, index: int) -> None:  # noqa: N802 - Qt API
+        super().tabRemoved(index)
+        if self._shown is not None and (not isValid(self._shown) or self.indexOf(self._shown) < 0):
+            shown, self._shown = self._shown, None
+            if isValid(shown) and isValid(shown.view_bar):
+                self._corner_lay.removeWidget(shown.view_bar)
+                shown.view_bar.hide()
+                shown.view_bar.setParent(shown)
+        self._show_view_bar(self.current())
 
     def tab(self, index: int) -> DocumentTab | None:
         w = self.widget(index)
