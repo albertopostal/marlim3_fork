@@ -36,7 +36,7 @@ class ConverterBox(QGroupBox):
 
     tool = "conversion"
 
-    def __init__(self, title: str, page: "ToolsPage"):
+    def __init__(self, title: str, page: ToolsPage):
         super().__init__(title)
         self.page = page
         self.svc = services()
@@ -226,7 +226,7 @@ class FloweditBox(ConverterBox):
 
 
 class TplPplBox(QGroupBox):
-    def __init__(self, page: "ToolsPage"):
+    def __init__(self, page: ToolsPage):
         super().__init__(tr("tplppl.title"))
         self.page = page
         self.svc = services()

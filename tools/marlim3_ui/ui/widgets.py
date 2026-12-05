@@ -412,7 +412,7 @@ class PaneSplitter(QSplitter):
     def horizontal(self) -> bool:
         return self.orientation() == Qt.Horizontal
 
-    def add_pane(self, key: str, panel: "Panel", stretch: int = 0) -> None:
+    def add_pane(self, key: str, panel: Panel, stretch: int = 0) -> None:
         self.addWidget(panel)
         self.setStretchFactor(self.count() - 1, stretch)
         btn = ghost_button("", "")
@@ -500,7 +500,7 @@ class PaneSplitter(QSplitter):
         self.setSizes(sizes)
 
     def refresh_labels(self) -> None:
-        for key, p in self.panes.items():
+        for p in self.panes.values():
             name = p.raw_title
             first = self.indexOf(p) == 0
             if self.horizontal:

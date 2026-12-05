@@ -37,7 +37,8 @@ import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from . import jsonpointer as jp
 from .i18n import tr
@@ -63,7 +64,7 @@ class RunError(Exception):
 
 
 def _now() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
+    return _dt.datetime.now(_dt.UTC).isoformat(timespec="seconds")
 
 
 def sha256_file(path: Path) -> str:
@@ -141,7 +142,8 @@ def check_wsl_engine(engine: Engine, timeout: float = 30.0) -> EngineCheck:
         return EngineCheck(False, tr("run.err.wslUnavailable", error=e))
     verdict = (probe.stdout or b"").decode("utf-8", "replace").strip()
     if probe.returncode != 0 or verdict not in ("ok", "missing", "dir", "noexec"):
-        err = (probe.stderr or probe.stdout or b"").decode("utf-16-le" if b"\x00" in (probe.stderr or b"") else "utf-8", "replace")
+        encoding = "utf-16-le" if b"\x00" in (probe.stderr or b"") else "utf-8"
+        err = (probe.stderr or probe.stdout or b"").decode(encoding, "replace")
         return EngineCheck(False, tr("run.err.wslUnavailable", error=err.strip() or probe.returncode))
     if verdict == "missing":
         return EngineCheck(False, tr("run.err.engineMissing", path=linux_exe))
@@ -401,7 +403,8 @@ def inventory(folder: Path) -> Inventory:
             m = json.loads(manifest.read_text(encoding="utf-8"))
             listed = m.get("outputs") if isinstance(m, dict) else None
             for n in listed if isinstance(listed, list) else []:
-                if isinstance(n, str) and n and not os.path.isabs(n) and not any(p in ("..", ".", "") for p in re.split(r"[\\/]", n)):
+                parts = re.split(r"[\\/]", n) if isinstance(n, str) else []
+                if isinstance(n, str) and n and not os.path.isabs(n) and not any(p in ("..", ".", "") for p in parts):
                     names.add(n.replace("\\", "/"))
         except (OSError, ValueError):
             pass
@@ -456,7 +459,7 @@ class Job:
         return asdict(self)
 
     @classmethod
-    def from_json(cls, d: dict) -> "Job":
+    def from_json(cls, d: dict) -> Job:
         known = {k: d[k] for k in cls.__dataclass_fields__ if k in d}
         return cls(**known)
 
@@ -935,7 +938,8 @@ class JobService:
             manifest = manifest_template({
                 "version": plan.engine_version, "jobId": job.id, "input": str(case.input),
                 "inputHash": case.input_hash, "engine": job.engine, "args": args, "cwd": str(output),
-                "dependencies": [{"pointer": d.pointer, "source": str(d.source), "digest": d.digest} for d in case.dependencies],
+                "dependencies": [{"pointer": d.pointer, "source": str(d.source), "digest": d.digest}
+                                 for d in case.dependencies],
                 "pathRewrites": rewrites, "schemaWarnings": case.schema_warnings,
                 "startedAt": job.startedAt, "state": "running",
             })

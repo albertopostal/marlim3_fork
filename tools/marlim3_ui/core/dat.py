@@ -12,7 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterator
+from collections.abc import Iterator
 
 NAME_RE = re.compile(r"^(?:(TEND|PERFIS)([PG])|(resumoPermanente))(?:-(.*))?\.dat$", re.IGNORECASE)
 NUMBER_RE = re.compile(r"^[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eEdD][-+]?\d+)?$")

@@ -185,7 +185,8 @@ def derive_status(inspection: FolderInspection, active_state: str | None = None)
         if state == "cancelled":
             return "cancelled"
         exit_code = m.get("exitCode")
-        if state in ("failed", "failure") or (isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code != 0) or m.get("signal"):
+        nonzero = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code != 0
+        if state in ("failed", "failure") or nonzero or m.get("signal"):
             return "failed"
         if inspection.log_failure:
             return "failed"

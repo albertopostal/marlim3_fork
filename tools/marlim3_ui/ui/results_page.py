@@ -989,7 +989,7 @@ class ProfilesView(_ChartTab):
                 self.slider.setValue(times.index(rs.nearest_instant(times, current)) if current is not None else 0)
             self.slider.blockSignals(False)
             self.time_label.setText(f"{times[self.slider.value()]:.1f} s" if times else "")
-            for line, box in self.boxes.items():
+            for line in self.boxes:
                 cols: list[str] = []
                 for _c, idx in per_line[line]:
                     for pi in idx.values():

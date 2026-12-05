@@ -11,7 +11,8 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from PySide6.QtCore import QFileSystemWatcher, QObject, QTimer, Signal
 
@@ -269,11 +270,11 @@ class DocumentController(QObject):
         self.help_pointer = pointer
         self.helpChanged.emit(pointer)
 
-    def reference(self, pointer: str | None, cell: Any) -> "references.Reference | None":
+    def reference(self, pointer: str | None, cell: Any) -> references.Reference | None:
         """The item an id at ``pointer`` points to (label shown beside it), or None for other keys."""
         return self.refs.resolve(self.value, pointer, cell)
 
-    def reference_choices(self, pointer: str | None) -> "list[references.Target]":
+    def reference_choices(self, pointer: str | None) -> list[references.Target]:
         key = jp.split(pointer)[-1] if pointer and jp.split(pointer) else ""
         return self.refs.choices(self.value, key)
 

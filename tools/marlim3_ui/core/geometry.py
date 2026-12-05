@@ -291,7 +291,8 @@ def _shift(line: Line, origin: Point, mirror: bool) -> Line:
     return replace(line, segments=segs, _starts=None, _bounds=line._bounds)
 
 
-def screen_geometry(production: Line | None, service: Line | None, mirror_service: bool = False) -> tuple[Line | None, Line | None]:
+def screen_geometry(production: Line | None, service: Line | None,
+                    mirror_service: bool = False) -> tuple[Line | None, Line | None]:
     """Common screen reference: surface at (0, 0) for both lines."""
     prod = serv = None
     if production is not None:

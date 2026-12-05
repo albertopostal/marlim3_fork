@@ -40,7 +40,7 @@ def bundled_engine() -> Path | None:
 
 
 class EngineRow:
-    def __init__(self, page: "SettingsPage", engine: Engine, row: int):
+    def __init__(self, page: SettingsPage, engine: Engine, row: int):
         self.page = page
         self.engine = engine
         g = page.engine_grid

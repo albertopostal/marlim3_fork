@@ -22,12 +22,12 @@ FILTER_ROLE = Qt.UserRole + 2
 class _Item:
     __slots__ = ("node", "key", "parent", "row", "_children")
 
-    def __init__(self, node: Node, key: str, parent: "_Item | None", row: int):
+    def __init__(self, node: Node, key: str, parent: _Item | None, row: int):
         self.node, self.key, self.parent, self.row = node, key, parent, row
         self._children: list[_Item] | None = None
 
     @property
-    def children(self) -> list["_Item"]:
+    def children(self) -> list[_Item]:
         if self._children is None:
             n = self.node
             if n.kind == "object":

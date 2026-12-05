@@ -65,7 +65,7 @@ def main():
     response = Path(args.response).resolve()
     work = Path.cwd() / f".conversion-work-{uuid.uuid4().hex}"
     try:
-        if sys.version_info < (3, 12):
+        if sys.version_info < (3, 12):  # noqa: UP036 - runs under the converters' Python, which may be older
             raise RuntimeError(f"The converters need Python >= 3.12 (found {sys.version.split()[0]}).")
         request = json.load(sys.stdin)
         if not isinstance(request, dict):
