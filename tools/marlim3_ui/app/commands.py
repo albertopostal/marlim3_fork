@@ -133,6 +133,8 @@ COMMANDS: tuple[Command, ...] = (
     Command("edit.redo", "menu.redo", "redo", (Std.Redo,), "redo", when=lambda s: s.can_redo),
     Command("edit.sort", "edit.sort", "sort", ("Ctrl+Alt+O",), "sort_by_schema", when=lambda s: s.can_sort),
     # ---- view
+    Command("go.anything", "palette.goTo", "search", ("Ctrl+K",), "show_palette", ("",)),
+    Command("view.palette", "palette.commands", "command", ("Ctrl+Shift+P",), "show_palette", (">",)),
     *(Command(f"view.theme.{mode}", f"menu.theme.{mode}", f"theme-{mode}", (), "set_theme", (mode,),
               checked=lambda s, m=mode: s.theme == m, checkable=True, group="theme")
       for mode in ("system", "dark", "light")),
@@ -206,6 +208,7 @@ MENUS: tuple = (
         "app.quit")),
     ("menu.edit", None, ("edit.undo", "edit.redo", SEPARATOR, "edit.sort")),
     ("menu.view", None, (
+        "go.anything", "view.palette", SEPARATOR,
         ("menu.theme", "theme-system", ("view.theme.system", "view.theme.dark", "view.theme.light")),
         ("menu.language", "language", ("view.language.pt-BR", "view.language.en")), SEPARATOR,
         "view.explorer", "view.inspector", "view.bottom", SEPARATOR,

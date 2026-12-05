@@ -145,3 +145,40 @@ def test_activity_popover_empty_state(window, qtbot):
     from PySide6.QtWidgets import QLabel
     assert len(item.popover.rows) == 1 and isinstance(item.popover.rows[0], QLabel)
     item.popover.close()
+
+
+# ---- command palette
+
+
+def test_palette_lists_commands_tabs_and_paths_and_runs_them(window, qtbot):
+    tab = window.open_path(DEMO)
+    _settle(qtbot)
+    window.commands.action("view.palette").trigger()
+    palette = window.command_palette
+    assert palette.isVisible() and palette.edit.text() == ">"
+    kinds = {palette.list.item(i).data(0x0100).kind for i in range(palette.list.count())}
+    assert kinds == {"command"}
+    palette.edit.setText("/dutosProducao/0")
+    assert palette.current().kind == "path"
+    palette.accept()
+    assert not palette.isVisible()
+    assert tab.docs.selection == "/dutosProducao/0"
+    window.show_palette("zzzzqqq")
+    assert window.command_palette.list.isHidden() and not window.command_palette.empty.isHidden()
+    window.command_palette.close()
+
+
+def test_palette_command_entry_runs_its_action(window, qtbot):
+    window.open_path(DEMO)
+    _settle(qtbot)
+    window.show_palette(">")
+    palette = window.command_palette
+    keys = [palette.list.item(i).data(0x0100).key for i in range(palette.list.count())]
+    assert "file.saveAs" in keys and "view.palette" not in keys and "edit.undo" not in keys  # disabled: hidden
+    palette.edit.setText(">painel inferior")
+    before = window.bottom.isVisible()
+    for i in range(palette.list.count()):
+        if palette.list.item(i).data(0x0100).key == "view.bottom":
+            palette.list.setCurrentRow(i)
+    palette.accept()
+    assert window.bottom.isVisible() != before

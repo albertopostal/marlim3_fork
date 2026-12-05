@@ -104,6 +104,11 @@ class CommandBar(Retranslatable, Themed, QToolBar):
         cl.addWidget(self.status_chip)
         cl.addWidget(self.result_btn)
         self.chip_action = self.addWidget(chip)
+        self.addSeparator()
+        self.addAction(window.commands.action("go.anything"))  # the palette, icon only
+        search = self.widgetForAction(window.commands.action("go.anything"))
+        if search is not None:
+            search.setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.retranslate()
 
     # ---- state
