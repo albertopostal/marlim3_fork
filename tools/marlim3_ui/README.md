@@ -14,21 +14,43 @@ uv run --group ui python -m marlim3_ui --add-to-batch a.mr3 b.mr3
 ## Window
 
 A slim bar on the left switches between pages: **Modelos**, **Simulação**,
-**Resultados**, **Ferramentas** and, at the bottom, the **Preferências** dialog. The
-toolbar holds Abrir, Salvar, **Rodar ▾** (the arrow picks this window's engine),
-Interromper and the status of the current model.
+**Resultados**, **Ferramentas** and, at the bottom, the **Preferências** dialog.
 
-- Each model opens in its own tab under **Modelos**, on **Tramo**. The
-  switch at the top picks the view: **Tramo**, **Tabela**, **Resumo**,
-  **Texto**, **Seções transversais**.
-  - **Tramo** (formerly *Visão Geral*): the run / status / TPL/PPL / save bar
-    with the results path (when a simulation finished or failed, **▾** beside
-    the status opens Ver log, Abrir resultados, Abrir pasta, TPL/PPL, copy the
-    error / results path / command, and Rodar novamente); on the left the **XY** (projections, colouring, cell boundaries,
-    PNG/SVG) over the **Condições ambientais e paredes** chart; on the right
+The **command bar** is one row: Abrir, Salvar, Desfazer, Refazer (icons; the
+tooltips name them with the shortcut), the **path** of the selection in the
+current model (`model.mr3 › dutosProducao › 0`; a level selects that node), the
+window's **engine ▾**, **▶ Rodar ▾** (the arrow: adicionar ao lote, TPL/PPL,
+abrir resultados, motor), Interromper while a run is going, the **status** of the
+current model (its **▾**, when a simulation finished or failed: Ver log, Abrir
+resultados, Abrir pasta, TPL/PPL, copy the error / results path / command, Rodar
+novamente) and **⌕**, the command palette.
+
+The **status bar** holds state only: the model's problem count (a click shows
+them), what is running (a spinner and a count; a click opens **Atividade**, the
+list of simulations, conversions and long tasks with their progress and a way to
+stop each), the cursor's line and column in Texto, and the engine. Notices that
+need no action appear as toasts over the window; errors as a banner.
+
+The **command palette** (Ctrl+K, or the ⌕ button) searches the open tabs, recent
+files, commands and the current model's JSON paths; Ctrl+Shift+P opens it on
+commands (`>`), and `/` or `@` searches paths. Matching is fuzzy and ignores case
+and accents.
+
+- Each model opens in its own tab under **Modelos**, on **Tramo**. The views
+  (**Tramo**, **Tabela**, **Resumo**, **Texto**, **Seções transversais**, then
+  **▥** and **⋯**) sit in the tab strip beside the tabs, so they take no row of
+  their own.
+  - **Tramo** (formerly *Visão Geral*): on the left the **XY** (projections, colouring, cell boundaries,
+    PNG/SVG) over the **Condições ambientais e paredes** chart (its **Séries ▾**
+    menu chooses the curves, shown as removable chips); on the right
     the **Árvore** (JSON tree) and the **Edição** (table) side by side, with
     the **Ajuda Contextual** (card of the selected property and the schema
     property list with descriptions) below them.
+  - Tramo follows the window's width: three columns from 1600 px; from 1200 px
+    Ajuda Contextual becomes a drawer over the right edge, opened from the rail on
+    that edge, the ▥ menu or Ctrl+Alt+B (Esc closes it); below 1200 px the two
+    columns become tabs, **Gráfico** and **Modelo**. The split between the
+    columns is remembered for each width.
   - **Tabela** shows the same Árvore, Edição and Ajuda Contextual at full
     size (they move between the two views, so expansion and drafts carry over).
   - Every pane resizes and collapses from the chevron in its header; a pane
@@ -45,8 +67,14 @@ Interromper and the status of the current model.
 - The bottom panel (Ctrl+J, or the ⚠ counter in the status bar) shows the
   **Problemas** of the current model, the **Execuções** (right-click: stop,
   view log, open results / output folder / model) and the **Log** tail of a run.
-- With no model open the page shows the recent files (right-click: abrir,
-  mostrar na pasta, copiar caminho, remover) and the window starts in **Simulação**.
+- With no model open the page shows the recent files with their folder and date
+  (pinned files first; the pin at the end of a row, or right-click: abrir, fixar,
+  mostrar na pasta, copiar caminho, remover), the demos as cards, and the
+  engine with a button to set it up. Files dragged over the window light it up;
+  dropped models open as tabs and folders go to Resultados. The window starts in
+  **Simulação**.
+- The window fits 1280×720 (its minimum is 1024×640): stacked panes scroll their
+  content instead of growing past the screen.
 - Opening a file that is already open focuses its tab, in whichever window.
 - Right-click a tab: salvar, rodar, adicionar ao lote, copiar caminho, mostrar na
   pasta, abrir no editor externo, mover para nova janela, fechar / fechar
@@ -69,6 +97,7 @@ gives the Windows and Linux keys.
 
 | Shortcut | Action |
 |---|---|
+| Ctrl+K / Ctrl+Shift+P | Ir para… (command palette) / Paleta de comandos |
 | Ctrl+O / Ctrl+N / Ctrl+Shift+T | Abrir / Nova janela / Reabrir aba fechada |
 | Ctrl+S / Ctrl+Shift+S / Ctrl+Alt+S / Ctrl+Shift+R | Salvar / Salvar como / Salvar todos / Recarregar |
 | Ctrl+W / Ctrl+Shift+M | Fechar aba / Mover para nova janela |
@@ -145,11 +174,13 @@ summary, Gerador de casos) shares the same behaviour (`ui/table_tools.py`):
 
 | Package | Role |
 |---|---|
-| `app/` | Qt but no widgets: `AppContext` (`context.py`, the composition root attached to the `QApplication`: services, tasks, workspace, theme state), `TaskManager` (`tasks.py`: background work with progress, cancel, owners and exclusive locks), `Workspace` (windows, recently closed tabs, open documents), typed `Preferences` with migrations (`preferences.py`), commands (`commands.py`), services (`services.py`: settings, jobs, batch). |
+| `app/` | Qt but no widgets: `AppContext` (`context.py`, the composition root attached to the `QApplication`: services, tasks, workspace, theme state), `TaskManager` (`tasks.py`: background work with progress, cancel, owners and exclusive locks), `Workspace` (windows, recently closed tabs, open documents, recent and pinned files, the session's paths, the tab that shows a file), typed `Preferences` with migrations (`preferences.py`), commands (`commands.py`), services (`services.py`: settings, jobs, batch). |
 | `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing/structure/clipboard, schema help and initial values, geometry/thermal/ambient/equipment, DAT reader and results service, jobs (queue, staging, WSL), study planner/generator, converters, TPL/PPL, settings. |
 | `ui/` | Widgets: main window (activity bar, toolbar, menus), document tabs (`document_tab.py`, `document_tabs.py`), Ajuda Contextual (`inspector.py`), collapsible panes (`PaneSplitter` in `widgets.py`), bottom panel (`bottom_panel.py`), `PlotView` with the common chart menu (`plotting.py`), `ActiveDocument` (the current tab for window-wide pages), single instance, themed icons, launcher, one module per page; `command_actions.py` turns the commands into actions, `live.py` sends language and theme changes as events (widgets mix in `Retranslatable` / `Themed`). No module keeps mutable state: shared state lives on `context()`. |
+| `ui/shell/` | The window's frame and behaviour: `command_bar.py` (with `run_menu.py`), `status_bar.py` and `activity.py` (Atividade), `palette.py` (ranking in `app/palette.py`), `start_page.py`, `drop_overlay.py`, `activity_bar.py`, `file_menus.py`, and three mixins of `MainWindow`: `TabHost` (tabs, panels, detach), `CommandTargets` (what the commands run) and `WindowRules` (session, closing and quitting, drops, app-wide messages). `main_window.py` only assembles them (under 300 lines, tested). |
+| `ui/overview/responsive.py` | Tramo by window width (columns, drawer, column tabs). |
 | `ui/design/` | The design system, no Qt: `tokens.py` (colour primitives, semantic roles per theme, type scale, density metrics) and `charts.py` (the categorical chart palette per theme, series styles, export scale). `ui/theme.py` turns them into the palette and stylesheet. |
-| `ui/components/` | Reusable widgets built only from the tokens: buttons and `SplitButton`, `SegmentedControl`, `SearchField`, `Switch`, `NumberField`, `IconLabel`, `StatusChip`, `EmptyState`, `Breadcrumb`, `Toast` (and `Panel`, `Banner` from `widgets.py`). `python -m marlim3_ui.gallery` shows them all. |
+| `ui/components/` | Reusable widgets built only from the tokens: buttons and `SplitButton`, `SegmentedControl`, `SearchField`, `Switch`, `NumberField`, `IconLabel`, `StatusChip`, `EmptyState`, `Breadcrumb`, `MultiSelect` (menu and chips), `Toast` (and `Panel`, `Banner` from `widgets.py`). `python -m marlim3_ui.gallery` shows them all. |
 | `resources/` | Equipment SVGs, interface icons (`icons/ui`, recoloured from the theme; `icons/lucide`, the Lucide set under the ISC licence), app icon, WSL launcher (`run-wsl.sh`), converter adapter (`convert_adapter.py`). Schemas come from `docs/schemas`. |
 | `diagnostics.py` | Pure Python: logging set-up, hooks for unhandled exceptions, diagnostic information. `ui/errors.py` shows the errors and `ui/style.py` (a Fusion proxy style) draws checkboxes and radio buttons from the theme. |
 | `devtools/` | Developer tools, not bundled: the reference screenshot script. |
@@ -210,7 +241,8 @@ QT_QPA_PLATFORM=offscreen uv run --group ui --group dev pytest tools/tests/test_
     tools/tests/test_ui_shell.py tools/tests/test_ui_theme.py tools/tests/test_ui_screenshots.py \
     tools/tests/test_ui_icons.py tools/tests/test_ui_charts.py tools/tests/test_ui_components.py \
     tools/tests/test_ui_i18n.py tools/tests/test_ui_preferences.py tools/tests/test_ui_tasks.py \
-    tools/tests/test_ui_live.py tools/tests/test_ui_commands.py tools/tests/test_ui_app_state.py
+    tools/tests/test_ui_live.py tools/tests/test_ui_commands.py tools/tests/test_ui_app_state.py \
+    tools/tests/test_ui_layout.py tools/tests/test_ui_palette.py
 uvx ruff@0.17.6 check   # lint; the configuration in pyproject.toml covers this package and its tests
 ```
 
@@ -224,7 +256,9 @@ deficiencies; `test_ui_icons.py` fails on a text glyph used as an icon;
 `test_ui_app_state.py` fails on a `global` statement or mutable module state in
 `ui/` or `app/`; `test_ui_live.py` fails on a hand-written retranslate or
 apply_theme chain; `test_ui_preferences.py` fails on a preference key spelled
-outside `app/preferences.py`.
+outside `app/preferences.py`; `test_ui_layout.py` checks where Tramo content
+starts at 900 px, that the window fits 1366×768 and 1280×720, the width classes,
+and that `main_window.py` and every `ui/shell` module stay under 300 lines.
 
 The *Desktop UI* workflow (`.github/workflows/ui.yml`) runs ruff and all the
 UI tests off-screen on Linux for every pull request that touches the
