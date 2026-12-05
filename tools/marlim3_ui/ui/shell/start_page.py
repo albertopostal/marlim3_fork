@@ -77,7 +77,8 @@ class RecentDelegate(QStyledItemDelegate):
         dw = fm.horizontalAdvance(date)
         text = QRect(r.left() + 30, r.top(), pin.left() - r.left() - 30 - dw - 16, r.height())
         painter.setPen(QColor(t.muted))
-        painter.drawText(QRect(text.right() + 8, r.top(), dw + 8, r.height()), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, date)
+        painter.drawText(QRect(text.right() + 8, r.top(), dw + 8, r.height()),
+                         Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, date)
         half = r.height() // 2
         painter.setPen(QColor(t.text))
         painter.drawText(text.adjusted(0, 0, 0, -half), Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft,

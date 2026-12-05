@@ -49,6 +49,7 @@ SEMANTIC: dict[str, str] = {
     "sort": "arrow-down-a-z", "theme-system": "sun-moon", "theme-dark": "moon", "theme-light": "sun",
     "language": "languages", "explorer": "panel-left", "inspector": "panel-right",
     "bottom-panel": "panel-bottom", "restore-session": "layers", "full-screen": "maximize", "fit": "maximize",
+    "updates": "refresh-cw",
     "next": "chevron-right", "previous": "chevron-left", "add-to-batch": "list-plus", "tplppl": "file-output",
     "reveal": "folder-search", "engine": "cpu", "stop-all": "octagon-x", "logs": "scroll-text",
     "diagnostics": "clipboard-copy", "about": "circle-help", "close-others": "copy-x",

@@ -152,7 +152,8 @@ class RunsPanel(Retranslatable, Panel):
             return
         answer = QMessageBox.warning(self, tr("run.recover.button"),
                                      tr("run.recover.confirm", input=job.input, output=job.output),
-                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
+                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                                     QMessageBox.StandardButton.Cancel)
         if answer == QMessageBox.StandardButton.Yes:
             self.vm.svc.jobs.recover(job.id)
 

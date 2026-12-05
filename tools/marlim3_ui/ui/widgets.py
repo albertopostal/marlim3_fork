@@ -152,7 +152,8 @@ class ElidedLabel(QLabel):
         p = QPainter(self)
         r = self.contentsRect()
         p.setPen(self.palette().color(self.foregroundRole()))
-        p.drawText(r, int(self.alignment()), self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideMiddle, r.width()))
+        p.drawText(r, int(self.alignment()),
+                   self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideMiddle, r.width()))
 
 
 MIN_SCROLL_BODY = 64  # a scrollable pane's body never gets shorter than this
@@ -222,7 +223,8 @@ class ElidingComboBox(QComboBox):
         self.currentTextChanged.connect(lambda _t: self._update_tip())
 
     def _label_width(self, opt: QStyleOptionComboBox) -> int:
-        field = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, opt, QStyle.SubControl.SC_ComboBoxEditField, self)
+        field = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, opt,
+                                            QStyle.SubControl.SC_ComboBoxEditField, self)
         icon = self.iconSize().width() + 4 if not opt.currentIcon.isNull() else 0
         return max(0, field.width() - icon - 2)
 
@@ -251,7 +253,8 @@ class ElidingComboBox(QComboBox):
             opt.palette = palette
             opt.currentText = self.placeholderText()
         if not self.isEditable():
-            opt.currentText = self.fontMetrics().elidedText(opt.currentText, Qt.TextElideMode.ElideRight, self._label_width(opt))
+            opt.currentText = self.fontMetrics().elidedText(opt.currentText, Qt.TextElideMode.ElideRight,
+                                                            self._label_width(opt))
         painter.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, opt)
 
 

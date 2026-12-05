@@ -86,7 +86,8 @@ class ValueGrid(QTableWidget):
         if r0 + len(block) > self.rowCount():
             self.rowsNeeded.emit(r0 + len(block))
         if len(block) * ncols > 1 and QMessageBox.question(
-                self, tr("table.paste"), tr("table.pasteConfirm", rows=len(block), cols=ncols)) != QMessageBox.StandardButton.Yes:
+                self, tr("table.paste"),
+                tr("table.pasteConfirm", rows=len(block), cols=ncols)) != QMessageBox.StandardButton.Yes:
             return
         self.blockSignals(True)
         for dr, row in enumerate(block):

@@ -33,7 +33,8 @@ class SegmentedControl(QWidget):
             if rest and rest[0]:
                 b.setIcon(icons.icon(rest[0], "muted", active="text"))
                 b.setIconSize(QSize(16, 16))
-                b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if text else Qt.ToolButtonStyle.ToolButtonIconOnly)
+                b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if text
+                                     else Qt.ToolButtonStyle.ToolButtonIconOnly)
             b.setProperty("position", "first" if i == 0 else "last" if i == len(options) - 1 else "middle")
             self.group.addButton(b)
             self.buttons[key] = b

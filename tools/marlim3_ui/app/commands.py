@@ -54,6 +54,7 @@ class AppState:
     theme: str = "system"
     language: str = "pt-BR"
     restore_session: bool = True
+    check_updates: bool = False
     full_screen: bool = False
 
     @property
@@ -179,6 +180,8 @@ COMMANDS: tuple[Command, ...] = (
     # ---- help
     Command("help.openLogs", "menu.openLogs", "logs", (), "open_logs"),
     Command("help.copyDiagnostics", "menu.copyDiagnostics", "diagnostics", (), "copy_diagnostics"),
+    Command("help.checkUpdates", "menu.checkUpdates", "updates", (), "set_update_check",
+            checked=lambda s: s.check_updates, checkable=True),
     Command("help.about", "menu.about", "about", (), "about"),
     # ---- the tab menu: these act on the tab whose menu was opened
     Command("tab.save", "menu.save", "save", (), "save_tab", when=lambda s: s.dirty, scope="tab"),
@@ -225,7 +228,7 @@ MENUS: tuple[Any, ...] = (
         "model.run", "model.stop", "model.addToBatch", "model.tplppl", "model.openResults", SEPARATOR,
         "model.openExternal", "model.reveal")),
     ("menu.simulation", None, ("page.simulation", "simulation.engine", SEPARATOR, "simulation.stopAll")),
-    ("menu.help", None, ("help.openLogs", "help.copyDiagnostics", SEPARATOR, "help.about")),
+    ("menu.help", None, ("help.openLogs", "help.copyDiagnostics", SEPARATOR, "help.checkUpdates", "help.about")),
 )
 
 TOOLBAR: tuple[Any, ...] = ("file.open", "file.save", "edit.undo", "edit.redo")
@@ -244,7 +247,7 @@ TAB_MENU: tuple[Any, ...] = (
 WITHOUT_SHORTCUT: frozenset[str] = frozenset({
     "view.theme.system", "view.theme.dark", "view.theme.light", "view.language.pt-BR", "view.language.en",
     "view.restoreSession", "model.tplppl", "model.openExternal", "model.reveal", "simulation.engine",
-    "help.openLogs", "help.copyDiagnostics", "help.about",
+    "help.openLogs", "help.copyDiagnostics", "help.checkUpdates", "help.about",
 })
 
 

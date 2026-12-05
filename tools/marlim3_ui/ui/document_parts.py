@@ -316,7 +316,8 @@ class TabMessages(QObject):
         def confirm() -> None:
             answer = QMessageBox.warning(self.tab, tr("run.recover.button"),
                                          tr("run.recover.confirm", input=job.input, output=job.output),
-                                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
+                                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                                         QMessageBox.StandardButton.Cancel)
             if answer == QMessageBox.StandardButton.Yes:
                 runs.recover(job)
                 self.banner.hide()

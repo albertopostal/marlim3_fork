@@ -192,11 +192,9 @@ def uninstall_hooks() -> None:
 def diagnostic_info(extra: dict[str, str] | None = None) -> str:
     """Versions and platform, one ``name: value`` per line, for bug reports."""
     from . import __version__
-    from .resources import marlim3_version
 
     rows = {
-        "Marlim 3 UI": __version__,
-        "marlim3": marlim3_version(),
+        "Marlim 3": __version__,  # one version for the product, the interface and the converter
         "Python": f"{platform.python_version()} ({platform.python_implementation()})",
         "OS": platform.platform(),
         "Frozen build": "yes" if getattr(sys, "frozen", False) else "no",

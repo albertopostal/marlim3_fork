@@ -1,4 +1,5 @@
 {
+  "about.development": "versão de desenvolvimento",
   "about.text": "Interface gráfica do simulador de escoamento multifásico Marlim 3.",
   "activity.cancel": "Cancelar",
   "activity.count": "{count} em andamento",
@@ -297,6 +298,7 @@
   "menu.about": "Sobre",
   "menu.addToBatch": "Adicionar ao &lote",
   "menu.associate": "Associar arquivos .mr3…",
+  "menu.checkUpdates": "Procurar atualizações ao iniciar",
   "menu.closeTab": "&Fechar aba",
   "menu.copyDiagnostics": "Copiar informações de &diagnóstico",
   "menu.demos": "&Demos",
@@ -763,6 +765,7 @@
   "tree.schema.noInit": "O schema não define um valor inicial para {pointer}; crie-o em Texto.",
   "tree.schema.none": "Não há propriedades disponíveis neste caminho.",
   "tree.title": "Árvore",
+  "update.available": "O Marlim 3 {version} está disponível: {url}",
   "xy.axis.md": "Comprimento medido",
   "xy.axis.offset": "Afastamento (X−Xref)",
   "xy.axis.tvd": "Y−Yref",

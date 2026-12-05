@@ -59,7 +59,8 @@ class IconLabel(QWidget):
         self.label = QLabel()
         self.label.setWordWrap(wrap)
         self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.label.setSizePolicy(QSizePolicy.Policy.Preferred if not wrap else QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.label.setSizePolicy(QSizePolicy.Policy.Preferred if not wrap else QSizePolicy.Policy.Expanding,
+                                 QSizePolicy.Policy.Preferred)
         lay.addWidget(self.icon_view, 0, Qt.AlignmentFlag.AlignTop if wrap else Qt.AlignmentFlag.AlignVCenter)
         lay.addWidget(self.label, 1)
         self._kind: str | None = None

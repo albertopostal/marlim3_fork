@@ -99,7 +99,8 @@ class WindowRules:
         listing = "\n".join(f"• {t.title()}" for t in dirty)
         answer = QMessageBox.warning(self, tr("dialog.unsavedMany.title"),
                                      tr("dialog.unsavedMany.text", list=listing),
-                                     QMessageBox.StandardButton.SaveAll | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+                                     QMessageBox.StandardButton.SaveAll | QMessageBox.StandardButton.Discard
+                                     | QMessageBox.StandardButton.Cancel,
                                      QMessageBox.StandardButton.SaveAll)
         if answer == QMessageBox.StandardButton.SaveAll:
             return all(t.save() for t in dirty)
@@ -114,7 +115,8 @@ class WindowRules:
             active = [j for j in self.svc.jobs.jobs.values() if j.state in ("queued", "preparing", "running")]
             if active:
                 answer = QMessageBox.question(self, tr("app.title"), tr("app.closeWithJobs", count=len(active)),
-                                              QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
+                                              QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                                              QMessageBox.StandardButton.Cancel)
                 if answer != QMessageBox.StandardButton.Yes:
                     event.ignore()
                     return

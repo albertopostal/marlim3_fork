@@ -63,17 +63,19 @@ def marlim3_tools_dir() -> Path | None:
 
 
 def marlim3_version() -> str:
-    try:
-        from importlib.metadata import version
-
-        return version("marlim3")
-    except Exception:  # noqa: BLE001 - not installed as a distribution
-        pass
+    """The product version: ``_version.py`` (repository root, or the frozen bundle), else the installed
+    distribution's metadata, else ``0+unknown``."""
     meipass = getattr(sys, "_MEIPASS", None)
     f = Path(meipass) / "_version.py" if meipass else PACKAGE_DIR.parents[1] / "_version.py"
     try:
         ns: dict[str, Any] = {}
         exec(compile(f.read_text(encoding="utf-8"), str(f), "exec"), ns)
-        return str(ns.get("__version__", "unknown"))
-    except OSError:
-        return "unknown"
+        return str(ns["__version__"])
+    except (OSError, KeyError, SyntaxError):
+        pass
+    try:
+        from importlib.metadata import version
+
+        return version("marlim3")
+    except Exception:  # noqa: BLE001 - not installed as a distribution
+        return "0+unknown"

@@ -113,7 +113,8 @@ class SummaryView(LazyRefresh, QScrollArea):
         form = QFormLayout()
         form.setHorizontalSpacing(24)
         for key, value in rows:
-            v = QLabel(value, textFormat=Qt.TextFormat.RichText, textInteractionFlags=Qt.TextInteractionFlag.TextBrowserInteraction)
+            v = QLabel(value, textFormat=Qt.TextFormat.RichText,
+                       textInteractionFlags=Qt.TextInteractionFlag.TextBrowserInteraction)
             v.linkActivated.connect(lambda ptr: self.open_table(ptr))
             form.addRow(QLabel(key, objectName="muted"), v)
         lay.addLayout(form)
@@ -271,7 +272,8 @@ class SectionsView(Retranslatable, LazyRefresh, QSplitter):
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
-        want = Qt.Orientation.Vertical if self.width() < self.NARROW_PX else Qt.Orientation.Horizontal  # summary below on narrow screens
+        # the summary goes below on narrow screens
+        want = Qt.Orientation.Vertical if self.width() < self.NARROW_PX else Qt.Orientation.Horizontal
         if self.orientation() != want:
             self.setOrientation(want)
 

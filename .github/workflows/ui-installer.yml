@@ -1,0 +1,136 @@
+name: Desktop UI installer
+
+# Windows build of the desktop interface: PyInstaller folder, a smoke start, the Inno Setup installer,
+# and signing of the executable, the uninstaller and the installer when a code-signing certificate is
+# configured (repository secrets WINDOWS_CERT_PFX, base64 of a .pfx, and WINDOWS_CERT_PASSWORD).
+# Without them the installer is built unsigned and the run says so.
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "tools/marlim3_ui/packaging/**"
+      - ".github/workflows/ui-installer.yml"
+  push:
+    tags:
+      - "v*"
+  schedule:
+    - cron: "41 4 * * 1"  # weekly
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_LOCKED: "1"
+  UV_DEFAULT_INDEX: "https://pypi.org/simple"
+  MARLIM3_SKIP_BUILD: "1"
+  MARLIM3_SKIP_EXECUTABLE_RESOLUTION: "1"
+
+jobs:
+  installer:
+    name: Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      HAS_CERT: ${{ secrets.WINDOWS_CERT_PFX != '' }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7.0.0
+        with:
+          version: "0.13.1"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked --group ui --group desktop
+
+      - name: Version
+        id: version
+        run: |
+          $v = uv run --no-sync python -c "import sys; sys.path.insert(0, 'tools'); from marlim3_ui.resources import marlim3_version; print(marlim3_version())"
+          "value=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Marlim 3 $v"
+
+      - name: PyInstaller bundle
+        run: uv run --no-sync pyinstaller tools/marlim3_ui/packaging/marlim3-ui.spec --noconfirm
+
+      - name: Smoke start
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $p = Start-Process -FilePath dist\Marlim3-UI\Marlim3-UI.exe -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "The bundled app exited with code $($p.ExitCode)" }
+
+      - name: Prepare signing
+        if: env.HAS_CERT == 'true'
+        env:
+          CERT: ${{ secrets.WINDOWS_CERT_PFX }}
+        run: |
+          [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\cert.pfx", [Convert]::FromBase64String($env:CERT))
+          $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          "SIGNTOOL=$($tool.FullName)" >> $env:GITHUB_ENV
+
+      - name: Sign the executable
+        if: env.HAS_CERT == 'true'
+        env:
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: >
+          & $env:SIGNTOOL sign /f "$env:RUNNER_TEMP\cert.pfx" /p $env:CERT_PASSWORD /fd SHA256
+          /tr http://timestamp.digicert.com /td SHA256 dist\Marlim3-UI\Marlim3-UI.exe
+
+      - name: Install Inno Setup
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+
+      - name: Installer
+        env:
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $isccArgs = @("/DAppVersion=${{ steps.version.outputs.value }}")
+          if ($env:HAS_CERT -eq 'true') {
+            $isccArgs += "/DSign"
+            $isccArgs += "/Ssigntool=`"$env:SIGNTOOL`" sign /f `"$env:RUNNER_TEMP\cert.pfx`" /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `$f"
+          }
+          & $iscc @isccArgs tools\marlim3_ui\packaging\marlim3-ui.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+
+      - name: Sign the installer
+        if: env.HAS_CERT == 'true'
+        env:
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: >
+          & $env:SIGNTOOL sign /f "$env:RUNNER_TEMP\cert.pfx" /p $env:CERT_PASSWORD /fd SHA256
+          /tr http://timestamp.digicert.com /td SHA256 dist\Marlim3-UI-${{ steps.version.outputs.value }}-setup.exe
+
+      - name: Unsigned build notice
+        if: env.HAS_CERT != 'true'
+        run: Write-Host "::warning::No code-signing certificate configured (WINDOWS_CERT_PFX); the installer is unsigned."
+
+      - name: Remove the certificate
+        if: always()
+        run: Remove-Item -ErrorAction SilentlyContinue "$env:RUNNER_TEMP\cert.pfx"
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: Marlim3-UI-windows-installer
+          path: dist/Marlim3-UI-*-setup.exe
+          retention-days: 30
+          if-no-files-found: error

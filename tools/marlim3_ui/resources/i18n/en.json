@@ -1,4 +1,5 @@
 {
+  "about.development": "development build",
   "about.text": "Graphical interface for the Marlim 3 multiphase flow simulator.",
   "activity.cancel": "Cancel",
   "activity.count": "{count} running",
@@ -297,6 +298,7 @@
   "menu.about": "About",
   "menu.addToBatch": "Add to &batch",
   "menu.associate": "Associate .mr3 files…",
+  "menu.checkUpdates": "Check for updates at startup",
   "menu.closeTab": "&Close tab",
   "menu.copyDiagnostics": "Copy &diagnostic information",
   "menu.demos": "&Demos",
@@ -763,6 +765,7 @@
   "tree.schema.noInit": "The schema defines no initial value for {pointer}; create it in Text.",
   "tree.schema.none": "No properties available at this path.",
   "tree.title": "Tree",
+  "update.available": "Marlim 3 {version} is available: {url}",
   "xy.axis.md": "Measured length",
   "xy.axis.offset": "Offset (X−Xref)",
   "xy.axis.tvd": "Y−Yref",

@@ -11,7 +11,8 @@ from .design import charts as design
 from .plotting import PlotView, UnitAxis
 from .theme import tokens
 
-PEN_STYLES = {"solid": Qt.PenStyle.SolidLine, "dash": Qt.PenStyle.DashLine, "dot": Qt.PenStyle.DotLine, "dashdot": Qt.PenStyle.DashDotLine}
+PEN_STYLES = {"solid": Qt.PenStyle.SolidLine, "dash": Qt.PenStyle.DashLine, "dot": Qt.PenStyle.DotLine,
+              "dashdot": Qt.PenStyle.DashDotLine}
 
 
 def series_style(n: int) -> design.SeriesStyle:

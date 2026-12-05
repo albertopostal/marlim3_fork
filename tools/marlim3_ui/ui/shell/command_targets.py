@@ -21,10 +21,11 @@ from ...core.i18n import tr
 from .. import errors, live, theme
 from ..document_tab import DocumentTab
 from ..live import broadcast_theme
+from .host import Window as _Window
 from .palette import CommandPalette
 
 
-class FileTargets:
+class FileTargets(_Window):
     """Open, save and the file of a tab."""
 
     def open_dialog(self) -> None:
@@ -117,7 +118,7 @@ class FileTargets:
         self.docs.sort_by_schema()
 
 
-class RunTargets:
+class RunTargets(_Window):
     """Running, the batch, results and the engine."""
 
     def run_current(self) -> None:
@@ -183,7 +184,7 @@ class RunTargets:
         self._update_status_bar()
 
 
-class AppTargets:
+class AppTargets(_Window):
     """The state commands are enabled by, appearance, language and help."""
 
     def state(self, tab: DocumentTab | None = None) -> AppState:
@@ -205,10 +206,14 @@ class AppTargets:
             explorer=bool(tab is not None and tab.panel_visible("explorer")),
             inspector=bool(tab is not None and tab.panel_visible("inspector")),
             bottom=bool(bottom is not None and bottom.isVisibleTo(self)), theme=theme.mode(),
-            language=i18n.language(), restore_session=self.restore_enabled(), full_screen=self.isFullScreen())
+            language=i18n.language(), restore_session=self.restore_enabled(), full_screen=self.isFullScreen(),
+            check_updates=bool(self.prefs.get(pref.UPDATE_CHECK)))
 
     def set_restore_enabled(self, on: bool) -> None:
         self.prefs.set(pref.RESTORE_SESSION, bool(on))
+
+    def set_update_check(self, on: bool) -> None:
+        self.prefs.set(pref.UPDATE_CHECK, bool(on))
 
     def toggle_full_screen(self) -> None:
         self.showNormal() if self.isFullScreen() else self.showFullScreen()
@@ -258,7 +263,10 @@ class AppTargets:
         self.notify(tr("notice.diagnosticsCopied"), "success")
 
     def about(self) -> None:
-        QMessageBox.about(self, tr("menu.about"), f"<b>Marlim 3</b> · {__version__}<br>{tr('about.text')}")
+        from ...app.identity import is_development
+
+        dev = f" ({tr('about.development')})" if is_development() else ""
+        QMessageBox.about(self, tr("menu.about"), f"<b>Marlim 3</b> · {__version__}{dev}<br>{tr('about.text')}")
 
 
 class CommandTargets(FileTargets, RunTargets, AppTargets):

@@ -174,7 +174,8 @@ class ConverterBox(QGroupBox):
         overwrite = False
         if dest.exists():
             answer = QMessageBox.warning(self, self.title(), tr("conv.overwrite", path=dest),
-                                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
+                                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                                         QMessageBox.StandardButton.Cancel)
             if answer != QMessageBox.StandardButton.Yes:
                 self.status.setText(tr("conv.notPublished"))
                 return
