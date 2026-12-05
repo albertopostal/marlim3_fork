@@ -467,6 +467,7 @@ QFrame#bottomPanel {{ background: {t.surface}; border-top: 1px solid {t.separato
 QTabWidget#bottomTabs > QTabBar::tab {{ padding: 8px 16px; font-weight: 600; }}
 QToolButton#statusButton {{ background: transparent; border: none; color: {t.muted}; padding: 0 8px; }}
 QToolButton#statusButton:hover {{ color: {t.text}; background: {t.raised}; }}
+QFrame#activityPopover {{ background: {t.surface}; border: 1px solid {t.border_strong}; border-radius: 8px; }}
 
 QListWidget#toolsNav {{ background: transparent; border: 1px solid transparent; }}
 QListWidget#toolsNav::item {{ padding: 8px 12px; border-radius: 6px; color: {t.muted}; }}

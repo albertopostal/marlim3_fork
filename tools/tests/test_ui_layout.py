@@ -89,3 +89,59 @@ def test_the_run_controls_and_the_path_are_in_the_command_bar(window, qtbot):
     assert labels == ["m.mr3", "…", "b/c", "d", "e", "f"] and targets[1] == "/a" and targets[2] == "/a/b~1c"
     bar._crumb_clicked(1)
     assert tab.docs.selection == "/dutosProducao"
+
+
+# ---- status bar
+
+
+def test_cursor_item_shows_line_and_column_only_in_the_text_view(window, qtbot):
+    tab = window.open_path(DEMO)
+    _settle(qtbot)
+    item = window.status_items
+    assert item.isHidden()
+    tab.show_view("text")
+    _settle(qtbot)
+    assert not item.isHidden()
+    edit = tab.text.edit
+    cursor = edit.textCursor()
+    cursor.movePosition(cursor.MoveOperation.Start)
+    cursor.movePosition(cursor.MoveOperation.Down)
+    cursor.movePosition(cursor.MoveOperation.Right, n=2)
+    edit.setTextCursor(cursor)
+    assert item.text() in ("Lin 2, Col 3", "Ln 2, Col 3")
+    tab.show_view("overview")
+    assert item.isHidden()
+
+
+def test_activity_item_counts_titled_tasks_and_cancels_them(window, qtbot):
+    import threading
+
+    item = window.status_items.activity
+    assert item.isHidden()
+    release = threading.Event()
+
+    def work(handle=None):
+        release.wait(5)
+
+    handle = window.svc.tasks.submit(work, title="Lendo malha", cancellable=True)
+    _settle(qtbot)
+    assert not item.isHidden()
+    assert item.text().startswith("1 ")
+    item.open_popover()
+    popover = item.popover
+    assert len(popover.rows) == 1
+    from PySide6.QtWidgets import QPushButton
+    stop = popover.rows[0].findChild(QPushButton)
+    stop.click()
+    assert handle.cancelled
+    release.set()
+    qtbot.waitUntil(lambda: item.isHidden(), timeout=3000)
+    popover.close()
+
+
+def test_activity_popover_empty_state(window, qtbot):
+    item = window.status_items.activity
+    item.open_popover()
+    from PySide6.QtWidgets import QLabel
+    assert len(item.popover.rows) == 1 and isinstance(item.popover.rows[0], QLabel)
+    item.popover.close()

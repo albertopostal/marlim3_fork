@@ -44,6 +44,7 @@ from .active_document import ActiveDocument
 from .bottom_panel import BottomPanel
 from .command_actions import CommandActions
 from .shell.command_bar import CommandBar
+from .shell.status_bar import StatusItems
 from .document_tab import DocumentTab, reveal_in_folder
 from .document_tabs import DocumentTabWidget
 from .icons import icon
@@ -357,18 +358,8 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
         self._update_status_bar()
 
     def _build_status_bar(self) -> None:
-        sb = self.statusBar()
-        sb.setSizeGripEnabled(False)
-        self.sb_running = QLabel(objectName="muted")
-        self.sb_engine = QLabel(objectName="muted")
-        self.problems_btn = QToolButton(objectName="statusButton")
-        self.problems_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.problems_btn.setIconSize(QSize(14, 14))
-        self.problems_btn.setAutoRaise(True)
-        self.problems_btn.clicked.connect(self.toggle_problems)
-        sb.addPermanentWidget(self.problems_btn)  # permanent: never drawn over the messages
-        sb.addPermanentWidget(self.sb_running)
-        sb.addPermanentWidget(self.sb_engine)
+        self.status_items = StatusItems(self)
+        self.problems_btn, self.sb_engine = self.status_items.problems, self.status_items.engine
 
     def _build_menus(self) -> None:
         """The menu bar, generated from ``app/commands.py`` (relabelled in place on a language change)."""
@@ -541,27 +532,14 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
             self._update_actions()
 
     def _update_status_bar(self) -> None:
-        if not hasattr(self, "sb_engine"):
-            return
-        engine = self.runs.engine
-        self.sb_engine.setText(tr("status.engine", name=engine.name) if engine else tr("status.noEngine"))
-        active = [j for j in self.svc.jobs.jobs.values() if j.state in ("queued", "preparing", "running")]
-        self.sb_running.setText(tr("status.runningCount", count=len(active)) if active else "")
-        if hasattr(self, "bottom"):
-            n = self.bottom.problem_count
-            self.problems_btn.setText(str(n) if self.current_tab() else "")
-            self.problems_btn.setVisible(self.current_tab() is not None)
+        if hasattr(self, "status_items"):
+            self.status_items.refresh()
 
     def _retranslate_chrome(self) -> None:
         for name, _ico, key in PAGES + (SETTINGS_PAGE,):
             b = self.activity.buttons[name]
             b.setToolTip(tr(key))
             b.setAccessibleName(tr(key))
-        self.problems_btn.setToolTip(tr("bottom.toggleProblems"))
-        self._apply_icons()
-
-    def _apply_icons(self) -> None:
-        self.problems_btn.setIcon(icon("warning", "warning", active="warning"))
 
     # ---- tabs
 
@@ -573,6 +551,8 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
             (tab.runs.jobsChanged, self._tab_state_changed),
             (tab.docs.changed, self._tab_state_changed),
             (tab.panelToggled, self._panel_toggled),
+            (tab.viewChanged, self._update_status_bar),
+            (tab.text.edit.cursorPositionChanged, self.status_items.refresh_cursor),
         ]
         for sig, slot in conns:
             sig.connect(slot)
@@ -875,7 +855,6 @@ class MainWindow(Retranslatable, Themed, QMainWindow):
 
     def apply_theme(self) -> None:
         self._update_actions()  # the theme choice in the menu
-        self._apply_icons()
         self.settings_page._fill_appearance()  # the menu and Preferências show the same choice
         self.bottom.problems.refresh()
         self._update_toolbar()

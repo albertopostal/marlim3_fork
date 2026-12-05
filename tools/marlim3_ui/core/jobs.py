@@ -625,6 +625,10 @@ class JobService:
         t = self._tails.get(job_id, {}).get(channel)
         return t.get() if t else ""
 
+    def snapshot(self) -> list[Job]:
+        """The jobs, copied under the lock; safe to call from the GUI thread."""
+        return self._snapshot()
+
     def _snapshot(self) -> list[Job]:
         """The jobs, copied under the lock (worker threads add and update them)."""
         with self._lock:

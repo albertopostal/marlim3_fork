@@ -101,6 +101,10 @@ class TaskManager(QObject):
     def busy(self, name: str) -> bool:
         return name in self._locks
 
+    def locks(self) -> list[str]:
+        """The names held right now, in the order they were taken."""
+        return list(self._locks)
+
     def acquire(self, name: str) -> threading.Event:
         """Hold ``name`` (raises ``TaskBusy``); returns the event that ``cancel(name)`` sets."""
         if name in self._locks:
