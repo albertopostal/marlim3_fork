@@ -81,7 +81,8 @@ def _profile(xs: list[float], ys: list[float]) -> list[tuple[float, float]]:
 
 class SummaryView(LazyRefresh, QScrollArea):
     """Resumo as cards: the model (system, regime, fluid, service line), then one card per line with its
-    length, cells (links to the extreme ducts) and an elevation sparkline."""
+    length, cells (links to the extreme ducts), its equipment by position (links to each one's input) and an
+    elevation sparkline."""
 
     def __init__(self, controller, open_table, parent: QWidget | None = None):
         super().__init__(parent)
@@ -155,10 +156,14 @@ class SummaryView(LazyRefresh, QScrollArea):
                 (tr("summary.cells"), f"{ln.cell_count:,}".replace(",", ".")),
                 (tr("summary.minCell"), link(ln.min_pointer, f"{summary_mod.format_length(ln.min_cell)} m")),
                 (tr("summary.maxCell"), link(ln.max_pointer, f"{summary_mod.format_length(ln.max_cell)} m")),
+                (tr("summary.equipment"),
+                 "<br>".join(f"{link(e.pointer, e.name)} · {summary_mod.format_length(e.s)} m" for e in ln.equipment)
+                 or html.escape(tr("summary.noEquipment"))),
             ]
             xs, ys = geometry.polyline(geometry.build_line(value, ln.line))
             self._card(name, cells, Sparkline(xs, ys))
-            texts += [name] + [f"{k}: {v}" for k, v in cells]
+            texts += [name] + [f"{k}: {v}" for k, v in cells[:-1]]
+            texts += [f"{tr('summary.equipment')}: {e.name} {summary_mod.format_length(e.s)} m" for e in ln.equipment]
         self.label.setText("\n".join(texts))
         self.cards.addStretch(1)
 

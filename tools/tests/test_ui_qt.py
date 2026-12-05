@@ -19,7 +19,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 pytest.importorskip("pyqtgraph")
 
-from PySide6.QtCore import QEvent, QSettings, QStandardPaths  # noqa: E402
+from PySide6.QtCore import QEvent, QSettings, QStandardPaths, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QMessageBox  # noqa: E402
 
 from marlim3_ui.core import settings as settings_mod  # noqa: E402
@@ -111,7 +111,8 @@ def test_edit_and_save_without_leaving_cell(window, model, qtbot):  # A03
     window.open_path(model)  # opens on Tabela
     window.docs.select("/dutosProducao/0")
     table = window.current_tab().table
-    row = next(r for r in range(table.model.rowCount()) if table.model.data(table.model.index(r, 0)) == "angulo")
+    keys = [table.model.data(table.model.index(r, 0), Qt.ItemDataRole.EditRole) for r in range(table.model.rowCount())]
+    row = keys.index("angulo")
     idx = table.model.index(row, 1)
     table.view.setCurrentIndex(idx)
     table.view.edit(idx)

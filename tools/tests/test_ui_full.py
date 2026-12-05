@@ -498,6 +498,16 @@ def test_summary_and_fluid_type():
     assert summary.summarize(inj).fluid_key == "summary.fluid.water"
 
 
+def test_summary_lists_each_lines_equipment_by_position():
+    import json
+    from tests.test_ui_shell import DEMO
+    s = summary.summarize(json.loads(DEMO.read_text()))
+    prod, serv = s.lines
+    assert [e.name for e in prod.equipment] == ["ipr", "fonteGasLift", "master1", "separador"]
+    assert [e.s for e in prod.equipment] == sorted(e.s for e in prod.equipment)
+    assert prod.equipment[0].pointer == "/ipr/0" and [e.pointer for e in serv.equipment] == ["/gasInj"]
+
+
 def test_ambient_interpolation_gaps_and_single_values():
     m = model(dutosProducao=[
         {**model()["dutosProducao"][0], "condicoesIniciais": {"compInter": [0, 1], "tempExterna": [10, 20]}},

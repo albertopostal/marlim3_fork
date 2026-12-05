@@ -594,7 +594,8 @@ def test_table_menu_cell_row_default_help_and_text(window, models):
     tab = window.open_path(models[0])
     window.docs.select("/dutosProducao/0")
     table = tab.table
-    row = next(r for r in range(table.model.rowCount()) if table.model.data(table.model.index(r, 0)) == "angulo")
+    keys = [table.model.data(table.model.index(r, 0), Qt.ItemDataRole.EditRole) for r in range(table.model.rowCount())]
+    row = keys.index("angulo")
     pos = table.view.visualRect(table.model.index(row, 1)).center()
     menu = table.build_context_menu(pos)
     texts = _texts(menu)

@@ -636,10 +636,11 @@ Differences from the plan as written:
 
 - Resultados keeps one variable pane per line (Produção, Serviço) with a filter and the units in
   the names, not a single tree grouped by line.
-- Resumo has no list of equipment per line yet.
-- Tabela shows units in the header only for lists of objects; in a single object (key/value
-  rows) the unit stays in the tooltip and Ajuda Contextual. Problems show as icon and tooltip,
-  not as an inline message under the cell.
+- ~~Resumo has no list of equipment per line yet.~~ Fixed after phase 5: each line card lists
+  its equipment by position, each a link to its input.
+- ~~Tabela shows units in the header only for lists of objects.~~ Fixed after phase 5: in a single
+  object (key/value rows) the key shows the unit, `angulo (rad)`; copying keeps the bare key.
+- Problems show as icon and tooltip, not as an inline message under the cell.
 - In the default window the XY toolbar takes two rows in Tramo's left column (it took three).
 - There is no `DocumentSession` or `RunService` yet: Simulação, Gerador and Preferências have
   view-models; Resultados, Tramo and the document views keep their logic in widgets.
