@@ -1,6 +1,7 @@
 """The ``MainWindow`` its mixins see, for the type checker: at run time ``Window`` is ``object``.
 
-The mixins (``CommandTargets`` and its parts) use the window's widgets and services; declaring them
+The mixins (``CommandTargets`` and its parts,
+``TabHost``, ``WindowRules``) use the window's widgets and services; declaring them
 here lets mypy check the mixins without importing ``MainWindow`` (which imports them).
 """
 
@@ -36,5 +37,22 @@ if TYPE_CHECKING:
         _idle_runs: Any
         _update_toolbar: Any
         _update_status_bar: Any
+        _last_tab: Any
+        # used by TabHost and WindowRules
+        _connections: Any
+        _update_actions: Any
+        _update_all: Any
+        _update_title: Any
+        bottom: Any
+        commands: Any
+        engine_id: Any
+        models: Any
+        set_engine: Any
+        state: Any
+        status_items: Any
+        drop_overlay: Any
+        focus_tab: Any
+        show_results: Any
+        open_path: Any
 else:
     Window = object

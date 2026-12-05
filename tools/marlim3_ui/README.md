@@ -127,8 +127,9 @@ the list exact and reject two commands sharing a key).
 regions (side bar, command bar, the model's tree, view and inspector, bottom panel,
 status bar); Esc closes the palette, drawers and the find bar; every focusable control
 shows a focus ring, and every icon-only button has an accessible name and a tooltip.
-When the operating system asks for more contrast, a high-contrast set of the theme is
-used (text at least 7:1, edges 4.5:1).
+A drawer takes the focus when it opens and gives it back when Esc closes it. When the
+operating system asks for more contrast, or with *Exibir › Tema › Alto contraste*, a
+high-contrast set of the theme is used (text at least 7:1, edges 4.5:1).
 
 ## Right-click menus
 
@@ -293,7 +294,7 @@ check.
 `core/` and `app/` pass `mypy --strict`. `ui/`, the gallery and the dev tools are
 checked in the default mode, without the keyword-property errors PySide6's stubs
 cause, and with a ratchet (`devtools/mypy_ratchet.py`): CI fails when their
-remaining errors (352, most of them mixins reaching into their host widget) grow.
+remaining errors (193, from 1,272 at the start) grow.
 import-linter checks the layers: `core` imports no Qt, `app` and `ui`; `app`
 imports no `ui` (and, a test, no `QtWidgets`); `ui` > `app` > `core`.
 

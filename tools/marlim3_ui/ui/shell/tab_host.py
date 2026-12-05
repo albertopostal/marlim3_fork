@@ -14,9 +14,10 @@ from PySide6.QtWidgets import QMainWindow, QMenu
 from ...app import preferences as pref
 from ..document_tab import DocumentTab
 from ..run_controller import RunController
+from .host import Window
 
 
-class TabHost:
+class TabHost(Window):
     def current_tab(self) -> DocumentTab | None:
         return self.documents.current()
 

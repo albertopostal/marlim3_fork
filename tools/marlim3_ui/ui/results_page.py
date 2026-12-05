@@ -666,7 +666,7 @@ class _ChartTab(Retranslatable, QWidget):
         self.plot.finish()
         self.plot2.finish()
 
-    def style(self, n: int, case, k: int, comparing: bool):
+    def curve_style(self, n: int, case, k: int, comparing: bool):
         """Comparing cases, a curve takes its case's colour (the swatch) and its ``k``-th dash within the case;
         otherwise the ``n``-th series style."""
         return series_style(self.page.case_index(case) % SERIES_COLOURS + SERIES_COLOURS * k if comparing else n)
@@ -959,7 +959,7 @@ class TrendsView(_ChartTab):
                         parts.append(dat.variable_name(ds.columns[yi]))
                     xs = [r[xi] for r in ds.rows]  # original samples, no temporal interpolation
                     ys = [r[yi] for r in ds.rows]
-                    style = self.style(n, match.case, k, comparing)  # past six series: dashes, then markers
+                    style = self.curve_style(n, match.case, k, comparing)  # past six series: dashes, then markers
                     plot.add_curve(xs, ys, ds.columns[yi].unit, self.curve_name(line, parts), style.color,
                                    dashed="dash" if dashed else style.dash, symbol=self.symbol() or style.symbol)
                     n += 1
@@ -1112,7 +1112,7 @@ class ProfilesView(_ChartTab):
                     parts.append(tr("results.timeUsed", time=f"{t:.1f}", diff=f"{t - wanted_time:+.1f}"))
                 xs = [r[xi] for r in ds.rows]
                 ys = [r[yi] for r in ds.rows]
-                style = self.style(n, case, k, comparing)  # past six series: dashes, then markers
+                style = self.curve_style(n, case, k, comparing)  # past six series: dashes, then markers
                 plot.add_curve(xs, ys, ds.columns[yi].unit, self.curve_name(line, parts), style.color,
                                dashed="dash" if dashed else style.dash, symbol=self.symbol() or style.symbol)
                 n += 1

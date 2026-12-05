@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEasingCurve, QObject, QPoint, QPropertyAnimation, Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFrame, QGraphicsDropShadowEffect, QVBoxLayout, QWidget
 
 WIDE, MEDIUM, NARROW = "wide", "medium", "narrow"
 WIDE_MIN, MEDIUM_MIN = 1600, 1200  # window widths
@@ -52,6 +52,7 @@ class Drawer(QFrame):
         self.anim.setDuration(140)
         self.anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.panel: QWidget | None = None
+        self.return_focus: QWidget | None = None  # where the focus goes back when the drawer closes
         self.hide()
 
     def set_panel(self, panel: QWidget | None) -> None:
@@ -81,7 +82,20 @@ class Drawer(QFrame):
             self.anim.setStartValue(QPoint(self.host.width(), 0))
             self.anim.setEndValue(QPoint(x, 0))
             self.anim.start()
+            self._take_focus()
         self.raise_()
+
+    def _take_focus(self) -> None:
+        """The keyboard moves into the drawer, so Esc closes it without a click first."""
+        focused = QApplication.focusWidget()
+        if focused is not None and not self.isAncestorOf(focused):
+            self.return_focus = focused
+        target = next((w for w in self.findChildren(QWidget)
+                       if w.isVisibleTo(self) and w.isEnabled() and w.focusPolicy() & Qt.FocusPolicy.TabFocus), None)
+        if target is None:
+            self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            target = self
+        target.setFocus(Qt.FocusReason.PopupFocusReason)
 
     def keyPressEvent(self, e) -> None:  # noqa: N802 - Qt API
         if e.key() == Qt.Key.Key_Escape:
@@ -90,8 +104,13 @@ class Drawer(QFrame):
         super().keyPressEvent(e)
 
     def close_(self) -> None:
+        focused = QApplication.focusWidget()
+        had_focus = focused is not None and self.isAncestorOf(focused)
         self.anim.stop()
         self.hide()
+        if had_focus and self.return_focus is not None and self.return_focus.isVisible():
+            self.return_focus.setFocus(Qt.FocusReason.PopupFocusReason)
+        self.return_focus = None
 
 
 class TramoLayout(QObject):

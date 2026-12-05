@@ -206,6 +206,21 @@ def test_full_xy_compact_toolbar(window, model):
     assert xy.xy.vb.viewRange()[1][0] < -100  # fitted to the geometry again (the line goes down to about -1500 m)
 
 
+def test_full_xy_toolbar_follows_a_language_change(window, model, qtbot):
+    from marlim3_ui.ui import live
+
+    window.open_path(model)
+    xy = window.current_tab().xy
+    try:
+        live.set_language("en")
+        qtbot.waitUntil(lambda: xy.prod_cb.text() == "Production")
+        assert xy.projection_label.text() == "Projection" and xy.color.itemText(0) == "Line"
+        assert xy.cells_cb.text() == "Cell boundaries" and xy.more_btn.accessibleName() == "More view options"
+    finally:
+        live.set_language("pt-BR")
+    qtbot.waitUntil(lambda: xy.prod_cb.text() == i18n.tr("xy.production"))
+
+
 def test_table_units_in_headers_and_problems_on_cells(window, model):
     tab = window.open_path(model)
     tab.open_table("/dutosProducao")

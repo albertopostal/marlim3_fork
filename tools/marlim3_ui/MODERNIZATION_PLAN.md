@@ -646,8 +646,8 @@ Differences from the plan as written:
 
 Known gaps:
 
-- The full XY toolbar's labels are set once; switching language live does not relabel them
-  (this was already so before the phase).
+- ~~The full XY toolbar's labels are set once; switching language live does not relabel them.~~
+  Fixed after phase 5.
 
 ### Phase 5: done, except signing, which needs a certificate
 
@@ -677,16 +677,22 @@ The "done when" criteria:
   script has been run here (no Windows machine). What was checked: the spec builds a Linux bundle
   with the version resource, and that bundle passes `--smoke-test`.
 
-Known gaps:
+Known gaps (updated after the phase):
 
-- The ratchet allows 352 mypy errors in `ui/`. The typed host for the command mixins
-  (`ui/shell/host.py`) removed 61 of them; the same treatment for `WindowRules`, `TabHost` and
-  `Panel` would remove most of the rest.
-- High contrast is chosen only from the OS preference; there is no switch in Preferências, and on
-  platforms where Qt reports no preference it is never used. It has been tested by simulating
-  the preference, not on a real high-contrast desktop.
-- The accessibility test covers buttons, regions, Esc on the palette and focus-ring rules; it
-  does not check reading order with a screen reader, or Esc on every drawer.
+- The ratchet allows 193 mypy errors in `ui/` (352 at the end of the phase). The typed host
+  (`ui/shell/host.py`) now covers `CommandTargets`, `TabHost` and `WindowRules`; `Panel` declares
+  what `PaneSplitter` sets on it; the item models take `QPersistentModelIndex` as Qt's do. Most
+  of what is left is `X | None` that the code knows is set (`layout()`, `currentWidget()`).
+- High contrast follows the OS preference, or *Exibir › Tema › Alto contraste*. It has been tested
+  by simulating the preference, not on a real high-contrast desktop.
+- The accessibility test covers buttons, regions, Esc on the palette and on a drawer (which now
+  takes the focus when it opens and gives it back), and focus-ring rules; it does not check
+  reading order with a screen reader.
+
+Fixed after the phase:
+
+- The full XY toolbar relabels on a language change (`FullXYView.retranslate`).
+- `_ChartTab.style()` (Resultados) hid `QWidget.style()`; renamed `curve_style()`. Found by mypy.
 - The new application name moves the settings files. The old ones are kept; a user who goes back
   to an older version sees their settings as they were before the migration.
 

@@ -46,7 +46,7 @@ SEMANTIC: dict[str, str] = {
     # commands (app/commands.py)
     "reopen": "history", "new-window": "app-window", "save-as": "file-down", "save-all": "save-all",
     "reload": "rotate-ccw", "move-window": "square-arrow-out-up-right", "quit": "log-out",
-    "sort": "arrow-down-a-z", "theme-system": "sun-moon", "theme-dark": "moon", "theme-light": "sun",
+    "sort": "arrow-down-a-z", "theme-system": "sun-moon", "theme-dark": "moon", "theme-light": "sun", "contrast": "sun-moon",
     "language": "languages", "explorer": "panel-left", "inspector": "panel-right",
     "bottom-panel": "panel-bottom", "restore-session": "layers", "full-screen": "maximize", "fit": "maximize",
     "updates": "refresh-cw",
