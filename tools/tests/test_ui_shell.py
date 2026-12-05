@@ -902,6 +902,36 @@ def test_tools_master_detail_keeps_the_generator_draft(window, models):
     assert tools.generator.cells(0)[0] == "42"
 
 
+def test_tools_open_on_a_landing_with_one_card_per_tool(window, tmp_path):
+    tools = window.tools
+    tools.show_landing()
+    assert tools.stack.currentWidget() is tools.landing and tools.current_tool() == ""
+    assert list(tools.cards) == ["mr2", "flowedit", "tplppl", "generator"]
+    assert not tools.home_btn.isEnabled()
+    tools.cards["flowedit"].click()
+    assert tools.current_tool() == "flowedit" and tools.home_btn.isEnabled()
+    tools.home_btn.click()
+    assert tools.current_tool() == ""
+
+
+def test_converter_runs_only_with_valid_paths(window, tmp_path):
+    box = window.tools.mr2
+    box.source.clear()
+    box.dest.clear()
+    assert not box.run_btn.isEnabled() and box.problem.isHidden()  # nothing typed: no complaint yet
+    box.source.setText(str(tmp_path / "missing.mr2"))
+    assert not box.run_btn.isEnabled() and box.source.property("invalid")
+    assert box.problem_text() == main_window.tr("conv.err.source", path=tmp_path / "missing.mr2")
+    source = tmp_path / "caso.mr2"
+    source.write_text("")
+    box.source.setText(str(source))
+    assert not box.run_btn.isEnabled()  # no destination yet
+    box.dest.setText(str(tmp_path / "caso.mr3"))
+    assert box.run_btn.isEnabled() and not box.source.property("invalid") and box.problem_text() == ""
+    box.source.clear()
+    box.dest.clear()
+
+
 def test_preferences_open_as_a_dialog(window):
     assert "settings" not in window._page_widgets
     before = window.current_page()

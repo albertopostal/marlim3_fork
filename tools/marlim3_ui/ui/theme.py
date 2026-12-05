@@ -494,6 +494,12 @@ QListWidget#toolsNav::item:selected {{ background: {t.selection}; color: {t.text
 
 QLabel#startTitle {{ color: {t.text}; {type_font("display")} }}
 QLabel#sectionTitle {{ color: {t.muted}; {type_font("strong")} }}
+QLabel#fieldError {{ color: {t.error}; }}
+QLineEdit[invalid="true"] {{ border-color: {t.error}; }}
+QToolButton#toolCard {{ background: {t.surface}; border: 1px solid {t.separator}; border-radius: 8px;
+    padding: 0; }}
+QLabel#cardTitle {{ color: {t.text}; {type_font("strong")} }}
+QToolButton#toolCard:hover {{ border-color: {t.accent}; }}
 QListWidget#recentList {{ background: transparent; }}
 QListWidget#recentList::item {{ padding: 8px; border-radius: 6px; }}
 QListWidget#recentList::item:hover {{ background: {t.raised}; }}
