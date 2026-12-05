@@ -52,9 +52,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="do not hand the files over to a running Marlim 3")
     args = parser.parse_args(argv)
 
-    from PySide6.QtCore import QSettings, Qt
+    from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
 
+    from .app import preferences as pref
     from .core import i18n
     from .ui import tasks, theme
     from .ui.main_window import WINDOWS, MainWindow
@@ -74,10 +75,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     _start_diagnostics(app)
-    prefs = QSettings()
-    theme_name = args.theme or prefs.value("ui/theme", theme.SYSTEM)  # follows the system by default
-    theme.apply(app, theme_name, prefs.value("ui/fontSize", 0), prefs.value("ui/density", theme.COMFORTABLE))
-    i18n.set_language(args.lang or prefs.value("ui/language", "pt-BR"))
+    prefs = services().prefs  # migrated to the current version when the services start
+    theme_name = args.theme or prefs.get(pref.THEME)  # follows the system by default
+    theme.apply(app, theme_name, prefs.get(pref.FONT_SIZE), prefs.get(pref.DENSITY))
+    i18n.set_language(args.lang or prefs.get(pref.LANGUAGE))
     tasks.bridge()  # created on the GUI thread
     services().ensure_local_engine()  # first start: the engine in <UI folder>/engine
     window = MainWindow(prefs)

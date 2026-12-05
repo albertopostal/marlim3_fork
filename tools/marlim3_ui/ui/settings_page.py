@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from ..app import preferences as pref
 from ..core import engines_local
 from ..core import jobs as jobs_mod
 from ..core import settings as settings_mod
@@ -180,10 +181,7 @@ class SettingsPage(QWidget):
         # Interface font size: a window preference (not in the settings JSON), applied at once
         self.font_size = QComboBox()  # first item: the default (its size shown); then fixed sizes
         self._fill_font_sizes()
-        try:
-            saved = float(window.prefs.value("ui/fontSize", 0) or 0) if hasattr(window, "prefs") else 0
-        except (TypeError, ValueError):
-            saved = 0
+        saved = window.prefs.get(pref.FONT_SIZE) if hasattr(window, "prefs") else 0
         i = self.font_size.findData(saved) if saved else 0
         if saved and i < 0:  # a size saved by hand outside the list
             self.font_size.addItem(f"{saved:g} pt", saved)

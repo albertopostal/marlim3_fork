@@ -12,12 +12,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QMessageBox, QWidget
 
+from ..app import preferences as pref
+from ..app.preferences import Preferences
 from ..core.i18n import tr
 
-OFFERED_KEY = "association/offered"
 PROG_ID = "Marlim3.Model"
 
 
@@ -86,10 +86,10 @@ def associate() -> None:
         raise OSError(tr("assoc.unsupported"))
 
 
-def offer_once(parent: QWidget, prefs: QSettings) -> None:
-    if prefs.value(OFFERED_KEY, False, type=bool):
+def offer_once(parent: QWidget, prefs: Preferences) -> None:
+    if prefs.get(pref.ASSOCIATION_OFFERED):
         return
-    prefs.setValue(OFFERED_KEY, True)  # recorded before asking: never insist
+    prefs.set(pref.ASSOCIATION_OFFERED, True)  # recorded before asking: never insist
     answer = QMessageBox.question(parent, tr("assoc.title"), tr("assoc.text"),
                                   QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
     if answer == QMessageBox.Yes:

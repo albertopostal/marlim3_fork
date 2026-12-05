@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QTableView, QTabWidget, QTreeView, QVBoxLayout, QWidget,
 )
 
+from ..app import preferences as pref
 from ..core import dat
 from ..core import results as results_mod
 from ..core import results_service as rs
@@ -532,11 +533,11 @@ class _ChartTab(QWidget):
         self.display = ElidingComboBox(self)  # placed by Tendências and Perfis; owned here in any case
         for key in DISPLAYS:
             self.display.addItem(tr("results.display." + key), key)
-        saved = services().prefs.value("results/display", "same")
+        saved = services().prefs.get(pref.RESULTS_DISPLAY)
         self.display.setCurrentIndex(max(0, self.display.findData(saved)))
         self.display.currentIndexChanged.connect(self._display_changed)
         self.markers = QCheckBox(tr("results.markers"), self)
-        self.markers.setChecked(str(services().prefs.value("results/markers", "false")).lower() == "true")
+        self.markers.setChecked(services().prefs.get(pref.RESULTS_MARKERS))
         self.markers.toggled.connect(self._markers_changed)
         self.boxes: dict[str, LinePane] = {}
         self.panes: PaneSplitter | None = None
@@ -580,8 +581,8 @@ class _ChartTab(QWidget):
         self.controls_panel.setParent(self)  # kept (unused) so retranslate stays simple
         key = type(self).__name__
         prefs = services().prefs
-        restored = self.panes.restore(prefs.value(f"layout/results.{key}/sizes"),
-                                      prefs.value(f"layout/results.{key}/collapsed"))
+        restored = self.panes.restore(prefs.get(pref.PANE_SIZES.of(f"results.{key}")),
+                                      prefs.get(pref.PANE_COLLAPSED.of(f"results.{key}")))
         self._fit_options = not restored  # sizes the user chose are kept as they are
         self.panes.splitterMoved.connect(lambda *_a: self._save_panes())
         self.panes.collapsedChanged.connect(lambda *_a: self._save_panes())
@@ -591,8 +592,8 @@ class _ChartTab(QWidget):
             return
         st = self.panes.state()
         key = type(self).__name__
-        services().prefs.setValue(f"layout/results.{key}/sizes", st["sizes"])
-        services().prefs.setValue(f"layout/results.{key}/collapsed", st["collapsed"])
+        services().prefs.set(pref.PANE_SIZES.of(f"results.{key}"), st["sizes"])
+        services().prefs.set(pref.PANE_COLLAPSED.of(f"results.{key}"), st["collapsed"])
 
     def finish_options(self, *rows: tuple[str, QWidget]) -> None:
         """Opções: the view's rows (``(label key, field)``, e.g. Eixo X), then Exibição, markers and the image.
@@ -632,7 +633,7 @@ class _ChartTab(QWidget):
         return "o" if self.markers.isChecked() else None
 
     def _markers_changed(self, on: bool) -> None:
-        services().prefs.setValue("results/markers", "true" if on else "false")
+        services().prefs.set(pref.RESULTS_MARKERS, bool(on))
         self.draw()
 
     def stacked(self) -> bool:
@@ -642,7 +643,7 @@ class _ChartTab(QWidget):
         return self.plot2 if self.stacked() and line == "service" else self.plot
 
     def _display_changed(self) -> None:
-        services().prefs.setValue("results/display", self.display.currentData())
+        services().prefs.set(pref.RESULTS_DISPLAY, self.display.currentData())
         self.draw()
 
     def reset_plots(self, x_label: str = "", x_unit: str = "") -> None:

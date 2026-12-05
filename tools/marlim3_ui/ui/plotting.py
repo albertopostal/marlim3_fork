@@ -406,15 +406,18 @@ class PlotView(pg.PlotWidget):
         found = [pi.getAxis("bottom"), pi.getAxis("left")] + list(getattr(self, "_axes", []))
         return [a for a in found if isinstance(a, UnitAxis)]
 
-    def _unit_pref(self, axis: UnitAxis) -> str:
-        return f"plots/{self.units_key}/{axis.role}/{units_mod.canonical(axis.source_unit) or axis.source_unit}"
+    def _unit_pref(self, axis: UnitAxis):
+        from ..app import preferences as pref
+
+        return pref.AXIS_UNIT.of(self.units_key, axis.role or "y",
+                                 units_mod.canonical(axis.source_unit) or axis.source_unit or "-")
 
     def saved_unit(self, axis: UnitAxis) -> str | None:
         from .services import services
 
         if not units_mod.choices(axis.source_unit):
             return None
-        value = services().prefs.value(self._unit_pref(axis))
+        value = services().prefs.get(self._unit_pref(axis))
         return value if value in units_mod.choices(axis.source_unit) else None
 
     def set_axis_unit(self, axis: UnitAxis, unit: str | None) -> None:
@@ -422,7 +425,7 @@ class PlotView(pg.PlotWidget):
         from .services import services
 
         axis.set_display(unit)
-        services().prefs.setValue(self._unit_pref(axis), axis.display_unit or "")
+        services().prefs.set(self._unit_pref(axis), axis.display_unit or "")
 
     def axis_at(self, scene_pos: QPointF) -> UnitAxis | None:
         return next((a for a in self.unit_axes() if a.isVisible() and a.sceneBoundingRect().contains(scene_pos)),

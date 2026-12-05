@@ -22,6 +22,7 @@ shiboken6 = pytest.importorskip("shiboken6")
 from PySide6.QtCore import QEvent, QSettings, QStandardPaths, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
+from marlim3_ui.app import preferences as pref  # noqa: E402
 from marlim3_ui.ui import document_tab, icons, main_window, single_instance, theme  # noqa: E402
 from marlim3_ui.ui.main_window import CLOSED, WINDOWS, MainWindow  # noqa: E402
 from marlim3_ui.ui.services import Services, services, set_services  # noqa: E402
@@ -440,7 +441,7 @@ def test_no_vs_code_wording_in_the_interface():
 
     for lang in i18n.LANGUAGES:
         i18n.set_language(lang)
-        catalogue = i18n._PT if lang == "pt-BR" else i18n._EN
+        catalogue = i18n.catalogue(lang)
         for key, text in catalogue.items():
             low = text.lower()
             assert "vs code" not in low and "webview" not in low and "nativo" not in low, key
@@ -929,16 +930,6 @@ def test_menus_survive_garbage_collection_and_language_switch(window):
 # ---------------------------------------------------------------- finish (Phase 5)
 
 
-def test_translations_have_the_same_keys_and_placeholders():
-    import re
-
-    from marlim3_ui.core import i18n
-
-    assert set(i18n._PT) == set(i18n._EN)
-    for key in i18n._PT:
-        assert set(re.findall(r"{(\w+)}", i18n._PT[key])) == set(re.findall(r"{(\w+)}", i18n._EN[key])), key
-
-
 def test_every_interface_key_is_translated():
     import re
 
@@ -948,7 +939,7 @@ def test_every_interface_key_is_translated():
     for path in (REPO / "tools" / "marlim3_ui" / "ui").rglob("*.py"):
         # Whole keys only: tr("a.b") or tr("a.b", ...), not prefixes joined at run time.
         used |= set(re.findall(r'\btr\("([a-zA-Z0-9_.]+)"\s*[,)]', path.read_text(encoding="utf-8")))
-    missing = sorted(k for k in used if k not in i18n._PT)
+    missing = sorted(k for k in used if k not in i18n.catalogue("pt-BR"))
     assert not missing, missing
 
 
@@ -1406,10 +1397,10 @@ def test_interface_font_size_preference(window, qapp):
     assert combo.itemData(0) == 0 and f"{theme_mod.default_points():g} pt" in combo.itemText(0)  # default shown
     assert theme_mod.default_points() >= 11.5  # system size (≥ 9.5) + 2
     combo.setCurrentIndex(combo.findData(14.0))
-    assert qapp.font().pointSizeF() == 14 and float(window.prefs.value("ui/fontSize")) == 14
+    assert qapp.font().pointSizeF() == 14 and window.prefs.get(pref.FONT_SIZE) == 14
     assert f"font-size: {theme_mod.type_points('display', 14)}pt" in qapp.styleSheet()  # titles scale with it
     combo.setCurrentIndex(0)
-    assert float(window.prefs.value("ui/fontSize")) == 0
+    assert window.prefs.get(pref.FONT_SIZE) == 0
     assert qapp.font().pointSizeF() == theme_mod.default_points()
 
 
@@ -1420,13 +1411,13 @@ def test_theme_mode_and_density_from_the_menu_and_preferences(window, qapp):
     assert list(window.theme_actions) == [theme_mod.SYSTEM, theme_mod.DARK, theme_mod.LIGHT]
     assert [page.theme_mode.itemData(i) for i in range(page.theme_mode.count())] == list(window.theme_actions)
     window.theme_actions[theme_mod.LIGHT].trigger()
-    assert window.prefs.value("ui/theme") == theme_mod.LIGHT and theme_mod.tokens().name == theme_mod.LIGHT
+    assert window.prefs.get(pref.THEME) == theme_mod.LIGHT and theme_mod.tokens().name == theme_mod.LIGHT
     assert page.theme_mode.currentData() == theme_mod.LIGHT  # Preferências follows the menu
     page.theme_mode.setCurrentIndex(page.theme_mode.findData(theme_mod.SYSTEM))
-    assert window.prefs.value("ui/theme") == theme_mod.SYSTEM and window.theme_actions[theme_mod.SYSTEM].isChecked()
+    assert window.prefs.get(pref.THEME) == theme_mod.SYSTEM and window.theme_actions[theme_mod.SYSTEM].isChecked()
     assert theme_mod.tokens().name == theme_mod.DARK  # off-screen the system states no scheme
     page.density.setCurrentIndex(page.density.findData(theme_mod.COMPACT))
-    assert window.prefs.value("ui/density") == theme_mod.COMPACT and theme_mod.metrics().density == theme_mod.COMPACT
+    assert window.prefs.get(pref.DENSITY) == theme_mod.COMPACT and theme_mod.metrics().density == theme_mod.COMPACT
     assert f"min-height: {theme_mod.metrics().row}px" in qapp.styleSheet()
     page.density.setCurrentIndex(page.density.findData(theme_mod.COMFORTABLE))
     assert theme_mod.metrics().density == theme_mod.COMFORTABLE

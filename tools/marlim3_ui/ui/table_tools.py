@@ -33,10 +33,10 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from ..app import preferences as pref
 from ..core.i18n import tr
 from .theme import tokens
 
-PREFIX = "tables/"
 MIN_COLUMN = 56      # fit to width never makes a column narrower than this; the table scrolls instead
 SAMPLE_ROWS = 200  # rows measured to fit a column to its content
 MAX_SHARE = 420      # a very long column (descriptions, paths) counts at most this much when sharing
@@ -280,8 +280,9 @@ class TableTools(QObject):
         self.copy_enabled = copy
         self._install_header()
         p = _prefs()
-        self.fit = _bool(p.value(self._k("fit")), fit)
-        self.header.set_wrap(_bool(p.value(self._k("wrap")), wrap))
+        saved_fit, saved_wrap = p.get(pref.TABLE_FIT.of(self.key)), p.get(pref.TABLE_WRAP.of(self.key))
+        self.fit = fit if saved_fit is None else saved_fit
+        self.header.set_wrap(wrap if saved_wrap is None else saved_wrap)
         self.header.setContextMenuPolicy(Qt.CustomContextMenu)
         self.header.customContextMenuRequested.connect(self._menu)
         self._timer = QTimer(self, singleShot=True, interval=0)
@@ -341,9 +342,9 @@ class TableTools(QObject):
     def _forget_widths(self, *_a) -> None:
         self._widths.clear()
 
-    def _k(self, name: str) -> str:
+    def _hidden_key(self):
         ctx = self.context() if self.context else ""
-        return f"{PREFIX}{self.key}{('/' + ctx) if ctx and name == 'hidden' else ''}/{name}"
+        return pref.TABLE_HIDDEN_IN.of(self.key, ctx) if ctx else pref.TABLE_HIDDEN.of(self.key)
 
     def schedule(self, *_a) -> None:
         if self._alive():
@@ -371,11 +372,9 @@ class TableTools(QObject):
         return _header_text(self.view, c) if self.dynamic else f"#{c}"
 
     def hidden_ids(self) -> set[str]:
-        raw = _prefs().value(self._k("hidden"))
+        raw = _prefs().get(self._hidden_key())
         if raw is None:
             return {self._col_id(c) for c in self.default_hidden if c < self.header.count()}
-        if isinstance(raw, str):
-            raw = [raw] if raw else []
         return {str(x) for x in raw}
 
     def set_hidden(self, col: int, hidden: bool) -> None:
@@ -384,22 +383,22 @@ class TableTools(QObject):
         (ids.add if hidden else ids.discard)(cid)
         if len([c for c in range(self.header.count()) if self._col_id(c) not in ids]) == 0:
             return  # never hide every column
-        _prefs().setValue(self._k("hidden"), sorted(ids))
+        _prefs().set(self._hidden_key(), sorted(ids))
         self.apply()
 
     def show_all(self) -> None:
-        _prefs().setValue(self._k("hidden"), [])
+        _prefs().set(self._hidden_key(), [])
         self.apply()
 
     def set_fit(self, on: bool) -> None:
         self.fit = on
-        _prefs().setValue(self._k("fit"), on)
+        _prefs().set(pref.TABLE_FIT.of(self.key), on)
         if not on:
             self.fit_contents()
         self.apply()
 
     def set_wrap(self, on: bool) -> None:
-        _prefs().setValue(self._k("wrap"), on)
+        _prefs().set(pref.TABLE_WRAP.of(self.key), on)
         self.header.set_wrap(on)
 
     def apply(self) -> None:
@@ -539,9 +538,3 @@ class TableTools(QObject):
 
     def _menu(self, pos) -> None:
         self.build_menu(pos).exec(self.header.mapToGlobal(pos))
-
-
-def _bool(value, default: bool) -> bool:
-    if value is None:
-        return default
-    return value if isinstance(value, bool) else str(value).lower() not in ("false", "0", "")

@@ -15,6 +15,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QSettings, QStandardPaths, Signal
 
+from ..app import preferences as pref
+from ..app.preferences import Preferences
+
 from ..core import engines_local
 from ..core import settings as settings_mod
 from ..core import jobs as jobs_mod
@@ -47,10 +50,12 @@ class Services(QObject):
     notice = Signal(str)
     error = Signal(str)
 
-    def __init__(self, prefs: QSettings | None = None, storage: Path | None = None,
+    def __init__(self, prefs: Preferences | QSettings | None = None, storage: Path | None = None,
                  settings_path: Path | None = None):
         super().__init__()
-        self.prefs = prefs or QSettings()
+        self.prefs = Preferences.of(prefs)
+        self.storage = Path(storage) if storage is not None else data_dir()  # job history, batch, draft
+        pref.migrate(self.prefs, self.storage)
         self.settings_path = settings_path or (config_dir() / "settings.json")
         self.settings_error: str | None = None
         try:
@@ -60,7 +65,7 @@ class Services(QObject):
             self.settings_error = str(e)
             log.warning("settings file %s is invalid, defaults in use: %s", self.settings_path, e)
         self.jobs = JobService(
-            storage or data_dir(),
+            self.storage,
             on_change=lambda job: tasks.call_soon(lambda: self.jobsChanged.emit(job)),
             on_output=lambda job, ch, text: tasks.call_soon(lambda: self.jobOutput.emit(job.id, ch, text)),
         )
@@ -79,7 +84,7 @@ class Services(QObject):
         self.settings = s
         self.settings_error = None
         self.jobs.parallelism = s.parallelism
-        self.prefs.remove("settings/draft")
+        self._draft_path.unlink(missing_ok=True)
         self.settingsChanged.emit()
         self.draftChanged.emit()
 
@@ -136,10 +141,9 @@ class Services(QObject):
 
     def draft(self) -> Settings:
         """Unapplied form state (incomplete engines included), shared by all windows."""
-        raw = self.prefs.value("settings/draft")
-        if isinstance(raw, str) and raw:
+        data = pref.read_json(self._draft_path)
+        if isinstance(data, dict):
             try:
-                data = json.loads(raw)
                 s = Settings(**{k: v for k, v in data.items() if k != "engines"})
                 s.engines = [settings_mod.Engine(**e) for e in data.get("engines", [])]
                 return s
@@ -150,22 +154,30 @@ class Services(QObject):
     def save_draft(self, s: Settings) -> None:
         data = s.to_json()["settings"]
         data["engines"] = [e.__dict__ for e in s.engines]
-        self.prefs.setValue("settings/draft", json.dumps(data, ensure_ascii=False))
+        pref.write_json(self._draft_path, data)
         self.draftChanged.emit()
 
     def discard_draft(self) -> None:
-        self.prefs.remove("settings/draft")
+        self._draft_path.unlink(missing_ok=True)
         self.draftChanged.emit()
 
     @property
     def has_draft(self) -> bool:
-        return bool(self.prefs.value("settings/draft"))
+        return self._draft_path.is_file()
+
+    @property
+    def _draft_path(self) -> Path:
+        return self.storage / pref.DRAFT_FILE
+
+    @property
+    def _batch_path(self) -> Path:
+        return self.storage / pref.BATCH_FILE
 
     # ---- batch (spec §7.1)
 
     def batch(self) -> list[str]:
-        value = self.prefs.value("batch/files", [])
-        return [value] if isinstance(value, str) else [str(v) for v in (value or [])]
+        value = pref.read_json(self._batch_path, [])
+        return [str(v) for v in value] if isinstance(value, list) else []
 
     def add_to_batch(self, paths: list[str | Path]) -> int:
         current = self.batch()
@@ -181,16 +193,16 @@ class Services(QObject):
             keys.add(key)
             current.append(str(path.resolve()))
             added += 1
-        self.prefs.setValue("batch/files", current)
+        pref.write_json(self._batch_path, current)
         self.batchChanged.emit()
         return added
 
     def remove_from_batch(self, path: str) -> None:
-        self.prefs.setValue("batch/files", [p for p in self.batch() if p != path])
+        pref.write_json(self._batch_path, [p for p in self.batch() if p != path])
         self.batchChanged.emit()
 
     def clear_batch(self) -> None:
-        self.prefs.setValue("batch/files", [])
+        pref.write_json(self._batch_path, [])
         self.batchChanged.emit()
 
     # ---- TPL/PPL lock (one conversion per application)
