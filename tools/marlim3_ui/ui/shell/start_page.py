@@ -14,8 +14,7 @@
                                               └───────────────────────┘
 
 Pinned files come first and stay when they leave the recent list; the pin is the button at
-the end of a row (or the row's menu). ``DropOverlay`` covers the window while files are
-dragged over it.
+the end of a row (or the row's menu). The drop highlight is ``drop_overlay.py``.
 """
 
 from __future__ import annotations
@@ -23,7 +22,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QDateTime, QEvent, QLocale, QRect, QSize, Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton,
     QSizePolicy, QStyle, QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget,
@@ -179,9 +178,7 @@ class StartPage(Retranslatable, Themed, QWidget):
         return list(self.window_.prefs.get(pref.PINNED_FILES))
 
     def toggle_pin(self, path: str) -> None:
-        pins = self.pinned()
-        self.window_.prefs.set(pref.PINNED_FILES, [p for p in pins if p != path] if path in pins else pins + [path])
-        self.refresh()
+        self.window_.workspace.toggle_pin(self.window_.prefs, path)  # every start page refreshes
 
     def files(self) -> list[tuple[str, bool]]:
         pins = [p for p in self.pinned() if Path(p).exists()]
@@ -277,35 +274,3 @@ class StartPage(Retranslatable, Themed, QWidget):
     def showEvent(self, e) -> None:  # noqa: N802 - Qt API
         self.refresh()
         super().showEvent(e)
-
-
-class DropOverlay(QWidget):
-    """A dashed frame over the window while files are dragged over it."""
-
-    def __init__(self, parent: QWidget):
-        super().__init__(parent)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.hide()
-
-    def cover(self) -> None:
-        self.setGeometry(self.parentWidget().rect())
-        self.raise_()
-        self.show()
-
-    def paintEvent(self, e) -> None:  # noqa: N802 - Qt API
-        t = tokens()
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        backdrop = QColor(t.bg)
-        backdrop.setAlpha(225)  # the page shows through, faintly; the message reads clearly
-        p.fillRect(self.rect(), backdrop)
-        fill = QColor(t.accent)
-        fill.setAlpha(24)
-        p.setBrush(fill)
-        pen = QPen(QColor(t.accent), 2, Qt.DashLine)
-        p.setPen(pen)
-        p.drawRoundedRect(self.rect().adjusted(12, 12, -12, -12), 12, 12)
-        icon = QRect(self.width() // 2 - 20, self.height() // 2 - 44, 40, 40)
-        icons.icon("drop", "accent").paint(p, icon)
-        p.setPen(QColor(t.text))
-        p.drawText(QRect(0, icon.bottom() + 12, self.width(), 30), Qt.AlignHCenter | Qt.AlignTop, tr("start.drop"))

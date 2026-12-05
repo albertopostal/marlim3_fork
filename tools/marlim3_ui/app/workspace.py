@@ -1,5 +1,9 @@
 """Workspace: what is open across the application (windows, recently closed tabs, open documents).
 
+It also keeps the rules that span windows: the recent and pinned files (stored in the
+preferences passed in, so a test's preferences stay its own), the session's paths and the
+tab that already shows a file (``find_tab``).
+
 One per application (``AppContext.workspace``). The windows themselves are widgets; this
 module only keeps the registry and the rules that span windows, so it holds them without
 importing ``QtWidgets``.
@@ -7,9 +11,13 @@ importing ``QtWidgets``.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, Signal
+
+from ..core.jobs import path_key
+from . import preferences as pref
 
 MAX_CLOSED = 20
 
@@ -17,6 +25,7 @@ MAX_CLOSED = 20
 class Workspace(QObject):
     windowsChanged = Signal()
     closedChanged = Signal()
+    recentChanged = Signal()  # recent or pinned files changed (start pages refresh)
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
@@ -59,6 +68,41 @@ class Workspace(QObject):
         self.closed.clear()
         self.controllers.clear()
         self.quitting = False
+
+    # ---- recent and pinned files, the session
+
+    @staticmethod
+    def recent(prefs) -> list[str]:
+        return list(prefs.get(pref.RECENT_FILES))
+
+    def remember(self, prefs, path: Path | str) -> None:
+        path = str(path)
+        prefs.set(pref.RECENT_FILES, ([path] + [p for p in self.recent(prefs) if p != path])[:pref.MAX_RECENT])
+        self.recentChanged.emit()
+
+    def forget(self, prefs, path: str) -> None:
+        prefs.set(pref.RECENT_FILES, [p for p in self.recent(prefs) if p != path])
+        prefs.set(pref.PINNED_FILES, [p for p in prefs.get(pref.PINNED_FILES) if p != path])
+        self.recentChanged.emit()
+
+    def toggle_pin(self, prefs, path: str) -> None:
+        pins = list(prefs.get(pref.PINNED_FILES))
+        prefs.set(pref.PINNED_FILES, [p for p in pins if p != path] if path in pins else pins + [path])
+        self.recentChanged.emit()
+
+    def session_paths(self, windows: list[Any] | None = None) -> list[str]:
+        """The files open in ``windows`` (default: every window), to reopen next time."""
+        return [str(t.path) for w in (self.windows if windows is None else windows)
+                for t in w.documents.all_tabs() if t.path is not None]
+
+    def find_tab(self, path: Path | str) -> tuple[Any, Any] | None:
+        """The window and tab that already show ``path``, in any window."""
+        key = path_key(Path(path))
+        for w in self.windows:
+            for t in w.documents.all_tabs():
+                if t.path is not None and path_key(Path(t.path)) == key:
+                    return w, t
+        return None
 
     # ---- documents
 

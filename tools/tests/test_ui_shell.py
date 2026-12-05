@@ -26,6 +26,7 @@ from marlim3_ui.app import preferences as pref  # noqa: E402
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
 from marlim3_ui.ui import document_tab, icons, main_window, single_instance, theme  # noqa: E402
 from marlim3_ui.ui.main_window import MainWindow, windows  # noqa: E402
+from marlim3_ui.ui.shell.file_menus import fill_demos  # noqa: E402
 from marlim3_ui.ui.services import Services, services  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -1375,7 +1376,7 @@ def test_demos_menu_and_engine_folder_scan(window, tmp_path, monkeypatch):
     demo.mkdir(parents=True)
     (demo / "caso.mr3").write_text('{"sistema": "MULTIFASICO"}')
     monkeypatch.setenv("MARLIM3_DEMOS_DIR", str(tmp_path / "demos"))
-    window._fill_demos()
+    fill_demos(window.demos_menu, window)
     sub = next(a.menu() for a in window.demos_menu.actions() if a.menu())
     assert sub.title() == "caso" and [a.text() for a in sub.actions()] == ["caso.mr3"]
     eng = tmp_path / "engine"
