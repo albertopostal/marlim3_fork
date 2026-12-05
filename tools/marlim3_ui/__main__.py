@@ -45,7 +45,7 @@ def open_request(window, models: list[str], batch: list[str]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="marlim3_ui", description="Marlim 3 desktop interface")
     parser.add_argument("models", nargs="*", metavar="model", help=".mr3 / .json models to open (one tab each)")
-    parser.add_argument("--theme", choices=("dark", "light"), help="override the saved theme")
+    parser.add_argument("--theme", choices=("system", "dark", "light"), help="override the saved theme")
     parser.add_argument("--lang", choices=("pt-BR", "en"), help="override the interface language")
     parser.add_argument("--add-to-batch", nargs="+", metavar="MODEL", help="add models to the batch and open Simulação")
     parser.add_argument("--new-instance", action="store_true",

@@ -389,7 +389,7 @@ reviewed. Sizes are rough estimates for one developer who knows the code.
 | Phase | Content | Done when | Size |
 |---|---|---|---|
 | 0. Safety net and quick wins | Qt tests and ruff in CI; reference screenshots of today's UI; logging and the crash dialog; the quick fixes below. | Qt tests run on every PR; an unhandled exception is logged and shown. | 1 week |
-| 1. Design system | Tokens v2 with the contrast test; bundled fonts and type scale; a style rule for every control class; icon set and glyph removal (in code and translations); chart module and single palette; components; gallery. | No unstyled control class in use; no glyph icons; AA contrast test green. | 2 weeks |
+| 1. Design system | Tokens v2 with the contrast test; type scale (system fonts, by decision); a style rule for every control class; icon set and glyph removal (in code and translations); chart module and single palette; components; gallery. | No unstyled control class in use; no glyph icons; AA contrast test green. | 2 weeks |
 | 2. Application layer | AppContext and composition root; CommandRegistry with generated menus; typed Preferences, user data out of QSettings; TaskManager; language and theme changes as events; translations as JSON. | No module-level mutable state in `ui/` (caches excepted); every command has an id, an icon and a shortcut. | 2 weeks (alongside phase 1 if there are two people) |
 | 3. Shell | Command bar, tab strip with the view switcher, status-bar items, Activity popover, toasts, command palette, responsive Tramo, Séries picker, start page, `MainWindow` split. | Tramo content starts at most 150 px from the top of a 900 px window; the window fits 1366×768 and 1280×720; `MainWindow` under 300 lines. | 2 weeks |
 | 4. Pages | Redesign and view-model for each page: Simulação, Resultados, Ferramentas / Gerador de casos, Preferências, Resumo, and the Texto editor. | No class in `ui/` above 25 methods; 2–3 engineers go from opening a model to editing, running and reading results without help. | 4 weeks |
@@ -434,9 +434,9 @@ Quick fixes for phase 0 (each under a day):
 
 ## 7. Decisions needed
 
-1. Default theme: keep dark, or follow the system with dark as fallback (recommended)?
-2. Icon set: Lucide, Tabler, or redraw the in-house icons in one style?
-3. Bundle Inter and JetBrains Mono (about 1–2 MB), or keep system fonts?
+1. ~~Default theme~~: **decided, follow the system** with dark as fallback.
+2. ~~Icon set~~: **decided, Lucide** (ISC) for actions and states; the in-house domain icons stay.
+3. ~~Fonts~~: **decided, keep system fonts**; nothing is bundled.
 4. Remove the Tramo bar? Acceptance criterion A22 would then be met by the command bar alone.
 5. Is a code-signing certificate available for the Windows installer?
 6. Order: design system first (visible sooner) or application layer first? Recommended: phase 0,
@@ -470,3 +470,35 @@ Left for later phases:
 - Qt's own translations (`qtbase_pt_BR`) are not loaded, so standard dialog buttons are in English
   (phase 2, with the translations).
 - `QSortFilterProxyModel.invalidateFilter()` (Gerador de casos) is deprecated in PySide6 6.12.
+
+### Phase 1: done
+
+Decisions: Lucide icons, system fonts, follow the system theme (dark fallback).
+
+| Item | Where |
+|---|---|
+| Tokens v2 | `ui/design/tokens.py` (no Qt): primitive ramps → semantic roles per theme (`border` is now `separator`) → `Metrics` per density. Every text role 4.5:1 and every edge/status role 3:1 on every background, tested. |
+| Theme modes and density | *Exibir › Tema* and *Preferências › Geral*: Seguir o sistema (default; re-applied when the OS switches), Escuro, Claro; Confortável (32 px controls, 28 px rows) or Compacta (28/24), both scaling with the font size. `--theme system\|dark\|light`. |
+| Type scale | `TYPE_SCALE` (caption, body, strong, title, heading, display) relative to the system font; sentence-case panel titles; tabular digits in tables and trees (`ui/style.py`). |
+| Style rule for every control class | New rules for group boxes, plain-text views, sliders, progress bars, scroll areas and chart views; `test_every_control_class_in_use_has_a_style_rule` opens every page, view and dialog and fails on a class the stylesheet never names. |
+| Icons | Lucide SVGs in `resources/icons/lucide` behind semantic names (`ui/icons.py`); an `SvgIconEngine` renders at the screen's pixel ratio and reads colours at paint time, so icons follow theme switches. No glyph stands in for an icon in code or translations (`test_ui_icons.py` scans both). |
+| Charts | `ui/design/charts.py`: six Okabe–Ito-based colours per theme, each 3:1 on the chart background and ≥ 10 ΔE apart for deuteranopia, protanopia and tritanopia (tested); series 7+ change dash and marker. All four local palettes removed. PNG export at 2×; SVG export drawn by Qt. |
+| Components | `ui/components/`: `button` roles and `SplitButton` (Rodar), `SegmentedControl`, `SearchField` (all six filters), `Switch`, `NumberField`, `IconLabel`, `StatusChip` (spins while running), `EmptyState`, `Breadcrumb` (Edição's path), `Toast` (notices such as *Copiar informações de diagnóstico*). |
+| Gallery | `python -m marlim3_ui.gallery` (live theme, density and font switches; `--save`); the screenshot script adds `<theme>-gallery.png`. |
+
+Bugs found and fixed on the way: SVG chart export failed on every chart (pyqtgraph 0.14's SVG
+exporter cannot read the path data current Qt writes); the PNG export scaled the axis text but not
+the lines; the run chip read "{count} em execução" because a translation key was defined twice
+(now tested: the full tables never redefine a base key).
+
+Measures after phase 1: control classes without a style rule 0; glyphs used as icons 0; lowest text
+contrast 4.6:1 and control edges 3.1:1 in both themes.
+
+Left for later phases:
+
+- Toasts, the command bar and the status-bar items are in the component library; the shell that
+  places them (and the Activity popover) is phase 3.
+- `Switch`, `SegmentedControl` and `NumberField` are ready but not yet used by a page: Preferências
+  and Resultados adopt them in their phase-4 redesign, where their layouts change anyway.
+- An icon placed beside text on a push button sits about 2 px closer than Qt's toolbar spacing.
+

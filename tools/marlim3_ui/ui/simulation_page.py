@@ -23,6 +23,7 @@ from . import icons
 from .launcher import launch
 from .services import services
 from .theme import mono_font, tokens
+from .components.search_field import SearchField
 from .table_tools import TableTools
 from .widgets import FlowLayout, Panel, context_menu
 
@@ -363,8 +364,7 @@ class SimulationPage(QWidget):
         self.log_file.activated.connect(lambda _i: setattr(self, "_log_file_chosen", True))
         self.log_job.activated.connect(lambda _i: setattr(self, "_log_file_chosen", False))
         self._log_file_chosen = False  # keep the user's file; otherwise the preferred log as it appears
-        self.log_filter = QLineEdit(placeholderText=tr("logs.filter"))
-        self.log_filter.setClearButtonEnabled(True)
+        self.log_filter = SearchField(tr("logs.filter"))
         self.log_filter.textChanged.connect(self._refresh_log)
         self.autoscroll = QCheckBox(tr("logs.autoscroll"), checked=True)
         self.open_log_btn = QPushButton(tr("logs.open"))
