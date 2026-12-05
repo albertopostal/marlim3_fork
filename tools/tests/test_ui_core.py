@@ -767,7 +767,7 @@ def test_references_show_the_label_of_the_item_they_point_to():
     assert ref.text == "3 · Cimento" and ref.target.pointer == "/material/1"
     assert r.resolve(doc, "/x/idCorte", 2.0).text == "2 · Corte do poço"
     missing = r.resolve(doc, "/x/idMaterial", 7)
-    assert missing.target is None and missing.text == "7 ⚠"
+    assert missing.target is None and missing.dangling and missing.text == "7"
     assert r.resolve(doc, "/material/0/id", 0) is None  # an item's own id is not a reference
     assert [t.label for t in r.choices(doc, "idMaterial")] == ["Aço", "Cimento"]
 

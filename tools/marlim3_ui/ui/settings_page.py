@@ -18,7 +18,8 @@ from ..core import jobs as jobs_mod
 from ..core import settings as settings_mod
 from ..core.i18n import tr
 from ..core.settings import Engine, Settings
-from . import association, tasks, theme
+from . import association, icons, tasks, theme
+from .components.icon_label import IconLabel
 from .services import services
 
 
@@ -60,11 +61,11 @@ class EngineRow:
         self.default.setChecked(engine.default)
         page.default_group.addButton(self.default)
         self.verify = QPushButton(tr("engine.verify"))
-        self.remove = QPushButton("✕")
+        self.remove = QPushButton()
+        self.remove.setIcon(icons.icon("remove"))
         self.remove.setToolTip(tr("settings.engine.remove"))
         self.remove.setAccessibleName(tr("settings.engine.remove") + " " + engine.name)
-        self.result = QLabel(objectName="muted")
-        self.result.setWordWrap(True)
+        self.result = IconLabel(objectName="muted", wrap=True)
         widgets = (self.name, self.exe, self.browse, self.wsl, self.dist, self.enabled, self.default, self.verify,
                    self.remove)
         for col, w in enumerate(widgets):
@@ -114,10 +115,12 @@ class EngineRow:
         self.result.setText(tr("engine.verifying"))
 
         def done(check: jobs_mod.EngineCheck) -> None:
-            self.result.setText(("✓ " + tr("engine.verified", version=check.version)) if check.ok
-                                else "✕ " + check.message)
+            if check.ok:
+                self.result.set_message("success", tr("engine.verified", version=check.version))
+            else:
+                self.result.set_message("error", check.message)
 
-        tasks.run(lambda: jobs_mod.check_engine(engine), done, lambda e: self.result.setText(f"✕ {e}"))
+        tasks.run(lambda: jobs_mod.check_engine(engine), done, lambda e: self.result.set_message("error", str(e)))
 
     def dispose(self) -> None:
         self.page.default_group.removeButton(self.default)
@@ -189,6 +192,16 @@ class SettingsPage(QWidget):
         self.font_size.currentIndexChanged.connect(self._font_size_changed)
         self.font_size_label = QLabel(tr("settings.fontSize"))
         form.addRow(self.font_size_label, self.font_size)
+        # Theme and density: window preferences too, applied at once
+        self.theme_mode = QComboBox()
+        self.theme_label = QLabel(tr("settings.theme"))
+        form.addRow(self.theme_label, self.theme_mode)
+        self.density = QComboBox()
+        self.density_label = QLabel(tr("settings.density"))
+        form.addRow(self.density_label, self.density)
+        self._fill_appearance()
+        self.theme_mode.currentIndexChanged.connect(self._theme_mode_changed)
+        self.density.currentIndexChanged.connect(self._density_changed)
         lay.addLayout(form)
         self.assoc_btn = QPushButton(tr("menu.associate"))
         self.assoc_btn.clicked.connect(lambda: association.apply(self))
@@ -278,8 +291,7 @@ class SettingsPage(QWidget):
         lay.addWidget(self.mr2_note)
         lay.addStretch(1)
 
-        self.problems = QLabel()
-        self.problems.setWordWrap(True)
+        self.problems = IconLabel(wrap=True)
         outer.addWidget(self.problems)
         outer.addWidget(self.draft_note)
         brow = QHBoxLayout()
@@ -377,7 +389,7 @@ class SettingsPage(QWidget):
 
     def _validate(self) -> list[str]:
         problems = settings_mod.validate(self.value())
-        self.problems.setText("\n".join("⚠ " + p for p in problems))
+        self.problems.set_message("warning", "\n".join(problems))
         self.draft_note.setText(tr("settings.draftPending") if self.svc.has_draft else "")
         return problems
 
@@ -408,6 +420,30 @@ class SettingsPage(QWidget):
         i = self.font_size.findData(current) if current is not None else 0
         self.font_size.setCurrentIndex(max(0, i))
         self.font_size.blockSignals(False)
+
+    def _fill_appearance(self) -> None:
+        """Theme and density choices, in the current language, with the current values selected."""
+        for combo, items, current in (
+            (self.theme_mode, ((theme.SYSTEM, "menu.theme.system"), (theme.DARK, "menu.theme.dark"),
+                               (theme.LIGHT, "menu.theme.light")), theme.mode()),
+            (self.density, ((theme.COMFORTABLE, "settings.density.comfortable"),
+                            (theme.COMPACT, "settings.density.compact")), theme.metrics().density),
+        ):
+            combo.blockSignals(True)
+            combo.clear()
+            for value, key in items:
+                combo.addItem(tr(key), value)
+            combo.setCurrentIndex(max(0, combo.findData(current)))
+            combo.blockSignals(False)
+        self.density.setToolTip(tr("settings.density.note"))
+
+    def _theme_mode_changed(self, _index: int) -> None:
+        if hasattr(self.window_, "set_theme"):
+            self.window_.set_theme(self.theme_mode.currentData())
+
+    def _density_changed(self, _index: int) -> None:
+        if hasattr(self.window_, "set_density"):
+            self.window_.set_density(self.density.currentData())
 
     def _font_size_changed(self, _index: int) -> None:
         points = float(self.font_size.currentData() or 0)  # 0: the default size
@@ -540,6 +576,9 @@ class SettingsPage(QWidget):
         self.scan_btn.setText(tr("settings.engines.scan"))
         self.font_size_label.setText(tr("settings.fontSize"))
         self._fill_font_sizes()
+        self.theme_label.setText(tr("settings.theme"))
+        self.density_label.setText(tr("settings.density"))
+        self._fill_appearance()
         self.confirm_replace.setText(tr("settings.confirmReplace"))
         self.confirm_replace_note.setText(tr("settings.confirmReplace.note"))
 

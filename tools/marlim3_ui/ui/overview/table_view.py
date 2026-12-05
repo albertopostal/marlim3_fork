@@ -19,6 +19,7 @@ from ...core.i18n import tr
 from ...core.jsondoc import Node
 from ...core.presentation import format_cell
 from ..table_tools import TableTools
+from .. import icons
 from ..widgets import HelpCard, Panel, ghost_button, help_tooltip
 
 PAGE_SIZE = 200
@@ -208,6 +209,11 @@ class TableModel(QAbstractTableModel):
             return format_cell(node.to_python())
         if role == POINTER_ROLE:
             return self.pointer_at(r, c)
+        if role == Qt.DecorationRole and not (self.layout.mode == "object" and c == 0):
+            ref = self.reference_at(r, c)
+            if ref is not None and ref.dangling:
+                return icons.status_icon("warning")
+            return None
         if role == Qt.ToolTipRole:
             ptr = self.pointer_at(r, c)
             if ptr is None:
@@ -350,7 +356,7 @@ class TablePanel(Panel):
         self.show_help = None  # callable(): bring Ajuda Contextual into view
         self._refresh_pending = False
 
-        self.up_btn = QPushButton(tr("table.up"))
+        self.up_btn = QPushButton(icons.icon("up-level"), tr("table.up"))
         self.up_btn.clicked.connect(self.go_up)
         self.add_btn = ghost_button("+", tr("table.addRow"))
         self.add_btn.clicked.connect(self.add_row)
@@ -401,8 +407,13 @@ class TablePanel(Panel):
 
         pager = QHBoxLayout()
         self.prev_btn = ghost_button(tr("table.prev"))
+        self.prev_btn.setIcon(icons.icon("collapse-left", "muted", active="text"))
+        self.prev_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.prev_btn.clicked.connect(lambda: self._page(-1))
         self.next_btn = ghost_button(tr("table.next"))
+        self.next_btn.setIcon(icons.icon("collapse-right", "muted", active="text"))
+        self.next_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.next_btn.setLayoutDirection(Qt.RightToLeft)  # the arrow after the word
         self.next_btn.clicked.connect(lambda: self._page(1))
         self.page_label = QLabel(objectName="muted")
         pager.addWidget(self.page_label, 1)

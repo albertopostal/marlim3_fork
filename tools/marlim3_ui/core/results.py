@@ -31,20 +31,21 @@ FAILURE_RES = (
     re.compile(r"[\"']?\bsuccess\b[\"']?\s*[:=]\s*[\"']?\s*false\b", re.IGNORECASE),
 )
 
-#: state → (symbol, colour role, i18n key). Colour is never the only signal.
+#: state → (icon, colour role, i18n key). Colour is never the only signal: the icon (a semantic
+#: name of ``ui/icons.py``) and the text always go with it.
 DISPLAY: dict[str, tuple[str, str, str]] = {
-    "queued": ("◷", "warning", "status.queued"),
-    "preparing": ("◷", "info", "status.preparing"),
-    "running": ("▶", "info", "status.running"),
-    "stopping": ("■", "warning", "status.stopping"),
-    "failed": ("✕", "error", "status.failed"),
-    "completed": ("✓", "success", "status.completed"),
-    "cancelled": ("■", "warning", "status.cancelled"),
-    "absent": ("○", "neutral", "status.absent"),
-    "empty": ("○", "neutral", "status.empty"),
-    "results": ("◈", "warning", "status.results"),
-    "pending": ("◷", "neutral", "status.pending"),
-    "unreconciled": ("⚠", "warning", "status.unreconciled"),
+    "queued": ("queued", "warning", "status.queued"),
+    "preparing": ("preparing", "info", "status.preparing"),
+    "running": ("running", "info", "status.running"),
+    "stopping": ("stopping", "warning", "status.stopping"),
+    "failed": ("failed", "error", "status.failed"),
+    "completed": ("completed", "success", "status.completed"),
+    "cancelled": ("cancelled", "warning", "status.cancelled"),
+    "absent": ("absent", "neutral", "status.absent"),
+    "empty": ("empty", "neutral", "status.empty"),
+    "results": ("results-only", "warning", "status.results"),
+    "pending": ("pending", "neutral", "status.pending"),
+    "unreconciled": ("unreconciled", "warning", "status.unreconciled"),
 }
 
 

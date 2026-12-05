@@ -135,7 +135,7 @@ def test_invalid_json_stays_editable_in_text(window, tmp_path):  # A05
     window.open_path(f)
     view = window.current_tab().text
     assert view.edit.toPlainText() == '{"a": 1, "a": 2}'
-    assert "✕" in view.status.text()
+    assert view.status.kind() == "error"
     view.edit.setPlainText('{"a": 2}')
     view.flush()
     assert window.docs.doc.visual_ok and window.current_tab().tree.proxy.rowCount() == 1

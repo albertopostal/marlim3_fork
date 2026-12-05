@@ -28,8 +28,10 @@ from ...core.icon_layout import ICON_SIZE, layout
 from ...core.schema import detect_language
 from ...core.thermal import format_sig3
 from ...resources import icon_path
+from ..charts import series_color
 from ..plotting import PlotView, export_plot
 from ..theme import tokens
+from ..components.icon_label import IconLabel
 from ..widgets import Panel
 
 pg.setConfigOptions(antialias=True)
@@ -156,7 +158,6 @@ class XYOptions:
 
 
 MAX_CELL_MARKS = 20_000
-_SECTION_COLORS = ("#4c9be8", "#f2b134", "#5cc489", "#e76f8a", "#a98be8", "#3fc1c9", "#e8915c", "#9aa5b1")
 
 
 def _gradient(f: float, start: tuple[int, int, int], end: tuple[int, int, int]) -> QColor:
@@ -204,8 +205,7 @@ class XYPanel(Panel):
         self.message.setWordWrap(True)
         self.message.setAlignment(Qt.AlignCenter)
         self.message.hide()
-        self.issues = QLabel(self.plot)
-        self.issues.setObjectName("muted")
+        self.issues = IconLabel(parent=self.plot, objectName="muted")
         self.issues.hide()
 
         content = QWidget()
@@ -237,7 +237,7 @@ class XYPanel(Panel):
             ax.setTextPen(pg.mkPen(t.muted))
         self.legend.setLabelTextColor(t.muted)
         self.legend.setBrush(pg.mkBrush(QColor(t.raised)))
-        self.legend.setPen(pg.mkPen(t.border))
+        self.legend.setPen(pg.mkPen(t.separator))
         self.rebuild()
 
     def retranslate(self) -> None:
@@ -284,7 +284,7 @@ class XYPanel(Panel):
         o, t = self.options, tokens()
         if o.color == "section":
             ids = stats["sections"]
-            return QColor(_SECTION_COLORS[ids.index(seg.section_id) % len(_SECTION_COLORS)]) \
+            return QColor(series_color(ids.index(seg.section_id))) \
                 if seg.section_id in ids else QColor(t.muted)
         if o.color in ("roughness", "diameter"):
             v = seg.roughness if o.color == "roughness" else seg.inner_diameter
@@ -427,10 +427,9 @@ class XYPanel(Panel):
                 self._add_cell_marks(line)
         diags = prod.diagnostics + serv.diagnostics
         if diags:
-            self.issues.setText("⚠ " + tr("xy.issues", count=len(diags)))
+            self.issues.set_message("warning", tr("xy.issues", count=len(diags)))
             self.issues.setToolTip("<qt>" + "<br>".join(
                 f"<b>{html.escape(jp.display(d.pointer))}</b>: {html.escape(d.message)}" for d in diags[:40]) + "</qt>")
-            self.issues.setStyleSheet(f"color: {t.warning};")
             self.issues.show()
         if not self._curves:
             self._show_message(tr("xy.unavailable"))
@@ -464,7 +463,7 @@ class XYPanel(Panel):
         self._curves[f"{line.line}:cells"] = marks
 
     def export_image(self, path: str) -> None:
-        """PNG or SVG at 1200 × 700 px (full XY and result charts only)."""
+        """SVG at 1200 × 700 px, PNG at twice that (full XY and result charts only)."""
         export_plot(self.plot.getPlotItem(), path)
 
     def _show_message(self, text: str) -> None:

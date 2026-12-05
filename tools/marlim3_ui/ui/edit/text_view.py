@@ -12,13 +12,14 @@ import json
 from PySide6.QtCore import QRegularExpression, QTimer
 from PySide6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextFormat
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QMenu, QPlainTextEdit, QPushButton, QTextEdit, QToolTip, QVBoxLayout, QWidget,
+    QHBoxLayout, QMenu, QPlainTextEdit, QPushButton, QTextEdit, QToolTip, QVBoxLayout, QWidget,
 )
 
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
 from ...core.jsondoc import Node, parse
 from ..theme import mono_font, tokens
+from ..components.icon_label import IconLabel
 from ..widgets import context_menu, help_tooltip
 
 CONSOLIDATE_MS = 350
@@ -108,8 +109,7 @@ class TextView(QWidget):
         self.bar = QWidget()
         bar = QHBoxLayout(self.bar)
         bar.setContentsMargins(8, 4, 8, 0)
-        self.status = QLabel(objectName="muted")
-        self.status.setWordWrap(True)
+        self.status = IconLabel(objectName="muted", wrap=True)
         bar.addWidget(self.status, 1)
         self.take_btn = QPushButton(tr("text.conflict.take"))
         self.keep_btn = QPushButton(tr("text.conflict.keep"))
@@ -214,7 +214,7 @@ class TextView(QWidget):
         self.take_btn.setVisible(on)
         self.keep_btn.setVisible(on)
         if on:
-            self.status.setText("⚠ " + tr("text.conflict"))
+            self.status.set_message("warning", tr("text.conflict"))
         else:
             self._mark_issues()
 
@@ -288,9 +288,9 @@ class TextView(QWidget):
                 line = text.count("\n", 0, first.offset) + 1
                 col = first.offset - (text.rfind("\n", 0, first.offset) + 1) + 1
                 where = f" ({line}:{col})"
-            self.status.setText(f"✕ {first.message}{where} — {tr('text.visualSuspended')}")
+            self.status.set_message("error", f"{first.message}{where} — {tr('text.visualSuspended')}")
         else:
-            self.status.setText("✓ " + tr("text.valid"))
+            self.status.set_message("success", tr("text.valid"))
 
     # ---- hover help and navigation
 

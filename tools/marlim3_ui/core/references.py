@@ -41,10 +41,15 @@ class Reference:
     target: Target | None  # None: no item has this id (dangling)
 
     @property
+    def dangling(self) -> bool:
+        """No item has this id (the UI marks the cell with a warning icon and says why in its tooltip)."""
+        return self.target is None
+
+    @property
     def text(self) -> str:
-        """Cell text: ``2 · Corte do poço``, ``2 ⚠`` when nothing has that id."""
+        """Cell text: ``2 · Corte do poço``; only the id (``2``) when nothing has it."""
         if self.target is None:
-            return f"{_fmt(self.value)} ⚠"
+            return _fmt(self.value)
         return _fmt(self.value) + (SEP + self.target.label if self.target.label else "")
 
 

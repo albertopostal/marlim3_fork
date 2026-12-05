@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSortFilterProxyModel, QStringListModel, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QKeySequence
+from PySide6.QtGui import QGuiApplication, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QFileDialog, QFormLayout, QGroupBox,
     QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QRadioButton,
@@ -24,7 +24,8 @@ from ..core import jsonpointer as jp
 from ..core import study as st
 from ..core.i18n import tr
 from ..core.presentation import format_cell
-from . import tasks
+from . import icons, tasks
+from .components.icon_label import IconLabel
 from .overview.table_view import tsv_escape, tsv_parse
 from .services import services
 from .table_tools import TableTools
@@ -72,7 +73,10 @@ class PathField(QWidget):
         self.edit = QLineEdit()
         self.edit.setClearButtonEnabled(True)
         self.edit.setMinimumWidth(320)
-        self.toggle = QToolButton(text="▾")
+        self.toggle = QToolButton()
+        self.toggle.setIcon(icons.icon("menu", "muted", active="text"))
+        self.toggle.setToolTip(tr("gen.path.all"))
+        self.toggle.setAccessibleName(tr("gen.path.all"))
         self.toggle.setFocusPolicy(Qt.NoFocus)
         self.toggle.clicked.connect(self._toggle_all)
         row.addWidget(self.edit, 1)
@@ -262,7 +266,7 @@ class GeneratorPage(QWidget):
         ll.addWidget(self._inspector(), 2)
 
         buttons = QHBoxLayout()
-        self.generate_btn = QPushButton("▶ " + tr("gen.generate"))
+        self.generate_btn = QPushButton(icons.icon("run", "accent_text"), tr("gen.generate"))
         self.generate_btn.setProperty("role", "primary")
         self.generate_btn.clicked.connect(self.generate)
         self.save_btn = QPushButton(tr("gen.saveConfig"))
@@ -282,8 +286,7 @@ class GeneratorPage(QWidget):
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
-        self.total_label = QLabel()
-        self.total_label.setWordWrap(True)
+        self.total_label = IconLabel(wrap=True)
         rl.addWidget(self.total_label)
         self.preview = QListWidget()  # independent scroll
         context_menu(self.preview, self.build_preview_menu)
@@ -291,8 +294,9 @@ class GeneratorPage(QWidget):
         self.preview.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         rl.addWidget(self.preview, 1)
         nav = QHBoxLayout()
-        self.prev_btn = QPushButton(tr("table.prev"))
-        self.next_btn = QPushButton(tr("table.next"))
+        self.prev_btn = QPushButton(icons.icon("collapse-left"), tr("table.prev"))
+        self.next_btn = QPushButton(icons.icon("collapse-right"), tr("table.next"))
+        self.next_btn.setLayoutDirection(Qt.RightToLeft)  # the arrow after the word
         self.prev_btn.clicked.connect(lambda: self._page(-1))
         self.next_btn.clicked.connect(lambda: self._page(1))
         self.page_label = QLabel(objectName="muted")
@@ -325,7 +329,7 @@ class GeneratorPage(QWidget):
         row = QHBoxLayout()
         row.addWidget(QLabel(tr("gen.path")))
         self._suggest = QStringListModel(self)
-        self.path = PathField(self._suggest)  # ▾ lists every path; typing filters them in place
+        self.path = PathField(self._suggest)  # the arrow button lists every path; typing filters them in place
         self.path.committed.connect(self._path_edited)
         row.addWidget(self.path, 1)
         row.setAlignment(Qt.AlignTop)
@@ -375,9 +379,10 @@ class GeneratorPage(QWidget):
         f.addWidget(self.match_box)
         self.match_box.hide()
 
-        self.seq_toggle = QToolButton(text="▸ " + tr("gen.seq"))
+        self.seq_toggle = QToolButton(text=tr("gen.seq"))
         self.seq_toggle.setCheckable(True)
-        self.seq_toggle.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.seq_toggle.setIcon(icons.icon("collapsed", "muted", active="text"))
+        self.seq_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.seq_toggle.toggled.connect(self._seq_toggled)
         f.addWidget(self.seq_toggle)
         self.seq_box = QWidget()
@@ -455,9 +460,13 @@ class GeneratorPage(QWidget):
         for i, c in enumerate(self.columns):
             name = st.key_name([c["path"]]) if c["path"] else "—"
             tag = "≈" if c["match"] else ""
-            rel = "↔" if i and self._mode() == "mixed" and c["relation"] == "grouped" else ""
-            labels.append(f"{i + 1}. {tag}{name}{(' ' + rel) if rel else ''}")
-        self.grid.setHorizontalHeaderLabels(labels)
+            grouped = bool(i and self._mode() == "mixed" and c["relation"] == "grouped")
+            labels.append((f"{i + 1}. {tag}{name}", grouped))
+        self.grid.setHorizontalHeaderLabels([text for text, _g in labels])
+        for i, (_text, grouped) in enumerate(labels):  # varies together with the column before it
+            item = self.grid.horizontalHeaderItem(i)
+            item.setIcon(icons.icon("link", "accent") if grouped else QIcon())
+            item.setToolTip(tr("gen.rel.grouped") if grouped else "")
 
     def _mode(self) -> str:
         return next(k for k, b in self.mode_buttons.items() if b.isChecked())
@@ -680,7 +689,8 @@ class GeneratorPage(QWidget):
 
     def _seq_toggled(self, on: bool) -> None:
         self.seq_box.setVisible(on)
-        self.seq_toggle.setText(("▾ " if on else "▸ ") + tr("gen.seq"))
+        self.seq_toggle.setIcon(icons.icon("expand" if on else "collapsed", "muted", active="text"))
+        self.seq_toggle.setText(tr("gen.seq"))
 
     def _fill_sequence(self) -> None:
         try:
@@ -837,7 +847,7 @@ class GeneratorPage(QWidget):
             self.page_index = min(self.page_index, pages - 1)
             cases = plan.page(self.page_index * st.PREVIEW_PAGE)
         except st.StudyError as e:
-            self.total_label.setText(f"✕ {e}")
+            self.total_label.set_message("error", str(e))
             self._nav(0)
             return
         self.total_label.setText(tr("gen.total", total=f"{plan.total:,}".replace(",", ".")))

@@ -21,11 +21,12 @@ from ..core import results as results_mod
 from ..core.i18n import tr
 from ..core.jobs import Job
 from ..core.results import read_tail
+from . import icons
 from .edit.views import ProblemsView
 from .services import services
 from .theme import mono_font
 from .table_tools import TableTools
-from .widgets import ghost_button
+from .widgets import icon_button
 
 LOG_TAIL = 64 * 1024
 LOG_SUFFIXES = (".log", ".txt")
@@ -74,9 +75,10 @@ class JobsList(QTreeWidget):
         current = self.selected_id()
         self.clear()
         for job in self.jobs():
-            symbol, _role, key = results_mod.DISPLAY.get(job.state, results_mod.DISPLAY["pending"])
-            item = QTreeWidgetItem([f"{symbol} {tr(key)}", Path(job.input).name, str(job.engine.get("name", "")),
+            name, role, key = results_mod.DISPLAY.get(job.state, results_mod.DISPLAY["pending"])
+            item = QTreeWidgetItem([tr(key), Path(job.input).name, str(job.engine.get("name", "")),
                                     (job.startedAt or "").replace("T", " ")[:19], job.output])
+            item.setIcon(0, icons.icon(name, role))
             item.setData(0, JOB_ROLE, job.id)
             item.setToolTip(1, job.input)
             item.setToolTip(4, job.output)
@@ -203,7 +205,7 @@ class BottomPanel(QFrame):
         corner = QWidget()
         cl = QHBoxLayout(corner)
         cl.setContentsMargins(0, 0, 8, 0)
-        self.close_btn = ghost_button("×", "")
+        self.close_btn = icon_button("close", tr("bottom.close"))
         self.close_btn.clicked.connect(self.closed)
         cl.addWidget(self.close_btn)
         self.tabs.setCornerWidget(corner, Qt.TopRightCorner)

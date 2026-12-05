@@ -47,8 +47,7 @@ from .overview.tree_view import TreePanel
 from .run_controller import RunController
 from .tree_actions import build_menu
 from . import icons
-from .theme import tokens
-from .widgets import Banner, PaneSplitter, ghost_button
+from .widgets import Banner, PaneSplitter, ghost_button, icon_button
 
 VIEWS = ("overview", "table", "summary", "text", "sections")
 VIEW_KEYS = {"overview": "app.tab.overview", "table": "edit.tab.table", "summary": "edit.tab.summary",
@@ -239,10 +238,10 @@ class DocumentTab(QWidget):
         self.panels_menu = QMenu(self.panels_btn)
         self.panels_menu.aboutToShow.connect(self._fill_panels)
         self.panels_btn.setMenu(self.panels_menu)
-        self.panels_btn.setIcon(icons.icon("paineis", color=tokens().text))
+        self.panels_btn.setIcon(icons.icon("panes", "muted", active="text"))
         bl.addWidget(self.panels_btn)
         bl.addSpacing(4)
-        self.more_btn = ghost_button("⋯", "")
+        self.more_btn = icon_button("more", tr("doc.more"))
         self.more_btn.setPopupMode(QToolButton.InstantPopup)
         self.more_menu = QMenu(self.more_btn)
         self.more_menu.aboutToShow.connect(self._fill_more)
@@ -530,7 +529,7 @@ class DocumentTab(QWidget):
             lines.append(f"{issue.pointer or '/'}{where}: {issue.message}")
         text_btn = QPushButton(tr("doc.gotoText"))
         text_btn.clicked.connect(self.open_text)
-        more = ghost_button("⋯", tr("doc.more"))
+        more = icon_button("more", tr("doc.more"))
         more.setPopupMode(QToolButton.InstantPopup)
         more.setMenu(self.file_menu(QMenu(more)))
         self.banner.show_message("error", tr("table.invalidDoc") + "\n" + "\n".join(lines), [text_btn, more])
@@ -568,7 +567,6 @@ class DocumentTab(QWidget):
     def apply_theme(self) -> None:
         self.tree.view.viewport().update()  # domain icons follow the theme
         self.text_tree.view.viewport().update()
-        self.panels_btn.setIcon(icons.icon("paineis", color=tokens().text))
         self.overview.apply_theme()
         self.table.refresh(keep_page=True)
         self.text.apply_theme()

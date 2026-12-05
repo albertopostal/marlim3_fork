@@ -13,7 +13,7 @@ from ...core.jsondoc import Node
 from ...core.presentation import format_cell
 from ..tree_icons import icon_for
 from ..table_tools import TableTools
-from ..widgets import Panel, ghost_button, help_tooltip
+from ..widgets import Panel, ghost_button, help_tooltip, icon_button
 
 POINTER_ROLE = Qt.UserRole + 1
 FILTER_ROLE = Qt.UserRole + 2
@@ -119,6 +119,12 @@ class JsonTreeModel(QAbstractItemModel):
             return preview(item.node)
         if role == Qt.DecorationRole and index.column() == 0 and item.parent is self.root:
             return icon_for(item.key)  # domain icon on the top-level keys
+        if role == Qt.DecorationRole and index.column() == 1 and item.node.kind not in ("object", "array"):
+            ref = self.controller.reference(item.node.pointer, item.node.value)
+            if ref is not None and ref.dangling:
+                from .. import icons
+
+                return icons.status_icon("warning")
         if role == POINTER_ROLE:
             return item.node.pointer
         if role == FILTER_ROLE:
@@ -171,7 +177,7 @@ class TreePanel(Panel):
 
         self.root_btn = ghost_button("/", tr("tree.root"))
         self.root_btn.clicked.connect(lambda: controller.select("", reveal=False))
-        self.collapse_btn = ghost_button("⇤", tr("tree.collapseAll"))
+        self.collapse_btn = icon_button("collapse-all", tr("tree.collapseAll"))
         self.collapse_btn.clicked.connect(self.collapse_all)
         self.add_action(self.root_btn)
         self.add_action(self.collapse_btn)

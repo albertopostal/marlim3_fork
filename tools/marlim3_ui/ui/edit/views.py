@@ -17,8 +17,10 @@ from ...core import summary as summary_mod
 from ...core.i18n import tr
 from ...core.schema import detect_language
 from ...core.thermal import active_materials, format_sig3, section_thermal
+from ..design import charts as chart_design
 from ..theme import tokens
 from .. import icons
+from ..components.icon_label import IconLabel
 from ..table_tools import TableTools
 from ..widgets import LazyRefresh, context_menu
 
@@ -129,11 +131,10 @@ class SectionDrawing(QWidget):
         if rmax <= 0:
             return
         c = QPointF(self.width() / 2, self.height() / 2 + 8)
-        palette = ["#6b7c93", "#a3732f", "#4c9be8", "#5cc489", "#e76f8a", "#a98be8", "#3fc1c9", "#e8915c"]
         for i, r in reversed(list(enumerate(self.radii))):
             rr = r / rmax * size / 2
             p.setPen(QPen(QColor(t.border_strong), 1))
-            color = QColor(palette[i % len(palette)]) if i else QColor(t.sunken)
+            color = QColor(chart_design.color(i - 1, t.name)) if i else QColor(t.sunken)  # the bore, then the layers
             p.setBrush(QBrush(color))
             p.drawEllipse(c, rr, rr)
         p.setPen(QColor(t.text))
@@ -166,7 +167,7 @@ class SectionsView(LazyRefresh, QSplitter):
         self.table.cellClicked.connect(lambda r, _c: self._draw(r))
         self.table.itemActivated.connect(lambda item: self._open(item.row(), item.column()))
         self.tools = TableTools(self.table, "sections", fixed=(0,))
-        self.diag = QLabel(objectName="muted")
+        self.diag = IconLabel(objectName="muted", wrap=True)
         self.diag.setWordWrap(True)
         right = QWidget()
         rl = QVBoxLayout(right)
@@ -225,7 +226,7 @@ class SectionsView(LazyRefresh, QSplitter):
                     item.setToolTip("\n".join(d.message for d in th.diagnostics))
                 self.table.setItem(r, c, item)
             self.table.setCellWidget(r, 0, self._open_button(th.pointer))
-        self.diag.setText("\n".join(f"⚠ {jp.display(d.pointer)}: {d.message}" for d in diags[:20]))
+        self.diag.set_message("warning", "\n".join(f"{jp.display(d.pointer)}: {d.message}" for d in diags[:20]))
         if self._data:
             self.table.selectRow(0)
             self._draw(0)
@@ -241,7 +242,7 @@ class SectionsView(LazyRefresh, QSplitter):
     def _open_button(self, pointer: str) -> QToolButton:
         b = QToolButton()
         b.setObjectName("rowAction")
-        b.setIcon(icons.icon("tabela", color=tokens().text, active=tokens().accent))
+        b.setIcon(icons.icon("table", "text", active="accent"))
         b.setIconSize(QSize(20, 20))
         b.setAutoRaise(True)
         b.setCursor(Qt.PointingHandCursor)
@@ -303,16 +304,17 @@ class ProblemsView(QTreeWidget):
         self.clear()
         issues = self.issues()
         self.count = len(issues)
-        symbols = {"error": "✕", "warning": "⚠", "info": "ℹ"}
         for issue in issues[:2000]:
             item = QTreeWidgetItem([
-                f"{symbols.get(issue.severity, '•')} {tr('problems.sev.' + issue.severity)}",
+                tr("problems.sev." + issue.severity),
                 tr("problems.src." + (issue.source or "syntax")), jp.display(issue.pointer), issue.message])
+            item.setIcon(0, icons.status_icon(issue.severity))
             item.setData(0, Qt.UserRole, issue.pointer)
             item.setData(0, Qt.UserRole + 1, issue.offset)
             self.addTopLevelItem(item)
         if not issues and self.controller.doc is not None:
-            item = QTreeWidgetItem(["✓", "", "", tr("problems.none")])
+            item = QTreeWidgetItem(["", "", "", tr("problems.none")])
+            item.setIcon(0, icons.status_icon("success"))
             item.setFlags(Qt.NoItemFlags)
             self.addTopLevelItem(item)
 

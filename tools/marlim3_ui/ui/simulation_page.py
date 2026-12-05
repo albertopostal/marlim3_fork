@@ -19,6 +19,7 @@ from ..core import results as results_mod
 from ..core.i18n import tr
 from ..core.jobs import Job, path_key
 from ..core.results import LOG_TAIL_BYTES, read_tail
+from . import icons
 from .launcher import launch
 from .services import services
 from .theme import mono_font, tokens
@@ -171,10 +172,10 @@ class SimulationPage(QWidget):
         row.addWidget(self.case_btn)
         f.addRow(tr("sim.case"), row)
         buttons = QHBoxLayout()
-        self.run_btn = QPushButton("▶ " + tr("sim.run"))
+        self.run_btn = QPushButton(icons.icon("run", "accent_text"), tr("sim.run"))
         self.run_btn.setProperty("role", "primary")
         self.run_btn.clicked.connect(self.run_single)
-        self.stop_btn = QPushButton("■ " + tr("sim.stop"))
+        self.stop_btn = QPushButton(icons.icon("stop", "error"), tr("sim.stop"))
         self.stop_btn.clicked.connect(self.stop_single)
         self.single_note = QLabel(objectName="muted")
         self.single_note.setWordWrap(True)
@@ -255,10 +256,10 @@ class SimulationPage(QWidget):
         self.batch_count.setWordWrap(True)
         lay.addWidget(self.batch_count)
         bottom = QHBoxLayout()
-        self.run_batch_btn = QPushButton("▶ " + tr("batch.run"))
+        self.run_batch_btn = QPushButton(icons.icon("run", "accent_text"), tr("batch.run"))
         self.run_batch_btn.setProperty("role", "primary")
         self.run_batch_btn.clicked.connect(self.run_batch)
-        self.stop_batch_btn = QPushButton("■ " + tr("batch.stop"))
+        self.stop_batch_btn = QPushButton(icons.icon("stop", "error"), tr("batch.stop"))
         self.stop_batch_btn.clicked.connect(self.stop_batch)
         self.remove_batch_btn = QPushButton(tr("batch.remove"))
         self.remove_batch_btn.clicked.connect(self._remove_selected)
@@ -402,8 +403,9 @@ class SimulationPage(QWidget):
         self.log_job.blockSignals(True)
         self.log_job.clear()
         for job in self.svc.jobs.visible():
-            symbol, _role, key = results_mod.DISPLAY.get(job.state, results_mod.DISPLAY["pending"])
-            self.log_job.addItem(f"{symbol} {Path(job.input).name} · {job.engine.get('name')} · {tr(key)}", job.id)
+            name, role, key = results_mod.DISPLAY.get(job.state, results_mod.DISPLAY["pending"])
+            self.log_job.addItem(icons.icon(name, role), f"{Path(job.input).name} · {job.engine.get('name')} · {tr(key)}",
+                                 job.id)
         if current is not None:
             i = self.log_job.findData(current)
             if i >= 0:
@@ -475,7 +477,7 @@ class SimulationPage(QWidget):
         self.filter.currentIndexChanged.connect(self._refresh_jobs)
         self.results_btn = QPushButton(tr("sim.openResults"))
         self.results_btn.clicked.connect(self._open_results)
-        self.stop_job_btn = QPushButton("■ " + tr("sim.stop"))
+        self.stop_job_btn = QPushButton(icons.icon("stop", "error"), tr("sim.stop"))
         self.stop_job_btn.clicked.connect(self._stop_job)
         self.recover_btn = QPushButton(tr("run.recover.button"))
         self.recover_btn.clicked.connect(self._recover)
@@ -530,8 +532,8 @@ class SimulationPage(QWidget):
         t = tokens()
         for r, job in enumerate(jobs):
             state = "unreconciled" if job.unreconciled else job.state
-            symbol, role, key = results_mod.DISPLAY.get(state, results_mod.DISPLAY["pending"])
-            cells = [Path(job.input).name, job.engine.get("name", ""), f"{symbol} {tr(key)}", job.output,
+            name, role, key = results_mod.DISPLAY.get(state, results_mod.DISPLAY["pending"])
+            cells = [Path(job.input).name, job.engine.get("name", ""), tr(key), job.output,
                      (job.startedAt or "").replace("T", " ")[:19]]
             for c, text in enumerate(cells):
                 item = QTableWidgetItem(text)
@@ -539,6 +541,7 @@ class SimulationPage(QWidget):
                 item.setToolTip(job.input if c == 0 else text)
                 if c == 2:
                     item.setForeground(QColor(t.status(role)))
+                    item.setIcon(icons.icon(name, role))
                 self.table.setItem(r, c, item)
             if selected is not None and job.id == selected.id:
                 self.table.selectRow(r)
@@ -650,8 +653,8 @@ class SimulationPage(QWidget):
         self.status_panel.set_title(tr("sim.status"))
         for i, key in enumerate(STATUS_FILTERS):
             self.filter.setItemText(i, tr("sim.filter." + key))
-        self.run_btn.setText("▶ " + tr("sim.run"))
-        self.stop_btn.setText("■ " + tr("sim.stop"))
+        self.run_btn.setText(tr("sim.run"))
+        self.stop_btn.setText(tr("sim.stop"))
         self.engines.reload()
         self._refresh_batch()
         self._refresh_jobs()

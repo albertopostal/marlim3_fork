@@ -6,11 +6,28 @@ import pyqtgraph as pg
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 
+from .design import charts as design
 from .plotting import PlotView, UnitAxis
 from .theme import tokens
 
-PALETTE = ("#4c9be8", "#f2b134", "#5cc489", "#e76f8a", "#a98be8", "#3fc1c9", "#e8915c", "#9aa5b1",
-           "#c47fd6", "#7dd3a8", "#f08a5d", "#6c8ebf")
+PEN_STYLES = {"solid": Qt.SolidLine, "dash": Qt.DashLine, "dot": Qt.DotLine, "dashdot": Qt.DashDotLine}
+
+
+def series_style(n: int) -> design.SeriesStyle:
+    """The style of the ``n``-th series in the current theme (``design.charts.series``)."""
+    return design.series(n, tokens().name)
+
+
+def series_color(n: int) -> str:
+    """The colour of the ``n``-th category in the current theme."""
+    return design.color(n, tokens().name)
+
+
+def pen_style(dash: str | bool) -> Qt.PenStyle:
+    """A dash name of ``design.charts.DASHES`` (``True`` means ``"dash"``) as a Qt pen style."""
+    if isinstance(dash, bool):
+        dash = "dash" if dash else "solid"
+    return PEN_STYLES.get(dash, Qt.SolidLine)
 
 
 class MultiAxisPlot(PlotView):
@@ -40,7 +57,7 @@ class MultiAxisPlot(PlotView):
             ax.setTextPen(pg.mkPen(t.muted))
         self.legend.setLabelTextColor(t.muted)
         self.legend.setBrush(pg.mkBrush(t.raised))
-        self.legend.setPen(pg.mkPen(t.border))
+        self.legend.setPen(pg.mkPen(t.separator))
 
     def _sync(self) -> None:
         main = self.getPlotItem().getViewBox()
@@ -91,11 +108,12 @@ class MultiAxisPlot(PlotView):
         self._sync()
         return vb
 
-    def add_curve(self, xs, ys, unit: str, name: str, color: str, dashed: bool = False,
+    def add_curve(self, xs, ys, unit: str, name: str, color: str, dashed: bool | str = False,
                   symbol: str | None = None) -> pg.PlotDataItem:
+        """``dashed``: ``True`` or a dash name (``"dot"``…); colours come from ``series_style``."""
         vb = self.view_for(unit)
-        curve = pg.PlotDataItem(list(xs), list(ys), pen=pg.mkPen(color, width=2,
-                                                                 style=Qt.DashLine if dashed else Qt.SolidLine),
+        curve = pg.PlotDataItem(list(xs), list(ys), pen=pg.mkPen(color, width=design.LINE_WIDTH,
+                                                                 style=pen_style(dashed)),
                                 name=name, connect="finite", symbol=symbol, symbolSize=5,
                                 symbolBrush=color if symbol else None)
         if vb is self.getPlotItem().getViewBox():

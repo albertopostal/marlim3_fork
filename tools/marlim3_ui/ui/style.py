@@ -11,10 +11,10 @@ and the size follows the interface font size.
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QProxyStyle, QStyle
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QHeaderView, QProxyStyle, QStyle, QTableView, QTreeView
 
-from .theme import indicator_px, tokens
+from .theme import indicator_px, metrics, tokens
 
 _SIZE_METRICS = (
     QStyle.PM_IndicatorWidth, QStyle.PM_IndicatorHeight,
@@ -32,6 +32,13 @@ class AppStyle(QProxyStyle):
             return indicator_px()
         return super().pixelMetric(metric, option, widget)
 
+    def polish(self, target):  # noqa: D102 - Qt API: also called with a QApplication or a QPalette
+        if isinstance(target, QTableView):
+            apply_row_height(target)
+        if isinstance(target, (QTableView, QTreeView, QHeaderView)):
+            apply_tabular_figures(target)
+        return super().polish(target)
+
     def drawPrimitive(self, element, option, painter, widget=None) -> None:  # noqa: N802 - Qt API
         if element in _CHECKS:
             _draw_indicator(option, painter, round_box=False)
@@ -41,13 +48,50 @@ class AppStyle(QProxyStyle):
             super().drawPrimitive(element, option, painter, widget)
 
 
+def apply_row_height(view: QAbstractItemView) -> None:
+    """Table rows as tall as the density says (``metrics().row``), unless the view fixed its own."""
+    header = view.verticalHeader() if isinstance(view, QTableView) else None
+    if header is None or header.property("fixedRows") or header.sectionResizeMode(0) == QHeaderView.ResizeToContents:
+        return
+    header.setMinimumSectionSize(min(header.minimumSectionSize(), metrics().row))
+    header.setDefaultSectionSize(metrics().row)
+
+
+TABULAR = "tabularFigures"  # set on the widgets whose font this style gave tabular digits
+
+
+def tabular_font(base: QFont) -> QFont:
+    """``base`` with tabular (fixed-width) digits, so numbers line up in columns."""
+    font = QFont(base)
+    font.setFeature(QFont.Tag("tnum"), 1)
+    return font
+
+
+def apply_tabular_figures(widget) -> None:
+    """Tables, trees and their headers use tabular digits, unless they chose a font of their own (an editor's
+    monospaced one…). ``refresh_tabular_figures`` gives them the new size after a font-size change."""
+    from PySide6.QtCore import Qt
+
+    if widget.testAttribute(Qt.WA_SetFont) and not widget.property(TABULAR):
+        return
+    widget.setFont(tabular_font(QApplication.font(widget)))
+    widget.setProperty(TABULAR, True)
+
+
+def refresh_tabular_figures() -> None:
+    """After ``theme.apply``: the stylesheet style restores the font it saw first, so set the new one again."""
+    for widget in QApplication.allWidgets():
+        if widget.property(TABULAR):
+            widget.setFont(tabular_font(QApplication.font(widget)))
+
+
 def indicator_colors(state) -> tuple[str, str, str | None]:
     """(fill, edge, mark) for an indicator in ``state``; ``mark`` is None when nothing is drawn inside."""
     t = tokens()
     enabled = bool(state & QStyle.State_Enabled)
     marked = bool(state & (QStyle.State_On | QStyle.State_NoChange))
     if not enabled:
-        return (t.border_strong, t.border_strong, t.disabled) if marked else (t.surface, t.border, None)
+        return (t.border_strong, t.border_strong, t.disabled) if marked else (t.surface, t.separator, None)
     if marked:
         return t.accent, t.accent, t.accent_text
     edge = t.accent if state & QStyle.State_MouseOver else t.control_border
