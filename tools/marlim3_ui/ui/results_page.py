@@ -13,7 +13,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea, QSlider, QSplitter,
-    QTableView, QTabWidget, QTreeView, QVBoxLayout, QWidget,
+    QStackedWidget, QTableView, QTabWidget, QTreeView, QVBoxLayout, QWidget,
 )
 
 from .live import Retranslatable, Themed
@@ -30,9 +30,11 @@ from ..app.services import services
 from .components.search_field import SearchField
 from .table_tools import TableTools
 from .components.icon_label import IconLabel
+from .results_parts import OptionsDrawer, ResultsEmpty, swatch
 from .widgets import ElidingComboBox, PaneSplitter, Panel, alive, context_menu
 
 LINES = ("production", "service")
+SERIES_COLOURS = 6  # ``design.charts``: the colours repeat past six, with another dash
 
 
 # ---------------------------------------------------------------- shared pieces
@@ -248,6 +250,12 @@ class ResultsPage(Retranslatable, Themed, QWidget):
         self.tabs.addTab(self.profiles, tr("results.tab.profiles"))
         self.tabs.addTab(self.summary, tr("results.tab.summary"))
         self.tabs.currentChanged.connect(lambda _i: self.update_views())
+        self.empty = ResultsEmpty(self._import_folders, self._import_files)
+        self.empty.foldersChosen.connect(self.add_folders)
+        self.empty.filesChosen.connect(self._add_files)
+        self.views = QStackedWidget()
+        self.views.addWidget(self.empty)
+        self.views.addWidget(self.tabs)
 
         self.cases_panel = Panel(tr("results.cases"))
         self.cases_list = QListWidget()
@@ -273,7 +281,7 @@ class ResultsPage(Retranslatable, Themed, QWidget):
         self.split = QSplitter(Qt.Horizontal)
         self.split.setChildrenCollapsible(False)
         self.split.addWidget(self.cases_panel)
-        self.split.addWidget(self.tabs)
+        self.split.addWidget(self.views)
         self.split.setStretchFactor(0, 1)
         self.split.setStretchFactor(1, 4)
         self.split.setSizes([340, 1100])
@@ -309,10 +317,13 @@ class ResultsPage(Retranslatable, Themed, QWidget):
         if missing and not quiet:
             self.svc.error.emit(tr("results.missingFolder", path=", ".join(map(str, missing))))
         found = 0
+        recent = list(self.svc.prefs.get(pref.RESULTS_RECENT))
         for f in folders:
             if Path(f).is_dir():
                 found += len(self.results.add_folder(Path(f)))
                 self.folder_edit.setText(str(f))
+                recent = [str(f)] + [r for r in recent if r != str(f)]
+        self.svc.prefs.set(pref.RESULTS_RECENT, recent[:pref.MAX_RECENT])
         if not found and not missing and not quiet:
             self.svc.notice.emit(tr("results.noDat"))
         self.cache.clear()
@@ -326,8 +337,11 @@ class ResultsPage(Retranslatable, Themed, QWidget):
         paths, _ = QFileDialog.getOpenFileNames(self, tr("results.importFiles"), self.folder_edit.text(),
                                                 "DAT (*.dat *.DAT)")
         if paths:
-            self.results.add_files([Path(p) for p in paths])
-            self._render_cases()
+            self._add_files([Path(p) for p in paths])
+
+    def _add_files(self, paths: list[Path]) -> None:
+        self.results.add_files(paths)
+        self._render_cases()
 
     def _import_folders(self) -> None:
         dlg = QFileDialog(self, tr("results.importFolder"), self.folder_edit.text() or str(Path.home()))
@@ -372,9 +386,9 @@ class ResultsPage(Retranslatable, Themed, QWidget):
         current = self.cases_list.currentItem().data(Qt.UserRole) if self.cases_list.currentItem() else None
         self.cases_list.clear()
         names = rs.case_names(self.results.cases)
-        for case in self.results.cases:
+        for n, case in enumerate(self.results.cases):
             text = f"{names[rs.case_key(case)]}\n{case.path}\n{tr('results.files', count=len(case.files))}"
-            item = QListWidgetItem(text)
+            item = QListWidgetItem(swatch(n), text)  # the case's colour on the charts when cases are compared
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
             item.setCheckState(Qt.Checked if case.checked else Qt.Unchecked)
             item.setData(Qt.UserRole, rs.case_key(case))
@@ -384,6 +398,9 @@ class ResultsPage(Retranslatable, Themed, QWidget):
                 self.cases_list.setCurrentItem(item)
         self.cases_list.blockSignals(False)
         self.remove_case_btn.setEnabled(bool(self.results.cases))
+        self.views.setCurrentWidget(self.tabs if self.results.cases else self.empty)
+        if not self.results.cases:
+            self.empty.set_recent(self.svc.prefs.get(pref.RESULTS_RECENT))
         if self.results.cases:
             self.cases_hint.setText(tr("results.selectedCount", count=len(self.results.selected()),
                                        total=len(self.results.cases)))
@@ -459,6 +476,11 @@ class ResultsPage(Retranslatable, Themed, QWidget):
     def case_name(self, case: rs.CaseFolder) -> str:
         return rs.case_names(self.results.cases).get(rs.case_key(case), case.path.name)
 
+    def case_index(self, case: rs.CaseFolder) -> int:
+        """The case's place in the list: its colour (``swatch``) when cases are compared."""
+        key = rs.case_key(case)
+        return next((i for i, c in enumerate(self.results.cases) if rs.case_key(c) == key), 0)
+
     def retranslate(self) -> None:
         for b, k in ((self.import_files_btn, "results.importFiles"), (self.import_folder_btn, "results.importFolder"),
                      (self.pick_btn, "results.pick"), (self.refresh_btn, "results.refresh"),
@@ -470,7 +492,7 @@ class ResultsPage(Retranslatable, Themed, QWidget):
         self._render_cases()
 
     def apply_theme(self) -> None:
-        self.update_views()  # the charts restyle themselves; the curves are redrawn in the new colours
+        self._render_cases()  # swatches in the new colours; the charts redraw their curves
 
 
 class _ChartTab(Retranslatable, QWidget):
@@ -489,7 +511,9 @@ class _ChartTab(Retranslatable, QWidget):
         lay.setContentsMargins(0, 8, 0, 0)
         self.status = QLabel(objectName="muted")
         self.status.setWordWrap(True)
-        lay.addWidget(self.status)
+        self.status_row = QHBoxLayout()
+        self.status_row.addWidget(self.status, 1)
+        lay.addLayout(self.status_row)
         self.controls_panel = Panel(tr("results.controls"))
         self.controls_panel.setMinimumWidth(260)
         controls = QWidget()
@@ -542,7 +566,7 @@ class _ChartTab(Retranslatable, QWidget):
         self.options: QVBoxLayout | None = None
         self.options_body: QWidget | None = None
         self.option_labels: list[tuple[QLabel, str]] = []
-        self._fit_options = False  # Opções gets the height of its controls when first shown
+        self.options_drawer: OptionsDrawer | None = None
 
     # ---- Produção / Serviço / Opções
 
@@ -578,9 +602,10 @@ class _ChartTab(Retranslatable, QWidget):
         self.controls_panel.setParent(self)  # kept (unused) so retranslate stays simple
         key = type(self).__name__
         prefs = services().prefs
-        restored = self.panes.restore(prefs.get(pref.PANE_SIZES.of(f"results.{key}")),
-                                      prefs.get(pref.PANE_COLLAPSED.of(f"results.{key}")))
-        self._fit_options = not restored  # sizes the user chose are kept as they are
+        self.panes.restore(prefs.get(pref.PANE_SIZES.of(f"results.{key}")),
+                           prefs.get(pref.PANE_COLLAPSED.of(f"results.{key}")))
+        self.options_drawer = OptionsDrawer(self.panes, "options", self.chart)  # over the chart, when asked
+        self.status_row.addWidget(self.options_drawer.button, 0, Qt.AlignTop)
         self.panes.splitterMoved.connect(lambda *_a: self._save_panes())
         self.panes.collapsedChanged.connect(lambda *_a: self._save_panes())
 
@@ -607,18 +632,6 @@ class _ChartTab(Retranslatable, QWidget):
         self.options.addWidget(self.markers)
         self.options.addStretch(1)
         self.options.addWidget(self.image_btn)
-
-    def showEvent(self, e) -> None:  # noqa: N802 - Qt API
-        super().showEvent(e)
-        if self._fit_options:
-            self._fit_options = False
-            QTimer.singleShot(0, self.fit_options)  # once the panes have their real height
-
-    def fit_options(self) -> None:
-        """Give Opções the height of its controls, as far as the Produção and Serviço panes allow."""
-        if self.panes is not None and alive(self.panes):
-            need = self.options_panel.header.sizeHint().height() + self.options_body.sizeHint().height()
-            self.panes.fit("options", need)
 
     def enabled_lines(self) -> list[str]:
         return [line for line, box in self.boxes.items() if box.variables.selectedItems()]
@@ -652,6 +665,11 @@ class _ChartTab(Retranslatable, QWidget):
     def finish_plots(self) -> None:
         self.plot.finish()
         self.plot2.finish()
+
+    def style(self, n: int, case, k: int, comparing: bool):
+        """Comparing cases, a curve takes its case's colour (the swatch) and its ``k``-th dash within the case;
+        otherwise the ``n``-th series style."""
+        return series_style(self.page.case_index(case) % SERIES_COLOURS + SERIES_COLOURS * k if comparing else n)
 
     def curve_name(self, line: str, parts: list[str]) -> str:
         return " · ".join([tr("xy." + line)] + parts)
@@ -930,7 +948,7 @@ class TrendsView(_ChartTab):
                 if not x_name:
                     xc = ds.columns[xi]  # unit apart, so the axis can switch units (s → h)
                     plot.getPlotItem().setLabel("bottom", dat.variable_name(xc), units=xc.unit or None)
-                for var in wanted:
+                for k, var in enumerate(wanted):
                     yi = ds.column_index(lambda name, v=var: name == v)
                     if yi < 0:
                         continue
@@ -941,7 +959,7 @@ class TrendsView(_ChartTab):
                         parts.append(dat.variable_name(ds.columns[yi]))
                     xs = [r[xi] for r in ds.rows]  # original samples, no temporal interpolation
                     ys = [r[yi] for r in ds.rows]
-                    style = series_style(n)  # past six series the line changes: dashes, then markers
+                    style = self.style(n, match.case, k, comparing)  # past six series: dashes, then markers
                     plot.add_curve(xs, ys, ds.columns[yi].unit, self.curve_name(line, parts), style.color,
                                    dashed="dash" if dashed else style.dash, symbol=self.symbol() or style.symbol)
                     n += 1
@@ -1070,7 +1088,7 @@ class ProfilesView(_ChartTab):
             multiple = len(variables) > 1
             plot = self.target(line)
             dashed = line == "service" and not self.stacked()
-            for var in variables:
+            for k, var in enumerate(variables):
                 yi = ds.column_index(lambda name, v=var: name == v)
                 if yi < 0:
                     continue
@@ -1094,7 +1112,7 @@ class ProfilesView(_ChartTab):
                     parts.append(tr("results.timeUsed", time=f"{t:.1f}", diff=f"{t - wanted_time:+.1f}"))
                 xs = [r[xi] for r in ds.rows]
                 ys = [r[yi] for r in ds.rows]
-                style = series_style(n)  # past six series the line changes: dashes, then markers
+                style = self.style(n, case, k, comparing)  # past six series: dashes, then markers
                 plot.add_curve(xs, ys, ds.columns[yi].unit, self.curve_name(line, parts), style.color,
                                dashed="dash" if dashed else style.dash, symbol=self.symbol() or style.symbol)
                 n += 1
