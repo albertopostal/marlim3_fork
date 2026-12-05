@@ -21,7 +21,7 @@ import marlim3_ui  # noqa: E402
 from marlim3_ui.ui.live import Retranslatable, Themed, broadcast_language, broadcast_theme  # noqa: E402
 
 PACKAGE = Path(marlim3_ui.__file__).resolve().parent
-OWNED = {"self.highlighter"}  # non-widget objects a widget restyles itself
+OWNED = {"self.highlighter", "self.commands"}  # non-widget objects a widget updates itself
 
 
 class Probe(Retranslatable, Themed, QWidget):
@@ -94,3 +94,25 @@ def test_no_hand_written_chains():
                     if target not in ("self", "super()") and target not in OWNED:
                         found.append(f"{path.relative_to(PACKAGE)}:{node.lineno}: {target}.{node.func.attr}()")
     assert not found, "\n".join(found)
+
+
+def test_set_language_switches_qt_strings_and_tells_each_widget_once(qtbot):
+    from PySide6.QtWidgets import QDialogButtonBox
+
+    from marlim3_ui.core import i18n
+    from marlim3_ui.ui import live
+
+    log = []
+    top = Probe("top", log)
+    qtbot.addWidget(top)
+    try:
+        live.set_language("en")
+        assert i18n.language() == "en"
+        box = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        assert {b.text() for b in box.buttons()} == {"Save", "Cancel"}
+        live.set_language("pt-BR")
+        box = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        assert {b.text() for b in box.buttons()} == {"Salvar", "Cancelar"}  # Qt's own translation
+        assert log.count(("lang", "top")) <= 3  # once per switch (and once when the translator is installed)
+    finally:
+        live.set_language(i18n.DEFAULT)

@@ -41,6 +41,16 @@ SEMANTIC: dict[str, str] = {
     "refresh": "refresh-cw", "search": "search", "filter": "funnel", "download": "download", "image": "image",
     "external": "external-link", "undo": "undo-2", "redo": "redo-2", "link": "link-2", "check": "check",
     "table": "table", "settings": "settings",
+    # commands (app/commands.py)
+    "reopen": "history", "new-window": "app-window", "save-as": "file-down", "save-all": "save-all",
+    "reload": "rotate-ccw", "move-window": "square-arrow-out-up-right", "quit": "log-out",
+    "sort": "arrow-down-a-z", "theme-system": "sun-moon", "theme-dark": "moon", "theme-light": "sun",
+    "language": "languages", "explorer": "panel-left", "inspector": "panel-right",
+    "bottom-panel": "panel-bottom", "restore-session": "layers", "full-screen": "maximize",
+    "next": "chevron-right", "previous": "chevron-left", "add-to-batch": "list-plus", "tplppl": "file-output",
+    "reveal": "folder-search", "engine": "cpu", "stop-all": "octagon-x", "logs": "scroll-text",
+    "diagnostics": "clipboard-copy", "about": "circle-help", "close-others": "copy-x",
+    "close-right": "arrow-right-to-line", "demos": "boxes",
     # pages
     "home": "house", "simulation": "list-video", "results": "chart-line", "tools": "wrench",
     "preferences": "sliders-horizontal",

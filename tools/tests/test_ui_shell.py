@@ -124,7 +124,7 @@ def test_unsaved_marker_on_tab_and_title(window, models):
     _edit(tab)
     assert window.documents.is_marked_unsaved(0)
     assert window.windowTitle().startswith("•")
-    assert window.act_save_all.isEnabled()
+    assert window.commands.action("file.saveAll").isEnabled()
     assert tab.save()
     assert window.documents.tabText(0) == "a.mr3"
 
@@ -347,12 +347,12 @@ def test_panel_toggle_follows_in_every_tab_and_new_tabs(window, models, prefs):
     b = window.open_path(models[1])
     b.set_panel_visible("explorer", False)
     assert not a.panel_visible("explorer")
-    assert not window.act_explorer.isChecked()
+    assert not window.commands.action("view.explorer").isChecked()
     c = window.open_path(models[2])
     assert not c.panel_visible("explorer")  # remembered in the preferences
-    window.act_explorer.trigger()
+    window.commands.action("view.explorer").trigger()
     assert all(t.panel_visible("explorer") for t in (a, b, c))
-    window.act_inspector.trigger()
+    window.commands.action("view.inspector").trigger()
     assert not any(t.panel_visible("inspector") for t in (a, b, c))
     assert prefs.value("layout/inspector") in (False, "false")
 
@@ -383,7 +383,7 @@ def test_parse_error_banner_offers_text_and_file_actions(window, tmp_path):
 
 def test_bottom_panel_toggles_and_remembers(window, prefs):
     assert not window.bottom.isVisible()
-    window.act_bottom.trigger()
+    window.commands.action("view.bottom").trigger()
     assert window.bottom.isVisible() and prefs.value("layout/bottom") in (True, "true")
     window.bottom.close_btn.click()
     assert not window.bottom.isVisible()
@@ -1409,13 +1409,14 @@ def test_theme_mode_and_density_from_the_menu_and_preferences(window, qapp):
     from marlim3_ui.ui import theme as theme_mod
 
     page = window.preferences.page
-    assert list(window.theme_actions) == [theme_mod.SYSTEM, theme_mod.DARK, theme_mod.LIGHT]
-    assert [page.theme_mode.itemData(i) for i in range(page.theme_mode.count())] == list(window.theme_actions)
-    window.theme_actions[theme_mod.LIGHT].trigger()
+    modes = [theme_mod.SYSTEM, theme_mod.DARK, theme_mod.LIGHT]
+    theme_actions = {m: window.commands.action(f"view.theme.{m}") for m in modes}
+    assert [page.theme_mode.itemData(i) for i in range(page.theme_mode.count())] == modes
+    theme_actions[theme_mod.LIGHT].trigger()
     assert window.prefs.get(pref.THEME) == theme_mod.LIGHT and theme_mod.tokens().name == theme_mod.LIGHT
     assert page.theme_mode.currentData() == theme_mod.LIGHT  # Preferências follows the menu
     page.theme_mode.setCurrentIndex(page.theme_mode.findData(theme_mod.SYSTEM))
-    assert window.prefs.get(pref.THEME) == theme_mod.SYSTEM and window.theme_actions[theme_mod.SYSTEM].isChecked()
+    assert window.prefs.get(pref.THEME) == theme_mod.SYSTEM and theme_actions[theme_mod.SYSTEM].isChecked()
     assert theme_mod.tokens().name == theme_mod.DARK  # off-screen the system states no scheme
     page.density.setCurrentIndex(page.density.findData(theme_mod.COMPACT))
     assert window.prefs.get(pref.DENSITY) == theme_mod.COMPACT and theme_mod.metrics().density == theme_mod.COMPACT

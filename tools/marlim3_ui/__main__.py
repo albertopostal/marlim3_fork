@@ -57,8 +57,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from .app import preferences as pref
     from .app.context import AppContext, install
-    from .core import i18n
-    from .ui import theme
+    from .ui import live, theme
     from .ui.main_window import MainWindow, windows
 
     app = QApplication(sys.argv[:1])
@@ -79,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     prefs = ctx.prefs  # migrated to the current version when the services start
     theme_name = args.theme or prefs.get(pref.THEME)  # follows the system by default
     theme.apply(app, theme_name, prefs.get(pref.FONT_SIZE), prefs.get(pref.DENSITY))
-    i18n.set_language(args.lang or prefs.get(pref.LANGUAGE))
+    live.set_language(args.lang or prefs.get(pref.LANGUAGE))  # Qt's standard buttons too
     ctx.services.ensure_local_engine()  # first start: the engine in <UI folder>/engine
     window = MainWindow(prefs)
     window.setAttribute(Qt.WA_DeleteOnClose)  # closing it while other windows stay open frees it
