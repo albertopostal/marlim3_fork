@@ -204,9 +204,12 @@ class LayoutMemory(QObject):
         """Tramo changed width class: the split takes the sizes remembered for the new one."""
         if self.prefs is None or new == NARROW:
             return
-        sizes = self.prefs.get(pref.PANE_SIZES.of(self.size_key("overview", new)))
-        if sizes and len(sizes) == 2 and sum(sizes) > 0:
-            self.tab.overview.split.setSizes([int(x) for x in sizes])
+        try:  # read back from an ini file (Windows too) the sizes are strings: "900", not 900
+            sizes = [int(x) for x in self.prefs.get(pref.PANE_SIZES.of(self.size_key("overview", new))) or []]
+        except (TypeError, ValueError):
+            return
+        if len(sizes) == 2 and sum(sizes) > 0:
+            self.tab.overview.split.setSizes(sizes)
 
     def collapsed(self, key: str, collapsed: bool, splitter: str = "") -> None:
         name = next((n for n, (sp, k) in PANEL_KEYS.items() if k == key and sp == splitter), None)

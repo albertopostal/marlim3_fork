@@ -252,6 +252,29 @@ def test_tramo_split_is_remembered_across_narrow_widths(window, qtbot):
     assert a > b  # back to the remembered split
 
 
+def test_back_to_tramo_reads_sizes_saved_as_strings(window, qtbot):
+    """An ini file gives the saved sizes back as strings; going back to Tramo from Tabela on a narrow
+    window (1280 px at 150 %) summed them: TypeError int + str (Windows report)."""
+    from marlim3_ui.app import preferences as pref
+
+    tab = window.open_path(DEMO)
+    window.prefs.settings.setValue(pref.PANE_SIZES.of("overview").name, ["900", "600"])  # as read back from disk
+    window.resize(1100, 700)
+    _settle(qtbot)
+    assert tab.tramo.mode == "narrow"
+    tab.show_view("table")  # Tabela has the width: the wide class
+    tab.show_view("overview")  # and back: narrow again
+    window.resize(1366, 800)  # wide: the split takes the remembered sizes
+    _settle(qtbot)
+    a, b = tab.overview.split.sizes()
+    assert a > b
+    window.prefs.settings.setValue(pref.PANE_SIZES.of("overview").name, ["x", "600"])  # damaged: ignored
+    window.resize(1100, 700)
+    _settle(qtbot)
+    window.resize(1366, 800)
+    _settle(qtbot)
+
+
 def test_series_picker_chips(window, qtbot):
     tab = window.open_path(DEMO)
     _settle(qtbot)
