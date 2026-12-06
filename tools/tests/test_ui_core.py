@@ -432,6 +432,28 @@ def test_far_icons_do_not_move():
     assert icon_layout.layout(pts) == pts
 
 
+def test_icons_move_only_as_far_as_the_overlap_needs():
+    # producaoSimplificado: the gas-lift valve 19 px above the IPR (30 px icons); master1 far above
+    pts = [(90, 396), (90, 219), (90, 377)]
+    out = icon_layout.layout(pts)
+    assert out[:2] == pts[:2]  # no overlap: on the line
+    gx, gy = out[2]
+    offset = gx - 90
+    assert 0 < offset < 10  # was a fixed 20.5 px step
+    assert offset == pytest.approx(-(gy - 377))
+    limit = icon_layout.MAX_OVERLAP * icon_layout.ICON_SIZE ** 2
+    assert icon_layout.overlap_area(gx - 90, gy - 396) == pytest.approx(limit, rel=1e-6)
+    shorter = offset - 0.5  # any less would overlap more than allowed
+    assert icon_layout.overlap_area(shorter, 377 - shorter - 396) > limit
+
+
+def test_blocked_span_of_two_icons():
+    assert icon_layout.blocked(100, 0) is None  # never meet
+    assert icon_layout.blocked(25, 25) is None  # meet, but by less than the limit
+    lo, hi = icon_layout.blocked(0, 0)  # the same spot: blocked around zero
+    assert lo < 0 < hi and hi == pytest.approx(icon_layout.ICON_SIZE * (1 - icon_layout.MAX_OVERLAP ** 0.5))
+
+
 # ---------------------------------------------------------------- results / status
 
 
