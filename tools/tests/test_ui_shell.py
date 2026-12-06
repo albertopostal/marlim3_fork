@@ -33,6 +33,13 @@ REPO = Path(__file__).resolve().parents[2]
 DEMO = REPO / "demos" / "simplifiedProduction" / "producaoSimplificado.mr3"
 
 
+def _folders(window):
+    """Resultados › Pastas e casos (folders added by hand), shown."""
+    page = window.results.folders
+    window.results.workspaces.setCurrentWidget(page)
+    return page
+
+
 @pytest.fixture
 def prefs(tmp_path):
     QStandardPaths.setTestModeEnabled(True)
@@ -671,7 +678,7 @@ def test_results_case_menu(window, tmp_path):
         (root / name).mkdir(parents=True)
         (root / name / "TENDP-1.dat").write_text("Tempo (s);Pressao (bar) F;\n0;10;\n")
     (root / "a.mr3").write_text("{}")
-    page = window.results
+    page = _folders(window)
     page.add_folders([root / "a", root / "b"])
     item = page.cases_list.item(0)
     menu = page.build_case_menu(page.cases_list.visualItemRect(item).center())
@@ -774,7 +781,7 @@ def test_empty_batch_shows_a_drop_zone(window, models):
 
 
 def test_results_controls_sit_beside_the_chart(window):
-    page = window.results
+    page = _folders(window)
     assert page.split.widget(0) is page.cases_panel  # cases (and import) on the left
     assert page.cases_panel.isAncestorOf(page.import_files_btn) and page.cases_panel.isAncestorOf(page.folder_edit)
     assert page.summary.split.widget(1) is page.summary.controls_panel
@@ -792,7 +799,7 @@ def test_results_options_pane_shows_all_its_controls(window, qtbot, tmp_path):
 
     window.resize(1480, 900)
     window.show_page("results")
-    page = window.results
+    page = _folders(window)
     case = tmp_path / "caso"
     case.mkdir()
     (case / "TENDP-1.dat").write_text("# Rotulo = PDG\nTempo (s);Pressao (bar) F;\n0;10;\n60;11;\n")
@@ -823,7 +830,7 @@ def test_results_empty_state_recent_folders_and_swatches(window, tmp_path, prefs
     from marlim3_ui.app import preferences as pref
     from marlim3_ui.ui.results_parts import swatch
 
-    page = window.results
+    page = _folders(window)
     for case in list(page.results.cases):
         page.results.remove(case)
     page._render_cases()
@@ -850,7 +857,7 @@ def test_results_empty_state_recent_folders_and_swatches(window, tmp_path, prefs
 def test_results_line_hint_is_short_and_explained(window, qtbot):
     window.show_page("results")
     qtbot.wait(20)
-    for box in window.results.trends.boxes.values():
+    for box in window.results.folders.trends.boxes.values():
         label = box.count_label
         assert label.text() == main_window.tr("results.noneChosen")
         assert label.toolTip() == main_window.tr("results.noneChosen.tip")
@@ -866,13 +873,13 @@ def test_results_tell_a_model_never_run_from_a_missing_folder(window, models, tm
 
     window.open_path(models[0])  # never run: no job, no output folder yet
     expected = results_mod.output_base(models[0], services().settings.outputDirectory)
-    assert window.results.cases_hint.text() == main_window.tr("results.notRunYet", path=expected)
+    assert window.results.current.cases_hint.text() == main_window.tr("results.notRunYet", path=expected)
     gone = tmp_path / "gone"  # ran once, but its output folder was deleted since
     job = Job("jg", str(models[1]), str(gone), {"id": "a", "name": "A"}, state="completed",
               startedAt="2026-12-01T10:00:00")
     services().jobs.jobs[job.id] = job
     window.open_path(models[1])
-    assert window.results.cases_hint.text() == main_window.tr("results.missingFolder", path=gone)
+    assert window.results.current.cases_hint.text() == main_window.tr("results.missingFolder", path=gone)
     del services().jobs.jobs[job.id]
 
 
