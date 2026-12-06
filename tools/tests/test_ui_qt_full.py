@@ -40,6 +40,13 @@ REPO = Path(__file__).resolve().parents[2]
 DEMO = REPO / "demos" / "simplifiedProduction" / "producaoSimplificado.mr3"
 
 
+def _folders(window):
+    """Resultados › Pastas e casos (folders added by hand), shown."""
+    page = window.results.folders
+    window.results.workspaces.setCurrentWidget(page)
+    return page
+
+
 @pytest.fixture
 def prefs(tmp_path):
     QStandardPaths.setTestModeEnabled(True)
@@ -105,7 +112,7 @@ def test_language_switch_retranslates_every_tab(window, model):
     assert window.activity.buttons["simulation"].toolTip() == "Simulation"
     en = i18n.catalogue("en")  # widgets that used to be reached by hand-written chains hear the event too
     assert tab.inspector.title.text() == en["inspector.title"] and tab.table.title.text() == en["table.title"]
-    assert window.results.cases_panel.title.text() == en["results.cases"]
+    assert window.results.folders.cases_panel.title.text() == en["results.cases"]
     window.set_language("pt-BR")
     assert window.activity.buttons["simulation"].toolTip() == "Simulação"
 
@@ -397,7 +404,7 @@ def _write_case(root: Path, name: str, time_values=(1.5, 3.25)) -> Path:
 def test_results_accumulate_and_plot_trends(window, tmp_path, qtbot):  # A29
     a = _write_case(tmp_path / "res", "a")
     b = _write_case(tmp_path / "res", "b", (2.0,))
-    page = window.results
+    page = _folders(window)
     page.add_folders([a])
     page.add_folders([tmp_path / "res"])
     assert [c.path for c in page.results.cases] == [a, b]
@@ -412,7 +419,7 @@ def test_results_accumulate_and_plot_trends(window, tmp_path, qtbot):  # A29
 def test_profiles_nearest_instant_and_stale_responses(window, tmp_path, qtbot, monkeypatch):  # A31, A32
     a = _write_case(tmp_path / "res", "a", (1.5, 3.25))
     b = _write_case(tmp_path / "res", "b", (2.0,))
-    page = window.results
+    page = _folders(window)
     page.add_folders([a, b])
     window.show_page("results")
     page.tabs.setCurrentWidget(page.profiles)
@@ -438,7 +445,7 @@ def test_profiles_nearest_instant_and_stale_responses(window, tmp_path, qtbot, m
 
 def test_summary_metrics(window, tmp_path, qtbot):
     a = _write_case(tmp_path / "res", "a")
-    page = window.results
+    page = _folders(window)
     page.add_folders([a])
     page.tabs.setCurrentWidget(page.summary)
     page.update_views()
@@ -466,7 +473,7 @@ def _choose_first(qtbot, box):
 def test_trends_plot_production_and_service_together_or_stacked(window, tmp_path, qtbot):
     a = _write_case(tmp_path / "res", "a")
     _write_service(a)
-    page = window.results
+    page = _folders(window)
     page.add_folders([a])
     window.show_page("results")
     page.tabs.setCurrentWidget(page.trends)
@@ -494,7 +501,7 @@ def test_trends_plot_production_and_service_together_or_stacked(window, tmp_path
 def test_profiles_both_lines_share_the_time_slider(window, tmp_path, qtbot):
     a = _write_case(tmp_path / "res", "a", (1.5, 3.25))
     _write_service(a)  # service has only t=1.5
-    page = window.results
+    page = _folders(window)
     page.add_folders([a])
     window.show_page("results")
     page.tabs.setCurrentWidget(page.profiles)
@@ -641,7 +648,7 @@ def test_export_refuses_open_model(window, model):
 def test_trend_lines_filter_and_markers(window, tmp_path, qtbot):
     a = _write_case(tmp_path / "res", "a")
     _write_service(a)
-    page = window.results
+    page = _folders(window)
     page.add_folders([a])
     window.show_page("results")
     page.tabs.setCurrentWidget(page.trends)

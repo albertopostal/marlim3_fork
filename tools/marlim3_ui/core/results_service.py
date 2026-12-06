@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import math
 import os
 import threading
 from collections import OrderedDict
@@ -234,6 +235,40 @@ class ProfileCache:
 
     def __len__(self) -> int:
         return len(self._data)
+
+
+def profile_ranges(path: Path) -> dict[str, tuple[float, float]]:
+    """Minimum and maximum of each column of a PERFIS file over all its instants (the whole run)."""
+    ds = dat.read(path)
+    out: dict[str, tuple[float, float]] = {}
+    for j, col in enumerate(ds.columns):
+        values = [r[j] for r in ds.rows if j < len(r) and math.isfinite(r[j])]
+        if values:
+            out[col.name] = (min(values), max(values))
+    return out
+
+
+class ProfileRanges:
+    """``profile_ranges`` per file, read once (again when the file changes)."""
+
+    def __init__(self) -> None:
+        self._data: dict[tuple[Any, ...], dict[str, tuple[float, float]]] = {}
+        self._lock = threading.Lock()
+
+    def get(self, path: Path) -> dict[str, tuple[float, float]]:
+        try:
+            mtime = os.stat(path).st_mtime_ns
+        except OSError:
+            return {}
+        key = (_key(path), mtime)
+        with self._lock:
+            if key in self._data:
+                return self._data[key]
+        ranges = profile_ranges(path)
+        with self._lock:
+            self._data = {k: v for k, v in self._data.items() if k[0] != key[0]}  # older versions of the file
+            self._data[key] = ranges
+        return ranges
 
 
 def index_profiles(files: list[Path]) -> dict[str, dat.ProfileIndex]:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
@@ -126,6 +128,22 @@ class MultiAxisPlot(Themed, PlotView):
         if self.log_y:
             curve.setLogMode(False, True)
         return curve
+
+    def fix_y(self, ranges: dict[str, tuple[float, float]]) -> None:
+        """Hold each unit's Y axis at ``ranges[unit]`` (min, max), padded a little, instead of fitting the
+        curves shown. On a log axis only positive ranges can be held."""
+        for unit, (lo, hi) in ranges.items():
+            vb = self._views.get(unit)
+            if vb is None or not (math.isfinite(lo) and math.isfinite(hi)):
+                continue
+            if self.log_y:
+                if lo <= 0:
+                    continue
+                lo, hi = math.log10(lo), math.log10(hi)
+            if hi <= lo:
+                lo, hi = lo - 0.5, hi + 0.5
+            vb.disableAutoRange(pg.ViewBox.YAxis)
+            vb.setYRange(lo, hi, padding=0.05)
 
     def finish(self) -> None:
         for vb in self._extra:

@@ -344,8 +344,10 @@ class TplPplBox(QGroupBox):
         dlg.setFileMode(QFileDialog.FileMode.Directory)
         dlg.setOption(QFileDialog.Option.ShowDirsOnly, True)
         dlg.setOption(QFileDialog.Option.DontUseNativeDialog, True)
-        for view in dlg.findChildren((QListView, QTreeView)):
-            view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        # one type per call: PySide6 6.11 no longer takes a tuple of types (TypeError on Windows)
+        for kind in (QListView, QTreeView):
+            for view in dlg.findChildren(kind):
+                view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         if dlg.exec():
             keys = {f.casefold() for f in self.folders}
             for f in dlg.selectedFiles():

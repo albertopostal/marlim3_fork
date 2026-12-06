@@ -16,11 +16,12 @@ no longer in memory).
 from __future__ import annotations
 
 import html
+import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QSizePolicy, QToolTip, QWidget
 
@@ -33,7 +34,8 @@ from .. import icons
 from ..components.icon_label import IconLabel
 from ..overview.xy_view import TIP_MS, _renderer  # the XY's symbol cache: the same drawings
 from ..theme import tokens
-from ..widgets import LazyRefresh, icon_button
+from ..services import services
+from ..widgets import LazyRefresh, alive, icon_button
 
 HEIGHT = 36  # the whole strip: tick labels above, the line and its symbols below
 TICKS_H = 12
@@ -151,6 +153,7 @@ class TimelineCanvas(QWidget):
         self.setFixedHeight(HEIGHT)
         self.timeline = tl.Timeline(None)
         self.run: RunMark | None = None
+        self.cursor_time: float | None = None  # an instant marked on the line (the Perfis instant)
         self.message = ""  # shown on the line when there is nothing to draw
         self.summary = ""  # tooltip of the line away from the symbols
         self.view = (0.0, 1.0)  # visible time window
@@ -172,6 +175,11 @@ class TimelineCanvas(QWidget):
     def set_run(self, run: RunMark | None) -> None:
         if run != self.run:
             self.run = run
+            self.update()
+
+    def set_cursor(self, time: float | None) -> None:
+        if time != self.cursor_time:
+            self.cursor_time = time
             self.update()
 
     def full_span(self) -> float:
@@ -289,6 +297,10 @@ class TimelineCanvas(QWidget):
                     p.fillRect(QRectF(x0, LINE_Y - 2.5, max(1.0, x1 - x0), 5), QColor(t.accent))
         for i, m in enumerate(self.markers):
             draw_marker(self, p, m, self.hover == i)
+        if self.cursor_time is not None:  # the Perfis instant, dashed over everything
+            x = self.x_at(self.cursor_time)
+            p.setPen(QPen(QColor(tokens().text), 1.5, Qt.PenStyle.DashLine))
+            p.drawLine(QPointF(x, 0), QPointF(x, HEIGHT))
         p.end()
 
     # ---- interaction
@@ -455,13 +467,52 @@ def draw_marker(canvas: TimelineCanvas, p: QPainter, m: Marker, hovered: bool) -
         p.drawText(badge, Qt.AlignmentFlag.AlignCenter, str(len(m.items)))
 
 
+class StaticModel(QObject):
+    """A model read from its file, for a timeline that only shows it (Resultados › Pastas e casos):
+    what ``TimelineBar`` asks of a document controller, and nothing to edit."""
+
+    changed = Signal()
+
+    def __init__(self, parent: QObject | None = None):
+        super().__init__(parent)
+        self.path: Path | None = None
+        self.value = None
+        self.visual_ok = True
+
+    @property
+    def has_document(self) -> bool:
+        return self.value is not None
+
+    @property
+    def doc(self) -> StaticModel:
+        return self
+
+    def load(self, path: Path | None) -> None:
+        """The model at ``path`` (``None``: none); unreadable files show as no model."""
+        if path == self.path:
+            return
+        self.path = path
+        try:
+            self.value = json.loads(path.read_text(encoding="utf-8")) if path is not None else None
+        except (OSError, ValueError):
+            self.value = None
+        self.changed.emit()
+
+    def select(self, pointer: str, reveal: bool = True) -> None:
+        """Nothing to select: the model is not open here."""
+
+
 class TimelineBar(Retranslatable, Themed, LazyRefresh, QFrame):
     """The strip at the top of a model tab: the line, the run of the case at its right, fit."""
 
     def __init__(self, controller, runs=None, parent: QWidget | None = None):
+        """``controller``: the model (a ``DocumentController``, the window's active document, or a
+        ``StaticModel``). ``runs``: whose run to follow: a ``RunController``, or a callable giving the
+        object with ``current_job()`` to ask now (the current tab's, a result folder's job)."""
         super().__init__(parent, objectName="timelineBar")
         self.controller = controller
         self.runs = runs
+        self._runs_of = runs if callable(runs) and not hasattr(runs, "current_job") else (lambda: runs)
         self.canvas = TimelineCanvas()
         self.canvas.activated.connect(lambda ptr: self.controller.select(ptr, reveal=True))
         self.progress = IconLabel(objectName="muted")
@@ -478,10 +529,13 @@ class TimelineBar(Retranslatable, Themed, LazyRefresh, QFrame):
         self._run_timer = QTimer(self, singleShot=True, interval=THROTTLE_MS)
         self._run_timer.timeout.connect(self.update_run)
         controller.changed.connect(self.request_refresh)
-        if runs is not None:
-            runs.jobsChanged.connect(self.update_run)
+        if hasattr(controller, "activeChanged"):  # the window's active document: another tab
+            controller.activeChanged.connect(self.request_refresh)
+        svc = services()
+        svc.jobsChanged.connect(lambda _job: self.update_run())
+        svc.jobOutput.connect(self._output)
+        if hasattr(runs, "statusChanged"):
             runs.statusChanged.connect(self.update_run)
-            runs.svc.jobOutput.connect(self._output)
 
     def retranslate(self) -> None:
         self.fit_btn.setToolTip(tr("timeline.fit"))
@@ -518,13 +572,16 @@ class TimelineBar(Retranslatable, Themed, LazyRefresh, QFrame):
             self._run_timer.start()
 
     def update_run(self) -> None:
-        job = self.runs.current_job() if self.runs is not None else None
+        if not alive(self):
+            return
+        runs = self._runs_of()
+        job = runs.current_job() if runs is not None else None
         if job is None:
             self._job_id = None
             self._show_run(None)
             return
         self._job_id = job.id
-        tail = self.runs.jobs.tail(job.id, "stdout")
+        tail = services().jobs.tail(job.id, "stdout")
         # not in memory (a run of an earlier session): the end of its stdout.log
         final = self.canvas.timeline.final_time
         reached = (tl.last_time(tail, final) if tail
