@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from ..app import preferences as pref
 from ..core.i18n import tr
 from . import icons
-from .overview.responsive import MEDIUM, NARROW, WIDE
+from .overview.responsive import NARROW
 from .widgets import PaneSplitter, ghost_button, icon_button
 
 VIEWS = ("overview", "table", "summary", "text", "sections")
@@ -197,9 +197,8 @@ class LayoutMemory(QObject):
                 self.prefs.set(pref.PANE_SIZES.of(self.size_key(name)), sp.sizes())
 
     def size_key(self, name: str, mode: str | None = None) -> str:
-        tramo = self._tramo()
-        mode = mode or (tramo.mode if tramo is not None else WIDE)
-        return f"{name}.{mode}" if name == "overview" and mode == MEDIUM else name
+        """Where a splitter's sizes are kept: one entry per splitter (Tramo has a single two-column class)."""
+        return name
 
     def layout_changed(self, old: str, new: str) -> None:
         """Tramo changed width class: the split takes the sizes remembered for the new one."""

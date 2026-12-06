@@ -201,32 +201,21 @@ def test_window_minimum_is_1024_by_640_and_it_fits_small_laptops(window, qtbot):
 def test_width_classes():
     from marlim3_ui.ui.overview import responsive as r
 
-    assert r.width_class(1920) == r.WIDE and r.width_class(1600) == r.WIDE
-    assert r.width_class(1599) == r.MEDIUM and r.width_class(1200) == r.MEDIUM
+    assert r.width_class(1920) == r.WIDE and r.width_class(1200) == r.WIDE
     assert r.width_class(1199) == r.NARROW
 
 
-def test_medium_width_moves_ajuda_contextual_to_a_drawer(window, qtbot):
-    window.resize(1700, 900)
+def test_ajuda_contextual_stays_below_arvore_and_edicao_at_medium_widths(window, qtbot):
     tab = window.open_path(DEMO)
-    _settle(qtbot)
-    assert tab.tramo.mode == "wide" and not tab.work.is_detached("help")
-    window.resize(1366, 800)
-    _settle(qtbot)
-    drawer, rail = tab.tramo.drawer, tab.overview.rail
-    assert tab.tramo.mode == "medium" and tab.work.is_detached("help")
-    assert not drawer.isVisible() and rail.isVisible()
-    rail.click()
-    assert drawer.isVisible() and not rail.isVisible()
-    assert window.commands.action("view.inspector").isChecked()
-    qtbot.keyClick(drawer, Qt.Key_Escape)
-    assert not drawer.isVisible() and rail.isVisible()
-    tab.show_view("table")  # Tabela has the width: Ajuda Contextual back in place
-    assert not tab.work.is_detached("help") and tab.inspector.parent() is tab.work
-    tab.show_view("overview")
-    window.resize(1700, 900)
-    _settle(qtbot)
-    assert not tab.work.is_detached("help") and tab.work.count() == 2
+    for width in (1700, 1366, 1200):  # was a drawer over Edição between 1200 and 1599 px
+        window.resize(width, 900)
+        _settle(qtbot)
+        assert tab.tramo.mode == "wide" and not tab.work.is_detached("help"), width
+        assert tab.inspector.parent() is tab.work and tab.inspector.isVisible(), width
+        help_top = tab.inspector.mapTo(window, tab.inspector.rect().topLeft()).y()
+        table = tab.table.mapTo(window, tab.table.rect().bottomLeft())
+        assert help_top >= table.y(), width  # below Edição, not over it
+        assert tab.inspector.mapTo(window, tab.inspector.rect().topLeft()).x() < table.x() + 10, width
 
 
 def test_narrow_width_shows_the_columns_as_tabs(window, qtbot):
@@ -243,7 +232,7 @@ def test_narrow_width_shows_the_columns_as_tabs(window, qtbot):
     assert ov.columns.isHidden() and not ov.full.isHidden() and not ov.slot.isHidden()
 
 
-def test_tramo_split_is_remembered_per_width_class(window, qtbot):
+def test_tramo_split_is_remembered_across_narrow_widths(window, qtbot):
     from marlim3_ui.app import preferences as pref
 
     tab = window.open_path(DEMO)
@@ -252,17 +241,15 @@ def test_tramo_split_is_remembered_per_width_class(window, qtbot):
     tab.overview.split.setSizes([900, 600])
     tab.memory.save()
     wide = window.prefs.get(pref.PANE_SIZES.of("overview"))
+    assert wide[0] > wide[1]
+    window.resize(1100, 800)  # one column at a time: nothing saved
+    _settle(qtbot)
+    tab.memory.save()
+    assert window.prefs.get(pref.PANE_SIZES.of("overview")) == wide
     window.resize(1366, 800)
     _settle(qtbot)
-    tab.overview.split.setSizes([400, 800])
-    tab.memory.save()
-    assert window.prefs.get(pref.PANE_SIZES.of("overview")) == wide  # the wide sizes are kept
-    medium = window.prefs.get(pref.PANE_SIZES.of("overview.medium"))
-    assert medium[0] < medium[1]
-    window.resize(1700, 900)
-    _settle(qtbot)
     a, b = tab.overview.split.sizes()
-    assert a > b  # back to the wide split
+    assert a > b  # back to the remembered split
 
 
 def test_series_picker_chips(window, qtbot):

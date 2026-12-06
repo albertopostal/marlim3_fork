@@ -16,7 +16,7 @@ import math
 import pyqtgraph as pg
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QGraphicsObject, QLabel, QToolTip, QVBoxLayout, QWidget
@@ -39,6 +39,7 @@ pg.setConfigOptions(antialias=True)
 
 _RENDERERS: dict[str, QSvgRenderer | None] = {}
 HIT_PX = 7.0
+TIP_MS = 3_600_000  # tooltips stay until the pointer moves away (Qt's default hides them after a few seconds)
 
 
 def _renderer(file_name: str | None) -> QSvgRenderer | None:
@@ -69,6 +70,12 @@ def _fmt(v, unit: str = "") -> str:
     return f"{text} {unit}".strip()
 
 
+def show_tip(plot, scene_pos: QPointF, text: str) -> None:
+    """A tooltip that stays until the pointer leaves what it describes (no expiry after a few seconds)."""
+    view = plot.mapFromScene(scene_pos)
+    QToolTip.showText(plot.mapToGlobal(view), text, plot, QRect(), TIP_MS)
+
+
 def _tip(rows: list[tuple[str, str]], extra: str | None = None) -> str:
     body = "".join(
         f"<tr><td style='padding-right:10px;opacity:.7'>{html.escape(k)}</td><td>{html.escape(v)}</td></tr>"
@@ -97,7 +104,9 @@ class AccessoryIcon(QGraphicsObject):
             (tr("xy.tooltip.position"),
              f"{tr('xy.production') if a.line == geometry.PRODUCTION else tr('xy.service')} · s = {_fmt(a.s, 'm')}"),
         ]
-        self.setToolTip(_tip([("", title)] + rows, f"{tr('xy.tooltip.requested')}: {_compact(a.requested)}"))
+        # shown by the panel as the pointer moves (``XYPanel._on_mouse_moved``), not by Qt's item tooltip,
+        # which expires after a few seconds
+        self.tip = _tip([("", title)] + rows, f"{tr('xy.tooltip.requested')}: {_compact(a.requested)}")
 
     def boundingRect(self) -> QRectF:
         h = ICON_SIZE / 2 + 3
@@ -281,7 +290,14 @@ class XYPanel(Retranslatable, Themed, Panel):
         self._relayout_timer = QTimer(self, singleShot=True, interval=0)
         self._relayout_timer.timeout.connect(self.relayout_icons)
         self.vb.sigRangeChanged.connect(lambda *_: self._relayout_timer.start())
-        self.vb.sigResized.connect(lambda *_: self._relayout_timer.start())
+        # a resize refits while the view follows the model, else only moves the symbols
+        self.vb.sigResized.connect(
+            lambda *_: (self._fit_timer if self._auto_fit and self._curves else self._relayout_timer).start())
+        # Until the user zooms or pans, the view keeps fitting the geometry and the symbols (resizes too).
+        self._auto_fit = True
+        self._fit_timer = QTimer(self, singleShot=True, interval=0)
+        self._fit_timer.timeout.connect(self.fit)
+        self.vb.sigRangeChangedManually.connect(lambda *_: setattr(self, "_auto_fit", False))
         self.plot.scene().sigMouseMoved.connect(self._on_mouse_moved)
         self.plot.scene().sigMouseClicked.connect(self._on_mouse_clicked)
 
@@ -447,7 +463,7 @@ class XYPanel(Retranslatable, Themed, Panel):
             self.plot.addItem(icon, ignoreBounds=True)
             self.icons.append(icon)
         if self._needs_autorange and self._curves:
-            self.vb.autoRange(padding=0.08)
+            self.fit()
             self._needs_autorange = False
         self._mark_selection(c.selection)
         self._place_overlays()
@@ -540,13 +556,15 @@ class XYPanel(Retranslatable, Themed, Panel):
                 best, best_d = seg, d
         return best
 
-    def _icon_at(self, scene_pos: QPointF) -> bool:
-        return any(isinstance(i, AccessoryIcon) for i in self.plot.scene().items(scene_pos))
+    def _icon_under(self, scene_pos: QPointF) -> AccessoryIcon | None:
+        return next((i for i in self.plot.scene().items(scene_pos) if isinstance(i, AccessoryIcon)), None)
 
     def _on_mouse_moved(self, scene_pos: QPointF) -> None:
-        if not self._curves or self._icon_at(scene_pos):
+        icon = self._icon_under(scene_pos)
+        if icon is not None:
+            show_tip(self.plot, scene_pos, icon.tip)
             return
-        seg = self._nearest_segment(scene_pos)
+        seg = self._nearest_segment(scene_pos) if self._curves else None
         if seg is None:
             QToolTip.hideText()
             return
@@ -560,15 +578,13 @@ class XYPanel(Retranslatable, Themed, Panel):
             (tr("xy.tooltip.section"), _fmt(seg.section_id)),
             (tr("xy.tooltip.length"), _fmt(seg.length, "m")),
         ]
-        view = self.plot.mapFromScene(scene_pos)
-        text = _tip(rows, f"{tr('xy.tooltip.requested')}: {_compact(seg.config, 400)}")
-        QToolTip.showText(self.plot.mapToGlobal(view), text, self.plot)
+        show_tip(self.plot, scene_pos, _tip(rows, f"{tr('xy.tooltip.requested')}: {_compact(seg.config, 400)}"))
 
     def _on_mouse_clicked(self, ev) -> None:
         if ev.isAccepted() or ev.button() != Qt.MouseButton.LeftButton:
             return
         pos = ev.scenePos()
-        if self._icon_at(pos):
+        if self._icon_under(pos) is not None:
             return
         seg = self._nearest_segment(pos)
         if seg is not None:
@@ -579,8 +595,12 @@ class XYPanel(Retranslatable, Themed, Panel):
             self.fit()  # double-click on empty space: fit
 
     def fit(self) -> None:
+        """The whole geometry and every symbol in view (a symbol pushed off a line by its neighbours too)."""
+        self._auto_fit = True
         self.vb.enableAutoRange()
         self.vb.autoRange(padding=0.08)
+        fit_icons(self)
+
 
     def pointer_at(self, scene_pos: QPointF) -> str | None:
         """The equipment or duct under the pointer, if any."""
@@ -611,3 +631,29 @@ def _dist_point_segment(p, a, b) -> float:
         return math.hypot(px - ax, py - ay)
     t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
     return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def fit_icons(panel: XYPanel) -> None:
+    """Widen the range until no symbol sticks out of the plot. Symbols keep their size in pixels, so
+    widening moves them relative to the lines: a few rounds settle it."""
+    half = ICON_SIZE / 2 + 4  # the symbol, its selection ring and a margin
+    for _ in range(6):
+        panel.relayout_icons()
+        area = panel.vb.sceneBoundingRect()
+        if not panel.icons or area.width() <= 2 * half or area.height() <= 2 * half:
+            return
+        xs: list[float] = [i.scenePos().x() for i in panel.icons]
+        ys: list[float] = [i.scenePos().y() for i in panel.icons]
+        left = max(0.0, area.left() - (min(xs) - half))
+        right = max(0.0, max(xs) + half - area.right())
+        top = max(0.0, area.top() - (min(ys) - half))
+        bottom = max(0.0, max(ys) + half - area.bottom())
+        if left + right + top + bottom < 0.5:
+            return
+        (x0, x1), (y0, y1) = panel.vb.viewRange()
+        sx = (x1 - x0) / max(1.0, area.width() - left - right)  # view units per pixel once widened
+        sy = (y1 - y0) / max(1.0, area.height() - top - bottom)
+        if panel.vb.state["yInverted"]:
+            top, bottom = bottom, top
+        panel.vb.setRange(xRange=(x0 - left * sx, x1 + right * sx), yRange=(y0 - bottom * sy, y1 + top * sy),
+                         padding=0)

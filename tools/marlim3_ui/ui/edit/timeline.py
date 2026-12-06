@@ -7,7 +7,7 @@ with a count. Hovering a symbol shows at once (no tooltip delay) the whole sched
 object in it, the rows of the hovered change marked; a click selects the object. The wheel
 zooms the time axis around the pointer, Shift+wheel or a drag pans it, a double click fits.
 
-While the case runs, the time the engine has reached (``Tempo=`` on its standard output) fills
+While the case runs, the time the engine has reached (read from its standard output) fills
 the line up to a mark, and the time and percentage show at the right; after the run the mark
 stays where it stopped, with the outcome (read from the run's ``stdout.log`` when its output is
 no longer in memory).
@@ -20,7 +20,7 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QSizePolicy, QToolTip, QWidget
 
@@ -31,7 +31,7 @@ from ...core.i18n import tr
 from ...core.schema import detect_language
 from .. import icons
 from ..components.icon_label import IconLabel
-from ..overview.xy_view import _renderer  # the XY's symbol cache: the same drawings
+from ..overview.xy_view import TIP_MS, _renderer  # the XY's symbol cache: the same drawings
 from ..theme import tokens
 from ..widgets import LazyRefresh, icon_button
 
@@ -309,7 +309,7 @@ class TimelineCanvas(QWidget):
             self.update()
         text = self.tooltip_at(pos)
         if text:  # at once, not after the usual tooltip delay
-            QToolTip.showText(e.globalPosition().toPoint(), text, self)
+            QToolTip.showText(e.globalPosition().toPoint(), text, self, QRect(), TIP_MS)  # until the pointer moves
         else:
             QToolTip.hideText()
         self.setCursor(Qt.CursorShape.PointingHandCursor if h is not None else Qt.CursorShape.ArrowCursor)
@@ -526,7 +526,9 @@ class TimelineBar(Retranslatable, Themed, LazyRefresh, QFrame):
         self._job_id = job.id
         tail = self.runs.jobs.tail(job.id, "stdout")
         # not in memory (a run of an earlier session): the end of its stdout.log
-        reached = tl.last_time(tail) if tail else tl.last_time_in_file(Path(job.output) / STDOUT_LOG)
+        final = self.canvas.timeline.final_time
+        reached = (tl.last_time(tail, final) if tail
+                   else tl.last_time_in_file(Path(job.output) / STDOUT_LOG, final))
         if not results_mod.is_active(job.state) and reached is None:
             self._show_run(None)
             return

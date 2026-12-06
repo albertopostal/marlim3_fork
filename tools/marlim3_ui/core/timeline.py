@@ -11,7 +11,9 @@ output requests (profiles and trends) and the ``*_reserva`` keys, which the engi
 left out.
 
 ``last_time`` reads the simulated time from the engine's standard output (in memory while the
-run goes, then in the run's ``stdout.log``): the solver prints ``Tempo= <s>`` after each time step.
+run goes, then in the run's ``stdout.log``): the transient loop prints ``<step>  <time> <dt> …``
+after each step (with screen output, ``tela``) or ``<pct> % da simulacao alcancado`` every 5 %;
+the 2D and porous solvers print ``Tempo= <time>``.
 """
 
 from __future__ import annotations
@@ -159,22 +161,36 @@ def changes_near(track: Track, start: float, end: float) -> list[Change]:
 
 # ---------------------------------------------------------------- run progress
 
-_TIME_LINE = re.compile(r"^[ \t]*tempo[ \t]*=[ \t]*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)",
-                        re.IGNORECASE | re.MULTILINE)
+_NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
+# What the engine prints as it advances (one alternative per form; the last line that matches wins):
+#   step    the transient loop with screen output (``tela``): "<step>  <time> <dt> [variables]"
+#   percent the transient loop without it, every 5 %: "<pct> % da simulacao alcancado"
+#   tempo   the 2D and porous solvers: "Tempo= <time>"
+_PROGRESS_LINE = re.compile(
+    rf"^(?:(?P<step>\d+)  (?P<stime>{_NUMBER}) {_NUMBER}"
+    rf"|[ \t]*(?P<pct>{_NUMBER}) % da simula[cç][aã]o alcan[cç]ado"
+    rf"|[ \t]*tempo[ \t]*=[ \t]*(?P<ttime>{_NUMBER}))",
+    re.IGNORECASE | re.MULTILINE)
 SCAN_BYTES = 64 * 1024
 
 
-def last_time(text: str) -> float | None:
-    """The last simulated time the engine printed (``Tempo= 1234.5``), or ``None``.
+def last_time(text: str, final: float | None = None) -> float | None:
+    """The last simulated time the engine printed, or ``None``.
 
-    Only complete lines count: a number cut by the end of a chunk would read short."""
+    A percentage needs ``final`` (``tempoFinal``) to become a time. Only complete lines count:
+    a number cut by the end of a chunk would read short."""
     end = text.rfind("\n")
     if end < 0:
         return None
     found: float | None = None
-    for m in _TIME_LINE.finditer(text, max(0, end - SCAN_BYTES), end):
+    for m in _PROGRESS_LINE.finditer(text, max(0, end - SCAN_BYTES), end):
         try:
-            value = float(m.group(1))
+            if m.group("pct") is not None:
+                if final is None:
+                    continue
+                value = float(m.group("pct")) / 100.0 * final
+            else:
+                value = float(m.group("stime") if m.group("step") is not None else m.group("ttime"))
         except ValueError:
             continue
         if math.isfinite(value):
@@ -182,7 +198,7 @@ def last_time(text: str) -> float | None:
     return found
 
 
-def last_time_in_file(path: Path) -> float | None:
+def last_time_in_file(path: Path, final: float | None = None) -> float | None:
     """``last_time`` over the end of a log file (the engine's ``stdout.log``); ``None`` when unreadable."""
     try:
         with open(path, "rb") as f:
@@ -192,7 +208,7 @@ def last_time_in_file(path: Path) -> float | None:
             data = f.read()
     except OSError:
         return None
-    return last_time(data.decode("utf-8", "replace"))
+    return last_time(data.decode("utf-8", "replace"), final)
 
 
 def fraction(time: float | None, final: float | None) -> float | None:

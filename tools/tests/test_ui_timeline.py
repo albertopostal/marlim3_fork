@@ -76,6 +76,17 @@ def test_demo_has_the_expected_changes():
     assert tl.changes_near(master, 7050, 7100) == [master.changes[0]]
 
 
+def test_last_time_reads_the_transient_loop_output():
+    # with screen output (tela): "<step>  <time> <dt> [variables]" after each step, CRLF on Windows
+    out = "Lendo arquivo\r\n1  0.5 0.5 12.3 4\r\n2  1.5 1 12.1 4\r\n3  2.5 1"
+    assert tl.last_time(out) == 1.5  # the last line is not finished yet
+    # without it: a percentage every 5 %, which needs the final time
+    pct = "5 % da simulacao alcancado\n10.0002 % da simulacao alcancado\n"
+    assert tl.last_time(pct, 50000) == pytest.approx(5000.1)
+    assert tl.last_time(pct) is None
+    assert tl.last_time("2020 10 5\n12 abc\n") is None  # numbers, but not the step line
+
+
 def test_last_time_reads_complete_engine_lines():
     out = "Tempo= 12.5\nResiduo= 1; norma0= 2\nTempo= 1.25e3\n////\nTempo= 99"
     assert tl.last_time(out) == 1250.0  # the last line is not finished yet
@@ -287,9 +298,8 @@ if "-h" in args:
     sys.exit(0)
 opt = dict(zip(args[::2], args[1::2]))
 open(opt["-o"], "w").write("ok\\n")
-for t in (100, 12500.5, 25000):
-    print("Tempo= %s" % t)
-    print("Residuo= 1; norma0= 0")
+for k, t in enumerate((100, 12500.5, 25000), 1):  # the transient loop with screen output (tela)
+    sys.stdout.write("%d  %s 0.5 12.3 4\\r\\n" % (k, t))
     sys.stdout.flush()
     time.sleep(0.3)
 time.sleep(float(os.environ.get("FAKE_SLEEP", "1.5")))
