@@ -415,6 +415,10 @@ QFrame#panel {{ background: {t.surface}; border: none; border-radius: 8px; }}
 QFrame#panelHeader {{ background: transparent; border: none; border-bottom: 1px solid {t.separator};
                       border-top-left-radius: 8px; border-top-right-radius: 8px; }}
 QLabel#panelTitle {{ color: {t.muted}; {type_font("strong")} }}
+QToolButton#paneReveal {{ background: {t.raised}; border: 1px solid {t.border_strong}; border-radius: 11px;
+                          padding: 0; }}
+QToolButton#paneReveal:hover {{ background: {t.accent}; border-color: {t.accent}; }}
+QToolButton#paneReveal:focus {{ border: 2px solid {t.accent}; }}
 QLabel#caption {{ color: {t.muted}; {type_font("caption")} }}
 QFrame#helpCard {{ background: {t.raised}; border: none; border-radius: 8px; }}
 QLabel#helpLabel {{ color: {t.muted}; }}

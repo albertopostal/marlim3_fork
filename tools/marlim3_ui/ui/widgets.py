@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import html
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QPainter, QPalette
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QScrollArea, QSizePolicy, QSplitter, QStyle,
-    QStyleOptionComboBox, QStylePainter, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
+    QStackedWidget, QStyleOptionComboBox, QStylePainter, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
 )
 
 from .live import Retranslatable
@@ -165,7 +165,7 @@ class Panel(QFrame):
     # Set by ``PaneSplitter.add_pane`` on the panels it holds.
     collapse_btn: QToolButton
     collapsed: bool
-    rail: QWidget
+    rail: QToolButton  # the small button that shows the pane again once hidden
 
     def __init__(self, title: str, parent: QWidget | None = None):
         super().__init__(parent)
@@ -475,48 +475,47 @@ class LazyRefresh:
 # ---------------------------------------------------------------- collapsible panes
 
 QWIDGETSIZE_MAX = (1 << 24) - 1
-RAIL_WIDTH = 28
+REVEAL_SIZE = 22  # the button that shows a hidden pane again
+REVEAL_GAP = 4
 
 
-class _Rail(QToolButton):
-    """A collapsed pane of a horizontal splitter: a thin strip with its title written vertically."""
+class _Reveal(QToolButton):
+    """A hidden pane: a small round button over the edge of the pane that took its place; a click shows
+    the pane again. It lives on that neighbour (never in the splitter, which would take it as a pane)."""
 
-    def __init__(self, parent: QWidget | None = None):
-        super().__init__(parent)
-        self.setObjectName("paneRail")
+    def __init__(self) -> None:
+        super().__init__(None)
+        self.setObjectName("paneReveal")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedWidth(RAIL_WIDTH)
-        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
-
-    def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
-        return QSize(RAIL_WIDTH, self.fontMetrics().horizontalAdvance(self.text()) + 32)
-
-    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt API
-        return QSize(RAIL_WIDTH, 40)
-
-    def paintEvent(self, e) -> None:  # noqa: N802 - Qt API
-        super().paintEvent(e)
-        p = QPainter(self)
-        p.setPen(self.palette().color(self.foregroundRole()))
-        p.translate(0, self.height())
-        p.rotate(-90)
-        side = 14
-        _chevron("collapsed").paint(p, QRect(10, (self.width() - side) // 2, side, side))  # rotated with the text
-        p.drawText(QRect(10 + side + 6, 0, self.height() - side - 22, self.width()),
-                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text())
+        self.setFixedSize(REVEAL_SIZE, REVEAL_SIZE)
+        self.setIconSize(QSize(14, 14))
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.hide()
 
 
-Rail = _Rail  # also the edge that opens a drawer
+def _shown(splitter: QSplitter, indices: range | None = None) -> list[QWidget]:
+    """The widgets of ``splitter`` that are not hidden, in order (or those at ``indices``)."""
+    out = []
+    for j in indices if indices is not None else range(splitter.count()):
+        w = splitter.widget(j)
+        if w is not None and not w.isHidden():
+            out.append(w)
+    return out
+
+
+def _visible_children(w: QWidget, besides: QWidget | None = None) -> list[QWidget]:
+    return [c for c in w.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly)
+            if c is not besides and not c.isHidden() and not c.isWindow() and not isinstance(c, _Reveal)]
 
 
 class PaneSplitter(QSplitter):
-    """Splitter whose :class:`Panel` children collapse to their header (or to a rail) and back.
+    """Splitter whose :class:`Panel` children hide and come back.
 
-    Each pane gets a chevron in its header. A collapsed pane of a vertical
-    splitter keeps only its header; in a horizontal splitter it becomes a
-    narrow strip with the title, a click on it expands the pane again. The
-    size a pane had is restored when it expands. ``state``/``restore`` save
-    sizes and collapsed panes (sizes of collapsed panes are the remembered ones).
+    Each pane gets a chevron in its header. A hidden pane gives its space to the other panes, and a
+    small button over the edge of its neighbour shows it again (with the size it had). When every
+    pane of the splitter is hidden, the splitter hides too, with the widgets around it that held
+    nothing else, up to a splitter that gives the space to its other side. ``state``/``restore``
+    save sizes and hidden panes (sizes of hidden panes are the remembered ones).
     """
 
     collapsedChanged = Signal(str, bool)
@@ -527,8 +526,9 @@ class PaneSplitter(QSplitter):
         self.setHandleWidth(6)
         self.panes: dict[str, Panel] = {}
         self._saved: dict[str, int] = {}
-        self._mins: dict[str, QSize] = {}
         self._detached: dict[str, tuple[int, list[int], bool]] = {}  # key -> index, sizes, collapsed
+        self._gone: list[QWidget] = []  # what this splitter hid because all its panes are: itself first
+        self._hosts: set[QWidget] = set()  # widgets carrying reveal buttons (resizes move the buttons)
 
     @property
     def horizontal(self) -> bool:
@@ -546,12 +546,9 @@ class PaneSplitter(QSplitter):
         btn.clicked.connect(lambda: self.set_collapsed(key, not self.is_collapsed(key)))
         panel.add_action(btn)
         panel.collapse_btn = btn
-        if self.horizontal:
-            rail = _Rail(panel)
-            rail.clicked.connect(lambda: self.set_collapsed(key, False))
-            panel.layout().addWidget(rail)
-            rail.hide()
-            panel.rail = rail
+        reveal = _Reveal()
+        reveal.clicked.connect(lambda: self.set_collapsed(key, False))
+        panel.rail = reveal
         panel.collapsed = False
         self.panes[key] = panel
         self.refresh_labels()
@@ -571,12 +568,14 @@ class PaneSplitter(QSplitter):
         p = self.panes[key]
         if key not in self._detached:
             self._detached[key] = (self.indexOf(p), self.state()["sizes"], p.collapsed)
-            if p.collapsed:  # undo the collapsed look: shown elsewhere, it is open or hidden as a whole
+            if p.collapsed:  # shown elsewhere, it is open or hidden as a whole
                 self.set_collapsed(key, False)
                 self._detached[key] = (*self._detached[key][:2], True)
             p.setParent(None)
             p.collapsed = True
+            p.rail.hide()
             self.refresh_labels()  # its toggle now closes the drawer
+            self._reflow()
         return p
 
     def attach(self, key: str) -> None:
@@ -587,6 +586,7 @@ class PaneSplitter(QSplitter):
         p.collapsed = False
         self.insertWidget(index, p)
         p.show()
+        self._reflow()
         self.restore(sizes, [k for k, q in self.panes.items() if q.collapsed] + ([key] if collapsed else []))
         self.collapsedChanged.emit(key, p.collapsed)  # the drawer's state is gone: tell the toggles
 
@@ -594,8 +594,8 @@ class PaneSplitter(QSplitter):
         p = self.panes[key]
         if p.collapsed == on:
             return
+        p.collapsed = on
         if key in self._detached:
-            p.collapsed = on
             self.collapsedChanged.emit(key, on)
             return
         i = self.indexOf(p)
@@ -603,43 +603,17 @@ class PaneSplitter(QSplitter):
             sizes = self.sizes()
             if sizes[i] > 0:
                 self._saved[key] = sizes[i]
-            self._mins[key] = p.minimumSize()
-            p.frame.hide()
-            p.setMinimumSize(0, 0)
-            if self.horizontal:
-                p.header.hide()
-                p.rail.show()
-                p.setMaximumWidth(RAIL_WIDTH)
-            else:
-                p.setMaximumHeight(p.header.sizeHint().height())
+            p.hide()  # the other panes take the space
+            self._reflow()
         else:
-            p.frame.show()
-            p.header.show()
-            if self.horizontal:
-                p.rail.hide()
-            p.setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX)
-            p.setMinimumSize(self._mins.pop(key, QSize(0, 0)))
-        p.collapsed = on
-        if on:
-            self._shrink(i, RAIL_WIDTH if self.horizontal else p.header.sizeHint().height())
-        else:
+            p.show()
+            self._reflow()
             self._give_back(i, self._saved.get(key))
         self.refresh_labels()
         self.collapsedChanged.emit(key, on)
 
     def _open_others(self, i: int) -> list[int]:
-        return [j for j in range(self.count()) if j != i and not getattr(self.widget(j), "collapsed", False)]
-
-    def _shrink(self, i: int, target: int) -> None:
-        """The collapsed pane keeps ``target`` pixels; the largest open pane gets the rest now."""
-        sizes = self.sizes()
-        others = self._open_others(i)
-        if sum(sizes) <= 0 or not others:
-            return
-        j = max(others, key=lambda j: sizes[j])
-        sizes[j] += max(0, sizes[i] - target)
-        sizes[i] = target
-        self.setSizes(sizes)
+        return [j for j in range(self.count()) if j != i and (w := self.widget(j)) is not None and not w.isHidden()]
 
     def _give_back(self, i: int, want: int | None) -> None:
         sizes = self.sizes()
@@ -660,10 +634,117 @@ class PaneSplitter(QSplitter):
                 break
         self.setSizes(sizes)
 
+    # ---- hiding the splitter itself, and the reveal buttons
+
+    def _reflow(self) -> None:
+        """Hide this splitter when nothing in it is shown (and show it back), then place the buttons."""
+        empty = self.count() > 0 and not _shown(self)
+        if empty and not self._gone:
+            chain: list[QWidget] = [self]
+            w: QWidget = self
+            parent = w.parentWidget()
+            while (parent is not None and not isinstance(parent, (QSplitter, QStackedWidget))
+                   and not parent.isWindow() and not _visible_children(parent, besides=w)):
+                w, parent = parent, parent.parentWidget()
+                chain.append(w)
+            if not isinstance(parent, QSplitter):  # no splitter to take the space: hide only this one
+                chain = [self]
+            for g in chain:
+                g.hide()
+            self._gone = chain
+        elif not empty and self._gone:
+            for g in reversed(self._gone):
+                g.show()
+            self._gone = []
+        outer = self.parentWidget()
+        if isinstance(outer, PaneSplitter):
+            outer._reflow()
+        self.place_reveals()
+
+    def event(self, e) -> bool:
+        if e.type() == QEvent.Type.ParentChange and self._gone:  # moved (Tramo ↔ Tabela): start again there
+            for g in self._gone[1:]:
+                g.show()
+            self._gone = [self]
+            QTimer.singleShot(0, self._reflow)
+        return super().event(e)
+
+    def _beside(self, splitter: QSplitter, w: QWidget) -> tuple[QWidget | None, str]:
+        """The shown widget of ``splitter`` next to ``w``, and which of its edges faces ``w``."""
+        i = splitter.indexOf(w)
+        after = _shown(splitter, range(i + 1, splitter.count()))
+        if after:
+            return after[0], "start"
+        before = _shown(splitter, range(i - 1, -1, -1))
+        return (before[0], "end") if before else (None, "start")
+
+    @staticmethod
+    def _leaf(w: QWidget, edge: str) -> QWidget:
+        """A widget that can carry the button: not a splitter (it would take the button as a pane)."""
+        while isinstance(w, QSplitter):
+            shown = _shown(w)
+            if not shown:
+                break
+            w = shown[0] if edge == "start" else shown[-1]
+        return w
+
+    def place_reveals(self) -> None:
+        """Each hidden pane's button over the edge of the widget that took its place."""
+        groups: dict[tuple[int, str, bool], tuple[QWidget, list[QToolButton]]] = {}
+        for key, p in self.panes.items():
+            reveal = p.rail
+            if not p.collapsed or key in self._detached:
+                reveal.hide()
+                continue
+            splitter: QSplitter = self
+            w: QWidget = p
+            if self._gone:  # the whole splitter is hidden: the edge of what took its space
+                w = self._gone[-1]
+                parent = w.parentWidget()
+                splitter = parent if isinstance(parent, QSplitter) else self
+            beside, edge = self._beside(splitter, w) if splitter.indexOf(w) >= 0 else (None, "start")
+            if beside is None and self._gone:
+                beside = w.parentWidget()
+            if beside is None:
+                reveal.hide()
+                continue
+            host = self._leaf(beside, edge)
+            if reveal.parentWidget() is not host:
+                reveal.setParent(host)
+            if host not in self._hosts:
+                host.installEventFilter(self)
+                self._hosts.add(host)
+            horizontal = splitter.orientation() == Qt.Orientation.Horizontal
+            groups.setdefault((id(host), edge, horizontal), (host, []))[1].append(reveal)
+            icon = ("collapsed" if edge == "start" else "collapse-left") if horizontal else (
+                "expand" if edge == "start" else "collapse")
+            reveal.setIcon(_chevron(icon))
+            reveal.setProperty("icon", icon)
+        for (_h, edge, horizontal), (host, buttons) in groups.items():
+            span = len(buttons) * REVEAL_SIZE + (len(buttons) - 1) * REVEAL_GAP
+            for n, reveal in enumerate(buttons):
+                along = n * (REVEAL_SIZE + REVEAL_GAP)
+                if horizontal:
+                    x = 0 if edge == "start" else host.width() - REVEAL_SIZE
+                    y = (host.height() - span) // 2 + along
+                else:
+                    x = (host.width() - span) // 2 + along
+                    y = 0 if edge == "start" else host.height() - REVEAL_SIZE
+                reveal.move(x, y)
+                reveal.show()
+                reveal.raise_()
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802 - Qt API
+        if e.type() in (QEvent.Type.Resize, QEvent.Type.Show) and obj in self._hosts:
+            self.place_reveals()
+        return False
+
     def refresh_labels(self) -> None:
         for p in self.panes.values():
             name = p.raw_title
             first = self.indexOf(p) == 0
+            p.rail.setToolTip(tr("panel.expand", name=name))
+            p.rail.setAccessibleName(tr("panel.expand", name=name))
             if any(q is p for k, q in self.panes.items() if k in self._detached):
                 p.collapse_btn.setIcon(_chevron("close"))
                 p.collapse_btn.setProperty("icon", "close")
@@ -673,16 +754,12 @@ class PaneSplitter(QSplitter):
             if self.horizontal:
                 name_ = "collapse-left" if first else "collapse-right"
             else:
-                name_ = "expand" if p.collapsed else "collapse"
+                name_ = "collapse"
             p.collapse_btn.setIcon(_chevron(name_))
             p.collapse_btn.setProperty("icon", name_)
-            tip = tr("panel.expand" if p.collapsed else "panel.collapse", name=name)
+            tip = tr("panel.collapse", name=name)
             p.collapse_btn.setToolTip(tip)
             p.collapse_btn.setAccessibleName(tip)
-            if self.horizontal:
-                p.rail.setText(name)
-                p.rail.setToolTip(tr("panel.expand", name=name))
-                p.rail.setAccessibleName(tr("panel.expand", name=name))
 
     def state(self) -> dict:
         if self._detached:  # what it was before, so a detached pane changes nothing saved
@@ -696,22 +773,20 @@ class PaneSplitter(QSplitter):
         return {"sizes": sizes, "collapsed": [k for k, p in self.panes.items() if p.collapsed]}
 
     def restore(self, sizes, collapsed) -> bool:
-        """Apply saved sizes and collapsed panes; True when the sizes were usable."""
+        """Apply saved sizes and hidden panes; True when the sizes were usable."""
         try:
             sizes = [int(s) for s in (sizes or [])]
         except (TypeError, ValueError):
             sizes = []
         usable = len(sizes) == self.count() and sum(sizes) > 0
         if usable:
-            self.setSizes(sizes)
             for key, p in self.panes.items():
                 self._saved[key] = sizes[self.indexOf(p)]
         for key in self.panes:
             if key not in self._detached:  # a pane in a drawer keeps its own state
                 self.set_collapsed(key, key in (collapsed or []))
-        for p in self.panes.values():  # sizes above may predate the collapse
-            if p.collapsed:
-                self._shrink(self.indexOf(p), RAIL_WIDTH if self.horizontal else p.header.sizeHint().height())
+        if usable:
+            self.setSizes(sizes)
         return usable
 
     def fit(self, key: str, size: int) -> None:

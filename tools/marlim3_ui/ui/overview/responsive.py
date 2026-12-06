@@ -3,15 +3,15 @@
 =============  ===============================================================================
 window width   layout
 =============  ===============================================================================
-≥ 1600 px      three columns: XY + Ambiente │ Árvore + Edição │ (Ajuda Contextual below them)
-1200–1599 px   Ajuda Contextual leaves the workbench for a drawer that slides over the right
-               edge; a rail on the edge (and the ▥ menu, Ctrl+Alt+B) opens it
+≥ 1200 px      two columns: XY + Ambiente │ Árvore + Edição, with Ajuda Contextual below them
 < 1200 px      the two columns become tabs: "Gráfico" (XY + Ambiente) and "Modelo" (workbench)
 =============  ===============================================================================
 
-The width classes apply while the workbench is in Tramo; Tabela shows it at full width, with
-Ajuda Contextual back in place. The XY/workbench split is remembered per width class
-(``LayoutMemory.size_key``).
+Ajuda Contextual always stays in the workbench, below Árvore and Edição (an earlier version slid
+it in as a drawer over the right edge between 1200 and 1599 px, covering Edição). The width
+classes apply while the workbench is in Tramo; Tabela shows it at full width.
+
+``Drawer`` (a panel sliding in over the right edge of its host) serves Resultados' Opções.
 """
 
 from __future__ import annotations
@@ -20,16 +20,13 @@ from PySide6.QtCore import QEasingCurve, QObject, QPoint, QPropertyAnimation, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QFrame, QGraphicsDropShadowEffect, QVBoxLayout, QWidget
 
-WIDE, MEDIUM, NARROW = "wide", "medium", "narrow"
-WIDE_MIN, MEDIUM_MIN = 1600, 1200  # window widths
+WIDE, NARROW = "wide", "narrow"
+WIDE_MIN = 1200  # window width
 DRAWER_WIDTH = 420
-HELP = "help"  # the pane of ``tab.work`` that moves to the drawer
 
 
 def width_class(window_width: int) -> str:
-    if window_width >= WIDE_MIN:
-        return WIDE
-    return MEDIUM if window_width >= MEDIUM_MIN else NARROW
+    return WIDE if window_width >= WIDE_MIN else NARROW
 
 
 class Drawer(QFrame):
@@ -119,14 +116,9 @@ class TramoLayout(QObject):
     def __init__(self, tab):
         super().__init__(tab)
         self.tab = tab
-        ov = tab.overview
-        self.drawer = Drawer(ov)
         self.mode = WIDE
         self.applying = False  # while switching class nothing is saved (sizes belong to the old class)
-        ov.rail.clicked.connect(lambda: tab.set_panel_visible("inspector", True))
-        ov.columns.changed.connect(self._column)
-        tab.work.collapsedChanged.connect(self._toggled)
-        self.drawer.closeRequested.connect(lambda: tab.set_panel_visible("inspector", False))
+        tab.overview.columns.changed.connect(self._column)
 
     def current(self) -> str:
         tab = self.tab
@@ -138,7 +130,6 @@ class TramoLayout(QObject):
         mode = self.current()
         if mode != self.mode:
             self._apply(mode)
-        self.drawer.place()
 
     def _apply(self, mode: str) -> None:
         self.applying = True
@@ -150,14 +141,6 @@ class TramoLayout(QObject):
     def _switch(self, mode: str) -> None:
         tab, ov = self.tab, self.tab.overview
         old, self.mode = self.mode, mode
-        work = tab.work
-        if mode == MEDIUM and not work.is_detached(HELP):
-            self.drawer.set_panel(work.detach(HELP))  # closed at first: it covers Edição when open
-        elif mode != MEDIUM and work.is_detached(HELP):
-            self.drawer.close_()
-            self.drawer.set_panel(None)
-            work.attach(HELP)
-        ov.rail.setVisible(mode == MEDIUM and not self.drawer.isVisible())
         narrow = mode == NARROW
         ov.columns.setVisible(narrow)
         if narrow:
@@ -166,15 +149,6 @@ class TramoLayout(QObject):
             ov.full.show()
             ov.slot.show()
         tab.memory.layout_changed(old, mode)
-
-    def _toggled(self, key: str, collapsed: bool) -> None:
-        if key != HELP or not self.tab.work.is_detached(HELP):
-            return
-        if collapsed:
-            self.drawer.close_()
-        else:
-            self.drawer.open()
-        self.tab.overview.rail.setVisible(collapsed)
 
     def _column(self, key: str) -> None:
         ov = self.tab.overview

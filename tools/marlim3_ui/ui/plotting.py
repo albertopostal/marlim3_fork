@@ -125,7 +125,9 @@ def _loose_menus() -> set:
     return {w for w in QApplication.topLevelWidgets() if isinstance(w, QMenu)}
 
 
-AUTO_PREFIX_UNITS = ("m", "s")  # without a chosen unit these keep pyqtgraph's automatic prefix (m → km)
+# Units that would take pyqtgraph's automatic prefix (m → km by range) without a chosen unit: none. The unit
+# menu shows the source unit checked, so the axis shows it too; km, min… are chosen from that menu.
+AUTO_PREFIX_UNITS: tuple[str, ...] = ()
 
 
 class UnitAxis(pg.AxisItem):
@@ -173,6 +175,15 @@ class UnitAxis(pg.AxisItem):
         self.autoSIPrefix = self.display_unit is None and self.source_unit in AUTO_PREFIX_UNITS
         super().setLabel(self.title, unit, **kwargs)
         self.updateAutoSIPrefix()
+
+    def updateAutoSIPrefix(self) -> None:  # noqa: N802 - pyqtgraph API
+        """pyqtgraph applies the prefix (k, m, µ…) here even when ``autoSIPrefix`` is off: a chosen unit
+        would read "km" for m and "kcm" for cm. Off means no prefix and no scaling."""
+        if self.autoSIPrefix:
+            return super().updateAutoSIPrefix()
+        self.autoSIPrefixScale = 1.0
+        self.labelUnitPrefix = ""
+        self._updateLabel()
 
     def tickValues(self, minVal, maxVal, size):  # noqa: N802,N803 - pyqtgraph API
         a, b = self._ab

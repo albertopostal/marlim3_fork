@@ -55,7 +55,8 @@ and accents.
     of that change marked; a click selects the object. The wheel zooms the time axis
     (Shift+wheel pans), dragging pans, a double click or the fit button shows the whole
     simulation; the dashed tick is `tempoFinal`. While the case runs, the line fills up to the
-    time the engine has reached (the `Tempo=` lines on its output), with the time and
+    time the engine has reached (read from its output: the transient loop's step lines, or its
+    "% da simulacao alcancado" lines when the model has no screen output), with the time and
     percentage at the right; after the run the mark stays where it stopped, coloured by the
     outcome. Models with Portuguese keys only, as for the XY. The views
   (**Tramo**, **Tabela**, **Resumo**, **Texto**, **Seções transversais**, then
@@ -67,15 +68,15 @@ and accents.
     the **Árvore** (JSON tree) and the **Edição** (table) side by side, with
     the **Ajuda Contextual** (card of the selected property and the schema
     property list with descriptions) below them.
-  - Tramo follows the window's width: three columns from 1600 px; from 1200 px
-    Ajuda Contextual becomes a drawer over the right edge, opened from the rail on
-    that edge, the ▥ menu or Ctrl+Alt+B (Esc closes it); below 1200 px the two
-    columns become tabs, **Gráfico** and **Modelo**. The split between the
-    columns is remembered for each width.
+  - Tramo follows the window's width: from 1200 px the two columns, with Ajuda
+    Contextual always below Árvore and Edição; below 1200 px the two columns become
+    tabs, **Gráfico** and **Modelo**. The split between the columns is remembered.
   - **Tabela** shows the same Árvore, Edição and Ajuda Contextual at full
     size (they move between the two views, so expansion and drafts carry over).
-  - Every pane resizes and collapses from the chevron in its header; a pane
-    collapsed sideways becomes a strip with its title (click to expand). The
+  - Every pane resizes and hides from the chevron in its header. A hidden pane gives
+    its space to the others and leaves a small round button over the edge of the pane
+    that took its place (click to show it again); when every pane of a column is
+    hidden, the column goes and the other one takes the width. The
     **▥** button at the top right lists the panes of the current view (Tramo:
     XY, Ambiente, Árvore, Edição, Ajuda Contextual; Tabela: Árvore, Edição,
     Ajuda Contextual; Texto: Árvore) to show or hide them, plus *Mostrar todos
@@ -148,7 +149,7 @@ high-contrast set of the theme is used (text at least 7:1, edges 4.5:1).
 | Where | Items |
 |---|---|
 | Every chart (XY, ambient/walls, Tendências, Perfis) | Copiar imagem, Copiar dados (TSV), Salvar imagem (PNG/SVG), Exportar CSV, Redefinir zoom (also double-click and Home), Ajustar eixo Y aos dados visíveis, Modo do mouse (arrastar / zoom por retângulo), Grade, Legenda, Cursor com leitura; Escala log (Y) on Tendências and Perfis; on a curve: Ocultar / Mostrar só esta série, Copiar valores da série. |
-| XY | On a duct or equipment: Editar na tabela, Mostrar na Árvore, Ir para o Texto; Ajustar à geometria, Projeção, Coloração and Limites de células. A double click selects the object in the Edição beside the plot. |
+| XY | On a duct or equipment: Editar na tabela, Mostrar na Árvore, Ir para o Texto; Ajustar à geometria, Projeção, Coloração and Limites de células. A click on a symbol or duct selects it in Árvore and Edição; a double click opens it in Edição. Fitting (and the view until you zoom or pan) takes in every symbol, also those pushed off a line by their neighbours. Tooltips on symbols and ducts stay until the pointer moves away. |
 | Tabela | Copiar célula / linha, Copiar, Colar, Adicionar / Remover linha, Restaurar valor padrão (from the schema), Mostrar ajuda, Ir para o Texto. |
 | Texto | The standard editing items, Formatar JSON (undoable), Mostrar nó na Árvore. |
 | Seções transversais drawing | Copiar imagem, Salvar imagem. |
@@ -207,7 +208,7 @@ summary, Gerador de casos) shares the same behaviour (`ui/table_tools.py`):
 | `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing/structure/clipboard, schema help and initial values, geometry/thermal/ambient/equipment, DAT reader and results service, jobs (queue, staging, WSL), study planner/generator, converters, TPL/PPL, settings. |
 | `ui/` | Widgets: main window (activity bar, toolbar, menus), document tabs (`document_tab.py`, `document_tabs.py`), Ajuda Contextual (`inspector.py`), collapsible panes (`PaneSplitter` in `widgets.py`), bottom panel (`bottom_panel.py`), `PlotView` with the common chart menu (`plotting.py`), `ActiveDocument` (the current tab for window-wide pages), single instance, themed icons, launcher, one module per page; `command_actions.py` turns the commands into actions, `live.py` sends language and theme changes as events (widgets mix in `Retranslatable` / `Themed`). No module keeps mutable state: shared state lives on `context()`. |
 | `ui/shell/` | The window's frame and behaviour: `command_bar.py` (with `run_menu.py`), `status_bar.py` and `activity.py` (Atividade), `palette.py` (ranking in `app/palette.py`), `start_page.py`, `drop_overlay.py`, `activity_bar.py`, `file_menus.py`, and three mixins of `MainWindow`: `TabHost` (tabs, panels, detach), `CommandTargets` (what the commands run) and `WindowRules` (session, closing and quitting, drops, app-wide messages). `main_window.py` only assembles them (under 300 lines, tested). |
-| `ui/overview/responsive.py` | Tramo by window width (columns, drawer, column tabs). |
+| `ui/overview/responsive.py` | Tramo by window width (two columns or column tabs); the drawer Resultados' Opções use. |
 | `ui/design/` | The design system, no Qt: `tokens.py` (colour primitives, semantic roles per theme, type scale, density metrics) and `charts.py` (the categorical chart palette per theme, series styles, export scale). `ui/theme.py` turns them into the palette and stylesheet. |
 | `ui/components/` | Reusable widgets built only from the tokens: buttons and `SplitButton`, `SegmentedControl`, `SearchField`, `Switch`, `NumberField`, `IconLabel`, `StatusChip`, `EmptyState`, `Breadcrumb`, `MultiSelect` (menu and chips), `Toast` (and `Panel`, `Banner` from `widgets.py`). `python -m marlim3_ui.gallery` shows them all. |
 | `resources/` | Equipment SVGs, interface icons (`icons/ui`, recoloured from the theme; `icons/lucide`, the Lucide set under the ISC licence), app icon, WSL launcher (`run-wsl.sh`), converter adapter (`convert_adapter.py`). Schemas come from `docs/schemas`. |
@@ -471,6 +472,6 @@ bar, psi, kPa…), temperature (C, F, K), time (s, min, h, d), flows, density,
 viscosity, gradients, power. Only the tick labels change; the data, copies,
 CSV and the readout keep the file's units. Each chart (XY, Ambiente,
 Tendências, Perfis, and the stacked Serviço chart) remembers its own choice per
-source unit; *Unidades do arquivo* goes back. Without a choice the XY keeps the
-automatic prefix (m → km). Conversions live in `core/units.py`; units of the
+source unit; *Unidades do arquivo* goes back. An axis always shows the unit checked
+in that menu (no automatic prefix: m stays m; choose km for kilometres). Conversions live in `core/units.py`; units of the
 model inputs are not converted (a later phase).

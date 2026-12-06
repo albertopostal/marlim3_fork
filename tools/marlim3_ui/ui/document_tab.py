@@ -54,7 +54,7 @@ from .run_controller import RunController
 from .tree_actions import build_menu
 from .components.segmented import SegmentedControl
 from .overview.responsive import TramoLayout
-from .widgets import Banner, BannerSlot, PaneSplitter, Rail
+from .widgets import Banner, BannerSlot, PaneSplitter
 
 DEFAULT_VIEW = "overview"
 WORKBENCH_VIEWS = ("overview", "table")  # views that show Árvore, Edição and Ajuda Contextual
@@ -78,18 +78,15 @@ class OverviewView(Retranslatable, QWidget):
         self.split.setCollapsible(1, False)  # the XY column can be dragged closed; the workbench cannot
         self.split.setStretchFactor(0, 1)
         self.split.setStretchFactor(1, 1)
-        # narrow windows: the two columns as tabs; medium: the rail that opens Ajuda Contextual
+        # narrow windows: the two columns as tabs
         self.columns = SegmentedControl((("plot", tr("tramo.plot")), ("model", tr("tramo.model"))), "plot",
                                         accessible=tr("tramo.columns"))
         self.columns.hide()
-        self.rail = Rail()
-        self.rail.hide()
         lay.addWidget(self.columns, 0, Qt.AlignmentFlag.AlignLeft)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
         row.addWidget(self.split, 1)
-        row.addWidget(self.rail)
         lay.addLayout(row, 1)
 
     def retranslate(self) -> None:
@@ -97,8 +94,6 @@ class OverviewView(Retranslatable, QWidget):
         self.columns.set_text("plot", tr("tramo.plot"))
         self.columns.set_text("model", tr("tramo.model"))
         self.columns.setAccessibleName(tr("tramo.columns"))
-        self.rail.setText(tr("inspector.title"))
-        self.rail.setToolTip(tr("panel.expand", name=tr("inspector.title")))
 
 
 class _Slot(QWidget):

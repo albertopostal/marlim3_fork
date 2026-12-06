@@ -797,7 +797,7 @@
   "xy.color.line": "Line",
   "xy.color.roughness": "Roughness",
   "xy.color.section": "Cross-section",
-  "xy.color.temperature": "Temperature",
+  "xy.color.temperature": "Ambient temperature",
   "xy.colorBy": "Colour",
   "xy.englishKeys": "Projections are only available for models with Portuguese keys.",
   "xy.equal": "Equal scale",

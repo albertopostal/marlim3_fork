@@ -1125,7 +1125,7 @@ def test_every_pane_collapses_restores_and_is_remembered(window, models, prefs):
     tab.xy.split.set_collapsed("ambient", True)
     tab.set_panel_visible("inspector", False)
     tab.work_top.panes["tree"].collapse_btn.click()
-    assert not tab.panel_visible("explorer") and tab.work_top.panes["tree"].rail.isVisibleTo(tab.tree)
+    assert not tab.panel_visible("explorer") and tab.work_top.panes["tree"].rail.isVisible()
     tab.work_top.panes["tree"].rail.click()
     assert tab.panel_visible("explorer")
     other = MainWindow(prefs)
@@ -1598,17 +1598,23 @@ def test_plot_axis_units_change_per_chart_and_are_remembered(window):
         plot.deleteLater()
 
 
-def test_xy_axes_can_show_meters_instead_of_kilometers(window, models):
+def test_xy_axes_show_the_unit_checked_in_the_menu(window, models):
     tab = window.open_path(models[0])
     plot = tab.xy.xy.plot
     bottom = plot.getPlotItem().getAxis("bottom")
-    assert bottom.source_unit == "m" and bottom.autoSIPrefix  # default: m → km by range
-    plot.set_axis_unit(bottom, "m")
-    assert not bottom.autoSIPrefix and bottom.shown_unit() == "m"
-    plot.set_axis_unit(bottom, "ft")
+
+    def shown():
+        return bottom.label.toPlainText(), bottom.labelUnitPrefix, bottom.autoSIPrefixScale
+
+    assert bottom.source_unit == "m" and shown() == ("X (m)", "", 1.0)  # the source unit, no automatic km
+    for unit in ("m", "cm", "ft"):  # was "km" for m and "kcm" for cm: pyqtgraph added its prefix anyway
+        plot.set_axis_unit(bottom, unit)
+        assert shown() == (f"X ({unit})", "", 1.0), unit
     assert float(bottom.tickStrings([0.3048], 1.0, 0.3048)[0]) == 1.0
+    plot.set_axis_unit(bottom, "km")
+    assert shown()[0] == "X (km)" and float(bottom.tickStrings([1500.0], 1.0, 500.0)[0]) == 1.5
     plot.set_axis_unit(bottom, None)
-    assert bottom.autoSIPrefix
+    assert shown() == ("X (m)", "", 1.0)
 
 
 def test_batch_keeps_files_that_differ_only_by_case(window, tmp_path):
