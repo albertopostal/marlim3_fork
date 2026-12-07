@@ -65,9 +65,18 @@ and accents.
     "% da simulacao alcancado" lines when the model has no screen output), with the time and
     percentage at the right; after the run the mark stays where it stopped, coloured by the
     outcome. Models with Portuguese keys only, as for the XY. The views
-  (**Tramo**, **Tabela**, **Resumo**, **Texto**, **Seções transversais**, then
+  (**Tramo**, **Tabela**, **Resumo**, **Texto**, **Seções transversais**, **Fluidos**, then
   **▥** and **⋯**) sit in the tab strip beside the tabs, so they take no row of
   their own.
+  - **Fluidos**: three panes. **Fluidos** (the main one) has a row per fluid object (each
+    production fluid, the complementary fluid, the gas) and a column per key, edited in place;
+    a key the object lacks shows its default, greyed, and is added when written; + adds a
+    production fluid (a copy with a free id). **Opções de fluido** is a form of the fluid options
+    of `configuracaoInicial`, the PVT file (`pvtsimArq`, with a file picker that writes the name
+    relative to the model) first; keys absent from the model show the default in italics.
+    **Usos dos fluidos** lists where each fluid is used, as the engine reads it (`ipr`, sources,
+    `iniFluidoP`, `condicaoPressao`, the service line, complementary shares, dry gas sources),
+    flags ids that no fluid has, and a row selects its key. Rules in `core/fluids.py`.
   - **Tramo** (formerly *Visão Geral*): on the left the **XY** (projections, colouring, cell boundaries,
     PNG/SVG) over the **Condições ambientais e paredes** chart (its **Séries ▾**
     menu chooses the curves, shown as removable chips); on the right

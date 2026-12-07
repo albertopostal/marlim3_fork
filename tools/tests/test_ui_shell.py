@@ -327,7 +327,7 @@ def test_document_layout_explorer_views_inspector(window, models):
     tab = window.open_path(models[0])
     assert tab.current_view() == "overview"
     assert tab.panel_visible("explorer") and tab.panel_visible("inspector")
-    assert list(tab.view_buttons) == ["overview", "table", "summary", "text", "sections"]
+    assert list(tab.view_buttons) == ["overview", "table", "summary", "text", "sections", "fluids"]
     for name in tab.view_buttons:
         tab.show_view(name)
         assert tab.views.currentWidget() is tab.view(name) and tab.view_buttons[name].isChecked()
@@ -1768,7 +1768,7 @@ def test_every_control_class_in_use_has_a_style_rule(window, models, qtbot):
     for page in ("simulation", "results", "tools", "models"):
         window.show_page(page)
         qtbot.wait(10)
-    for view in ("tramo", "table", "summary", "text", "sections"):
+    for view in ("tramo", "table", "summary", "text", "sections", "fluids"):
         try:
             tab.show_view(view)
         except Exception:  # noqa: BLE001 - a view this model does not have

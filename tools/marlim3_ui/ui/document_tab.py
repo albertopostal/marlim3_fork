@@ -44,6 +44,7 @@ from .document_parts import (  # noqa: F401 - VIEW_KEYS, DEFAULT_SIZES and revea
     reveal_in_folder,
 )
 from .edit.text_view import TextView
+from .edit.fluids_view import FluidsView
 from .edit.timeline import TimelineBar, with_timeline
 from .edit.views import SectionsView, SummaryView
 from .edit.xy_full import FullXYView
@@ -173,6 +174,8 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.summary = SummaryView(self.docs, self.open_table)
         self.text = TextView(self.docs)
         self.sections = SectionsView(self.docs, self.open_table)
+        self.fluids = FluidsView(self.docs, self.open_table)
+        self.fluids_main, self.fluids_split = self.fluids.main, self.fluids.split
         self.text.reveal_in_tree = lambda ptr: self.docs.select(ptr, reveal=True)
         # Texto: an Árvore of its own beside the text, for navigation
         self.text_tree = _tree(self)
@@ -196,7 +199,8 @@ class DocumentTab(Retranslatable, Themed, QWidget):
 
         self.xy_split = self.xy.split
         self.memory = LayoutMemory(self, {"top": self.top, "overview": self.overview.split, "xy": self.xy.split,
-                                          "work": self.work, "work_top": self.work_top, "text": self.text_split})
+                                          "work": self.work, "work_top": self.work_top, "text": self.text_split,
+                                          "fluids_main": self.fluids_main, "fluids_split": self.fluids_split})
         self.memory.restore()
         self.overview.retranslate()
         self.tramo = TramoLayout(self)
@@ -354,6 +358,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
     def retranslate(self) -> None:
         self.view_bar.set_texts()
         self.table.set_title(tr("table.title"))
-        for sp in (self.top, self.work, self.work_top, self.text_split, self.xy.split):
+        for sp in (self.top, self.work, self.work_top, self.text_split, self.xy.split, self.fluids_main,
+                   self.fluids_split):
             sp.refresh_labels()
         self.summary.refresh()
