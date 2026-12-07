@@ -96,7 +96,7 @@ def model(tmp_path):
 def test_center_starts_in_simulation_and_document_opens_in_edit(window, model):  # A01
     assert window.current_page() == "simulation"
     assert [window.activity.buttons[n].toolTip()
-            for n in ("models", "simulation", "results", "multi", "generator", "tools", "settings")
+            for n in ("models", "simulation", "results", "generator", "multi", "tools", "settings")
             ] == ["Modelos", "Simulação", "Resultados", "Parametrização/VFP", "Múltiplos resultados", "Ferramentas",
                   "Preferências"]
     window.open_path(model)

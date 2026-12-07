@@ -113,6 +113,7 @@ def test_each_model_opens_in_its_own_tab(window, models):
 def test_opening_an_open_file_focuses_its_tab(window, models, qtbot):
     first = window.open_path(models[0])
     window.open_path(models[1])
+    window.show_page("results")
     assert window.open_path(models[0]) is first
     assert window.documents.count() == 2 and window.current_tab() is first
     other = MainWindow(window.prefs)
@@ -871,6 +872,7 @@ def test_results_tell_a_model_never_run_from_a_missing_folder(window, models, tm
     from marlim3_ui.core.jobs import Job
 
     window.open_path(models[0])  # never run: no job, no output folder yet
+    window.show_page("results")  # Resultados reads the case when shown
     expected = results_mod.output_base(models[0], services().settings.outputDirectory)
     assert window.results.ws.cases_hint.text() == main_window.tr("results.notRunYet", path=expected)
     gone = tmp_path / "gone"  # ran once, but its output folder was deleted since
@@ -989,7 +991,7 @@ def test_preferences_open_as_a_dialog(window):
     assert window.preferences.isVisible() and window.current_page() == before
     assert not window.activity.buttons["settings"].isCheckable()
     page = window.settings_page
-    assert page.sections.count() == 5 and page.current_section() == "general"
+    assert page.sections.count() == 6 and page.current_section() == "general"  # … and Dados salvos
     window.preferences.close()
     window.configure_engine()
     assert window.preferences.isVisible() and page.current_section() == "engines"
