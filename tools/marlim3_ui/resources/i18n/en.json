@@ -240,7 +240,7 @@
   "fluids.dangling": "id {id} (missing)",
   "fluids.danglingTip": "No production fluid has id {id}.",
   "fluids.defaultUsed": "Not in the model: the engine uses the default. Change it to add the key.",
-  "fluids.inactive": "Inactive (ativo: false).",
+  "fluids.inactive": "Turned off (ativo: false).",
   "fluids.kind.complementary": "Complementary",
   "fluids.kind.gas": "Gas",
   "fluids.kind.production": "Production",
