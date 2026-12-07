@@ -368,7 +368,7 @@ def test_batch_tab_adds_without_duplicates_and_status_filter(window, model, tmp_
     sim.batch_list.selectAll()
     sim.batch_panel.remove_selected()
     assert services().batch() == []
-    assert sim.filter.currentData() == "runningOrFailed"
+    assert sim.filter.currentData() == "all" and sim.vm.runs.filter == "all"  # every run shown by default
 
 
 def test_logs_tab_reads_job_logs(window, model, tmp_path, qtbot):

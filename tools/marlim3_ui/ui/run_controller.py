@@ -26,6 +26,7 @@ class RunController(QObject):
     jobsChanged = Signal()
     settingsChanged = Signal()
     tplpplChanged = Signal()
+    runFailed = Signal(str)  # the case's run failed: the message (the tab shows it until the case runs again)
 
     def __init__(self, docs, parent: QObject | None = None):
         super().__init__(parent)
@@ -111,7 +112,7 @@ class RunController(QObject):
         mine = self.input_path is not None and Path(job.input) == self.input_path
         if mine and job.state in results_mod.TERMINAL and not job.unreconciled:
             msg = tr("run.finished." + job.state, output=job.output, error=job.error or "")
-            (self.docs.error if job.state == "failed" else self.docs.notice).emit(msg)
+            (self.runFailed if job.state == "failed" else self.docs.notice).emit(msg)
         if mine or self.input_path is None:
             self.refresh_status()
 

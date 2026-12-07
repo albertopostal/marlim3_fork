@@ -16,7 +16,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 pytest.importorskip("pyqtgraph")
 
-from PySide6.QtCore import QRect, QSettings, QStandardPaths, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, QSettings, QStandardPaths, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QToolTip  # noqa: E402
 
 from marlim3_ui.app import preferences as pref  # noqa: E402
@@ -129,7 +129,56 @@ def test_xy_tooltips_stay_until_the_pointer_moves_away(tab, qtbot, monkeypatch):
         xy._on_mouse_moved(mid)  # a duct
         assert shown[-1][1] == xy_view.TIP_MS
     xy._on_mouse_moved(xy.vb.sceneBoundingRect().topLeft() + xy_view.QPointF(3, 3))
-    assert hidden  # away from everything: hidden
+    assert not hidden  # not at once: crossing a gap does not close it
+    qtbot.waitUntil(lambda: bool(hidden), timeout=2000)  # away from everything: hidden a moment later
+
+
+def test_a_tooltip_stays_while_the_pointer_is_near_what_it_describes(tab, qtbot, monkeypatch):
+    shown: list[str] = []
+    monkeypatch.setattr(QToolTip, "showText",
+                        staticmethod(lambda pos, text, w=None, rect=None, ms=-1: shown.append(text)))
+    hidden: list[bool] = []
+    monkeypatch.setattr(QToolTip, "hideText", staticmethod(lambda: hidden.append(True)))
+    xy = tab.xy.xy
+    xy.fit()
+    QApplication.processEvents()
+    icon = next(i for i in xy.icons if i.accessory.key == "master1")
+    xy._on_mouse_moved(icon.scenePos())
+    near = xy.plot.mapToScene(xy.plot.mapFromScene(icon.scenePos()) + QPoint(int(xy_view.ICON_HIT) + 10, 0))
+    if xy._icon_under(near) is None and xy._nearest_segment(near) is None:
+        xy._on_mouse_moved(near)  # just past the symbol's edge: kept
+        qtbot.wait(xy_view.HIDE_MS + 150)
+        assert not hidden and xy.hover.target is icon
+
+
+def test_a_click_anywhere_on_the_symbol_selects_it(tab, qtbot):
+    """Its whole square takes the click (with display scaling, pyqtgraph's own hit test shrank it)."""
+    xy = tab.xy.xy
+    xy.fit()
+    QApplication.processEvents()
+    icon = next(i for i in xy.icons if i.accessory.key == "master1")
+    c = xy.plot.mapFromScene(icon.scenePos())
+    edge = int(xy_view.ICON_SIZE / 2) - 2
+    for dx, dy in ((edge, edge), (-edge, edge), (edge, -edge), (-edge, -edge)):
+        tab.docs.select("/sistema")
+        hit = xy._icon_under(xy.plot.mapToScene(c + QPoint(dx, dy)))
+        assert hit is not None  # master1, or a neighbour whose square overlaps there
+        qtbot.mouseClick(xy.plot.viewport(), Qt.MouseButton.LeftButton, pos=c + QPoint(dx, dy))
+        assert tab.docs.selection == hit.accessory.pointer  # the symbol under that corner
+
+
+def test_a_failed_run_message_goes_when_the_case_runs_again(tab, monkeypatch):
+    from marlim3_ui.core.jobs import Job
+
+    tab.runs.runFailed.emit("Simulação falhou: x")
+    assert tab.banner.isVisible() and tab.messages.run_error
+    job = Job(id="j", input=str(tab.path), output=str(tab.path.parent / "out"), engine={"id": "x"}, state="running")
+    monkeypatch.setattr(tab.runs, "current_job", lambda: job)
+    tab.runs.jobsChanged.emit()
+    assert not tab.banner.isVisible() and not tab.messages.run_error
+    tab.messages.error("outro erro")  # other errors stay until dismissed
+    tab.runs.jobsChanged.emit()
+    assert tab.banner.isVisible()
 
 
 def test_a_hidden_pane_leaves_its_space_and_a_small_button(tab, qtbot):

@@ -16,7 +16,7 @@ import math
 import pyqtgraph as pg
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtCore import QObject, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QGraphicsObject, QLabel, QToolTip, QVBoxLayout, QWidget
@@ -38,7 +38,10 @@ from ..widgets import Panel
 pg.setConfigOptions(antialias=True)
 
 _RENDERERS: dict[str, QSvgRenderer | None] = {}
-HIT_PX = 7.0
+HIT_PX = 7.0  # a duct shows its tooltip / takes a click this close to its line
+KEEP_PX = 28.0  # … and keeps a tooltip shown until the pointer is this far from what it describes
+HIDE_MS = 350  # a tooltip goes this long after the pointer left it (crossing a gap does not close it)
+ICON_HIT = ICON_SIZE / 2 + 3  # half the square that takes a symbol's clicks: the drawing and its ring
 TIP_MS = 3_600_000  # tooltips stay until the pointer moves away (Qt's default hides them after a few seconds)
 
 
@@ -300,6 +303,7 @@ class XYPanel(Retranslatable, Themed, Panel):
         self.vb.sigRangeChangedManually.connect(lambda *_: setattr(self, "_auto_fit", False))
         self.plot.scene().sigMouseMoved.connect(self._on_mouse_moved)
         self.plot.scene().sigMouseClicked.connect(self._on_mouse_clicked)
+        self.hover = HoverTips(self)
 
         controller.changed.connect(self.rebuild)
         controller.pathChanged.connect(self._on_path)
@@ -542,49 +546,22 @@ class XYPanel(Retranslatable, Themed, Panel):
 
     # ---- duct hover / click
 
-    def _nearest_segment(self, scene_pos: QPointF):
-        best, best_d = None, HIT_PX
-        p = (scene_pos.x(), scene_pos.y())
-        for seg in segments(self.production, self.service):
-            if id(seg) not in self._ends:
-                continue
-            ax, ay, bx, by = self._ends[id(seg)]
-            a = self.vb.mapViewToScene(QPointF(ax, ay))
-            b = self.vb.mapViewToScene(QPointF(bx, by))
-            d = _dist_point_segment(p, (a.x(), a.y()), (b.x(), b.y()))
-            if d < best_d:
-                best, best_d = seg, d
-        return best
+    def _nearest_segment(self, scene_pos: QPointF, limit: float = HIT_PX):
+        return nearest_segment(self, scene_pos, limit)
 
     def _icon_under(self, scene_pos: QPointF) -> AccessoryIcon | None:
-        return next((i for i in self.plot.scene().items(scene_pos) if isinstance(i, AccessoryIcon)), None)
+        return icon_at(self, scene_pos)
 
     def _on_mouse_moved(self, scene_pos: QPointF) -> None:
-        icon = self._icon_under(scene_pos)
-        if icon is not None:
-            show_tip(self.plot, scene_pos, icon.tip)
-            return
-        seg = self._nearest_segment(scene_pos) if self._curves else None
-        if seg is None:
-            QToolTip.hideText()
-            return
-        rows = [
-            ("", seg.label),
-            (tr("help.path"), jp.display(seg.pointer)),
-            (tr("xy.tooltip.id"), _fmt(seg.id)),
-            (tr("xy.tooltip.innerDiameter"), _fmt(seg.inner_diameter, "m")),
-            (tr("xy.tooltip.roughness"), _fmt(seg.roughness, "m")),
-            (tr("xy.tooltip.tec"), (format_sig3(seg.tec) + " W/(m·K)") if seg.tec is not None else "—"),
-            (tr("xy.tooltip.section"), _fmt(seg.section_id)),
-            (tr("xy.tooltip.length"), _fmt(seg.length, "m")),
-        ]
-        show_tip(self.plot, scene_pos, _tip(rows, f"{tr('xy.tooltip.requested')}: {_compact(seg.config, 400)}"))
+        self.hover.moved(scene_pos)
 
     def _on_mouse_clicked(self, ev) -> None:
         if ev.isAccepted() or ev.button() != Qt.MouseButton.LeftButton:
             return
         pos = ev.scenePos()
-        if self._icon_under(pos) is not None:
+        icon = self._icon_under(pos)
+        if icon is not None:  # on the symbol's square, even where pyqtgraph's own item hit test missed it
+            icon.mouseClickEvent(ev)
             return
         seg = self._nearest_segment(pos)
         if seg is not None:
@@ -622,6 +599,94 @@ class XYPanel(Retranslatable, Themed, Panel):
                 menu.addAction(tr("xy.menu.gotoText"), lambda: self.menu_goto_text(pointer))
             menu.addSeparator()
         menu.addAction(tr("xy.menu.fit"), self.fit).setEnabled(bool(self._curves))
+
+
+def icon_at(panel, scene_pos: QPointF):
+    """The symbol whose drawn square (in screen pixels, whatever the zoom and display scaling) holds the
+    pointer; the nearest one when squares overlap."""
+    plot = panel.plot
+    p = plot.mapFromScene(scene_pos)
+    best, best_d = None, None
+    for icon in panel.icons:
+        if not icon.isVisible():
+            continue
+        c = plot.mapFromScene(icon.scenePos())
+        dx, dy = abs(p.x() - c.x()), abs(p.y() - c.y())
+        if dx <= ICON_HIT and dy <= ICON_HIT and (best_d is None or dx + dy < best_d):
+            best, best_d = icon, dx + dy
+    return best
+
+
+def nearest_segment(panel, scene_pos: QPointF, limit: float = HIT_PX):
+    """The duct whose drawn line passes within ``limit`` pixels of the pointer, the closest one."""
+    if not panel._curves:
+        return None
+    best, best_d = None, limit
+    p = (scene_pos.x(), scene_pos.y())
+    for seg in segments(panel.production, panel.service):
+        if id(seg) not in panel._ends:
+            continue
+        ax, ay, bx, by = panel._ends[id(seg)]
+        a = panel.vb.mapViewToScene(QPointF(ax, ay))
+        b = panel.vb.mapViewToScene(QPointF(bx, by))
+        d = _dist_point_segment(p, (a.x(), a.y()), (b.x(), b.y()))
+        if d < best_d:
+            best, best_d = seg, d
+    return best
+
+
+def segment_tip(seg) -> str:
+    rows = [
+        ("", seg.label),
+        (tr("help.path"), jp.display(seg.pointer)),
+        (tr("xy.tooltip.id"), _fmt(seg.id)),
+        (tr("xy.tooltip.innerDiameter"), _fmt(seg.inner_diameter, "m")),
+        (tr("xy.tooltip.roughness"), _fmt(seg.roughness, "m")),
+        (tr("xy.tooltip.tec"), (format_sig3(seg.tec) + " W/(m·K)") if seg.tec is not None else "—"),
+        (tr("xy.tooltip.section"), _fmt(seg.section_id)),
+        (tr("xy.tooltip.length"), _fmt(seg.length, "m")),
+    ]
+    return _tip(rows, f"{tr('xy.tooltip.requested')}: {_compact(seg.config, 400)}")
+
+
+class HoverTips(QObject):
+    """The XY's tooltips: a symbol's or a duct's, shown at once, kept while the pointer stays near what it
+    describes (``KEEP_PX``) and closed a moment after it leaves; never on a timer while it stays."""
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        self.target = None  # the symbol or duct whose tooltip is shown
+        self.timer = QTimer(self, singleShot=True, interval=HIDE_MS)
+        self.timer.timeout.connect(self.hide)
+
+    def moved(self, scene_pos: QPointF) -> None:
+        panel = self.panel
+        icon = icon_at(panel, scene_pos)
+        target = icon if icon is not None else nearest_segment(panel, scene_pos)
+        if target is not None:
+            self.timer.stop()
+            self.target = target
+            show_tip(panel.plot, scene_pos, icon.tip if icon is not None else segment_tip(target))
+            return
+        if self.target is not None and self._near(scene_pos):
+            self.timer.stop()  # between the line and its tooltip, or past the symbol's edge: it stays
+            return
+        if self.target is not None and not self.timer.isActive():
+            self.timer.start()
+        elif self.target is None:
+            QToolTip.hideText()
+
+    def _near(self, scene_pos: QPointF) -> bool:
+        panel, target = self.panel, self.target
+        if isinstance(target, AccessoryIcon):
+            p, c = panel.plot.mapFromScene(scene_pos), panel.plot.mapFromScene(target.scenePos())
+            return max(abs(p.x() - c.x()), abs(p.y() - c.y())) <= ICON_HIT + KEEP_PX
+        return nearest_segment(panel, scene_pos, KEEP_PX) is target
+
+    def hide(self) -> None:
+        self.target = None
+        QToolTip.hideText()
 
 
 def _dist_point_segment(p, a, b) -> float:

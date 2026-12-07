@@ -31,7 +31,7 @@ from ...core.i18n import tr
 from ...core.jobs import Job, path_key
 from ...core.results import LOG_TAIL_BYTES, read_tail
 
-STATUS_FILTERS = ("runningOrFailed", "all") + results_mod.JOB_STATES
+STATUS_FILTERS = ("all", "runningOrFailed") + results_mod.JOB_STATES  # every run shown by default
 MODEL_SUFFIXES = (".mr3", ".json")
 LOG_NAME = re.compile(r"\.(?:log|txt)$", re.IGNORECASE)
 PREFERRED_LOGS = ("simulacao.log", "stdout.log", "stderr.log")

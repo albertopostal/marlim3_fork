@@ -247,12 +247,27 @@ class TabMessages(QObject):
         self.docs.notice.connect(self.notice)
         self.docs.externalChange.connect(self.external_change)
         tab.runs.jobsChanged.connect(self.check_unreconciled)
+        tab.runs.runFailed.connect(self.run_failed)
+        tab.runs.jobsChanged.connect(self.run_moved_on)
+        self.run_error = False  # the banner shows a failed run of this case
 
     def confirm(self, title: str, text: str) -> bool:
         return QMessageBox.question(self.tab, title, text) == QMessageBox.StandardButton.Yes
 
     def error(self, message: str) -> None:
         self.banner.show_message("error", message)
+        self.run_error = False
+
+    def run_failed(self, message: str) -> None:
+        self.banner.show_message("error", message)
+        self.run_error = True
+
+    def run_moved_on(self) -> None:
+        """A failed run's message goes once the case runs again or completes (it is no longer the state)."""
+        job = self.tab.runs.current_job()
+        if self.run_error and job is not None and job.state != "failed":
+            self.run_error = False
+            self.banner.hide()
 
     def changed(self) -> None:
         self.tab.titleChanged.emit()
