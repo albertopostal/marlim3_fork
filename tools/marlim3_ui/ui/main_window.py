@@ -134,7 +134,7 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, Q
         self.models.addWidget(self.documents)
         self.simulation = SimulationPage(self.docs, self)
         self.results = ResultsPage(self.docs, self, linked=True)  # the case of the model open in Modelos
-        self.multi = ResultsPage(self.docs, self, linked=False)  # Múltiplos casos: folders to compare
+        self.multi = ResultsPage(self.docs, self, linked=False)  # Múltiplos resultados: folders to compare
         self.generator = GeneratorWindow(self.docs, self)  # Casos and AP / VFP
         self.tools = ToolsPage(self.docs, self)
         self.preferences = PreferencesDialog(self.docs, self)

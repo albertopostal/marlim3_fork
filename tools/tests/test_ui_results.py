@@ -129,12 +129,17 @@ def test_resultados_follows_the_open_model_with_its_cases_pane_hidden(window, mo
     window.open_path(other)  # another model: its case (never run) replaces the first one
     qtbot.waitUntil(lambda: not current.results.cases, timeout=5000)
     assert "outro" in current.cases_hint.text()
-    window.documents.setCurrentIndex(0)  # back to the first model's tab
+    window.show_page("models")
+    window.documents.setCurrentIndex(0)  # back to the first model's tab, Resultados hidden: nothing read yet
+    assert current.link.stale and not current.results.cases
+    window.show_page("results")  # read when shown
     qtbot.waitUntil(lambda: len(current.results.cases) == 1, timeout=5000)
+    assert not current.link.stale
 
 
 def test_a_finished_run_reloads_the_linked_case(window, model, qtbot):
     window.open_path(model)
+    window.show_page("results")
     current = window.results.ws
     qtbot.waitUntil(lambda: len(current.results.cases) == 1, timeout=5000)
     case = current.results.cases[0]
@@ -225,6 +230,30 @@ def test_tendencias_keeps_different_variables_per_position(window, model, qtbot)
     assert box.position.itemText(wh).endswith("(1)") and box.position.itemText(pdg).endswith("(1)")
     qtbot.waitUntil(lambda: len(trends.plot.legend.items) == 2, timeout=5000)  # both positions drawn
     assert trends.variables_at("production", "WH|TENDP-2.dat") == ["Temperatura (C) F"]
+    assert box.clear_all_btn is not None and box.clear_btn.text() == "Limpar"
+    box.clear_all_btn.click()  # Limpar tudo: every position, not only the one shown
+    assert not box.variables.selectedItems() and not any(trends.chosen["production"].values())
+    assert not box.position.itemText(wh).endswith(")") and not box.position.itemText(pdg).endswith(")")
+    assert trends.variables_at("production", "WH|TENDP-2.dat") == []
+
+
+def test_a_removed_case_stays_out_until_imported_again(window, tmp_path):
+    root = tmp_path / "estudo"
+    a, b = _write_results(root / "a"), _write_results(root / "b")
+    ws = window.multi.ws
+    window.show_page("multi")
+    ws.add_folders([root])
+    assert [c.path for c in ws.results.cases] == [a, b]
+    assert not ws.remove_case_btn.isEnabled()  # nothing selected yet
+    ws.cases_list.setCurrentRow(1)
+    assert ws.remove_case_btn.isEnabled() and "b" in ws.selected_title.text()
+    ws.remove_case_btn.click()
+    assert [c.path for c in ws.results.cases] == [a]
+    ws.refresh()  # Atualizar (also automatic) scans the folder again: b stays out
+    window.multi.live.refresh()
+    assert [c.path for c in ws.results.cases] == [a]
+    ws.add_folders([root])  # imported again by hand: back
+    assert [c.path for c in ws.results.cases] == [a, b]
 
 
 # ---------------------------------------------------------------- Perfis: fixed scale

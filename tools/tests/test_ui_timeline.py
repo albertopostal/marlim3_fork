@@ -255,6 +255,33 @@ def test_hover_shows_the_whole_schedules_at_once_and_click_selects(window, model
     assert canvas.tooltip_at(QPointF(pig.x, QPoint(0, 0).y())) == canvas.summary
 
 
+def test_overlapping_symbols_list_every_object_to_choose_from(window, model, qtbot, monkeypatch):
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtWidgets import QMenu
+
+    from marlim3_ui.ui.edit import timeline as tw
+
+    tab, bar = _timeline(window, model, qtbot)
+    canvas = bar.canvas
+    together = max(canvas.markers, key=lambda m: len(m.tracks()))
+    labels = [canvas.timeline.tracks[k].label for k in together.tracks()]
+    assert len(labels) == 5  # five objects change at 7000 s: one stacked symbol
+    tip = canvas.tooltip_at(QPointF(together.x, tw.LINE_Y))
+    assert "5" in tip and ("clique" in tip or "click" in tip)
+    menu = tw.marker_menu(canvas, together)  # every one of them, not only the one drawn on top
+    texts = [a.text() for a in menu.actions()]
+    assert [t.split(" · ")[0] for t in texts] == labels and all("7000" in t for t in texts)
+    chosen = []
+    canvas.activated.connect(chosen.append)
+    menu.actions()[3].trigger()  # the fourth object, hidden under the first before
+    assert chosen == [canvas.timeline.tracks[together.tracks()[3]].pointer]
+    assert tab.docs.selection == chosen[0]
+    shown = []
+    monkeypatch.setattr(QMenu, "popup", lambda self, _pos, *_a: shown.append([a.text() for a in self.actions()]))
+    qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=QPointF(together.x, tw.LINE_Y).toPoint())
+    assert shown and len(shown[0]) == 5  # a click on the stack opens the list
+
+
 def test_wheel_and_keys_zoom_and_pan(window, model, qtbot):
     from PySide6.QtCore import Qt
 

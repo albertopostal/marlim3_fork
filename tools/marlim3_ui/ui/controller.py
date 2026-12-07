@@ -66,6 +66,27 @@ def _to_doc(ctl: DocumentController, name: str, args: tuple) -> tuple:
     return tuple(translation.to_en(a) if isinstance(a, (dict, list)) else a for a in out)
 
 
+def _cached(ctl: DocumentController, name: str, compute: Callable[[Document], Any]) -> Any:
+    """``compute(doc)`` once per parse of the document (a new parse after every edit, undo or reload);
+    None while the document cannot be read as a model."""
+    ctl = ctl.__dict__.get("_ctl", ctl)  # the active document's: kept on its own controller, across switches
+    doc = ctl.doc
+    if doc is None or not doc.visual_ok:
+        return None
+    store: dict[str, tuple[object, Any]] = ctl.__dict__.setdefault("_per_parse", {})
+    parsed = doc.parsed
+    hit = store.get(name)
+    if hit is None or hit[0] is not parsed:
+        hit = store[name] = (parsed, compute(doc))
+    return hit[1]
+
+
+def schema_issues(ctl: DocumentController) -> list:
+    """What the schema says is wrong with the document, validated once per parse."""
+    schema = ctl.schema
+    return _cached(ctl, "issues", lambda doc: schema.validate(ctl.value) if schema is not None else []) or []
+
+
 class FileWatch(QObject):
     """Watches the document's file: reloads a clean document changed elsewhere, asks when it is dirty."""
 
@@ -156,7 +177,9 @@ class DocumentController(QObject):
 
     @property
     def value(self) -> Any:
-        return self.doc.value if self.doc and self.doc.visual_ok else None
+        """The document's value, built once per parse and shared: read it, never change it in place
+        (``doc.value`` gives a fresh copy to change)."""
+        return _cached(self, "value", lambda doc: doc.value)
 
     # ---- the model with Portuguese keys (English documents are read as the engine reads them)
 
@@ -167,10 +190,7 @@ class DocumentController(QObject):
         value = self.value
         if value is None or not self.language == "en":
             return value
-        key = (id(self.doc), self.doc.revision if self.doc else 0)
-        if getattr(self, "_model_key", None) != key:
-            self._model_key, self._model = key, translation.to_pt(value)
-        return self._model
+        return _cached(self, "model", lambda _doc: translation.to_pt(value))
 
     def doc_pointer(self, pointer: str) -> str:
         """The document's own pointer for a pointer with Portuguese keys (the same for Portuguese documents)."""

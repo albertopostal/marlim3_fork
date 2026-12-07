@@ -34,7 +34,8 @@ from ...core.i18n import tr
 from .. import icons
 from ..live import Retranslatable
 from ..table_tools import TableTools
-from ..widgets import FlowLayout, PaneSplitter, PanesButton, context_menu, icon_button, remember_panes
+from ..widgets import (FlowLayout, PaneSplitter, PanesButton, WhenShown, context_menu, icon_button,
+                       remember_panes)
 from .grid import ValueGrid
 from .inspector import ColumnInspector
 from .preview import PreviewPanel
@@ -131,8 +132,9 @@ class GeneratorPage(Retranslatable, QWidget):
         self.mode_group.buttonToggled.connect(self._mode_changed)
         for w in (self.directory, self.template):
             w.textChanged.connect(self._schedule)
-        docs.pathChanged.connect(self._base_changed)
-        docs.changed.connect(self._schedule)
+        self._base_later = WhenShown(self, self._base_changed)  # hidden: the list follows on the next show
+        docs.pathChanged.connect(self._base_later)
+        docs.changed.connect(WhenShown(self, self._schedule))
         self._resize()
         self.retranslate()
 
@@ -176,7 +178,8 @@ class GeneratorPage(Retranslatable, QWidget):
 
     def base(self):
         doc = self.docs.doc
-        return doc.value if doc is not None and doc.visual_ok and isinstance(doc.value, dict) else None
+        value = doc.value if doc is not None and doc.visual_ok else None
+        return value if isinstance(value, dict) else None
 
     def _base_changed(self) -> None:
         doc, base = self.docs.doc, self.base()

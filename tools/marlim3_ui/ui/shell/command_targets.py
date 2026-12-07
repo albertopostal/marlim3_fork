@@ -12,7 +12,6 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox
 
-from ... import __version__
 from ...app import preferences as pref
 from ...app.commands import AppState
 from ...core import i18n
@@ -164,7 +163,7 @@ class RunTargets(_Window):
             self.show_page("results")
 
     def show_results(self, folders: list[Path]) -> None:
-        """Folders of results (a run's, dropped ones…): added to Múltiplos casos and shown there."""
+        """Folders of results (a run's, dropped ones…): added to Múltiplos resultados and shown there."""
         self.show_page("multi")
         self.multi.show_folders(folders)
 
@@ -279,7 +278,7 @@ class AppTargets(_Window):
         from ...app.identity import is_development
 
         dev = f" ({tr('about.development')})" if is_development() else ""
-        QMessageBox.about(self, tr("menu.about"), f"<b>Marlim 3</b> · {__version__}{dev}<br>{tr('about.text')}")
+        QMessageBox.about(self, tr("menu.about"), f"<b>Marlim 3</b>{dev}<br>{tr('about.text')}")  # no engine version
 
 
 class CommandTargets(FileTargets, RunTargets, AppTargets):

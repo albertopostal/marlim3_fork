@@ -40,7 +40,7 @@ from .. import icons
 from ..live import Retranslatable
 from ..services import services
 from ..theme import mono_font
-from ..widgets import Banner, PaneSplitter, Panel, PanesButton, icon_button
+from ..widgets import Banner, PaneSplitter, Panel, PanesButton, WhenShown, icon_button
 
 GENERAL = "__general__"
 FILTER = "JSON (*.json)"
@@ -488,8 +488,8 @@ class APPage(Retranslatable, QWidget):
         self.split.setSizes([240, 700, 420])
         lay.addWidget(self.split, 1)
         self._filling = False
-        docs.changed.connect(self.refresh)
-        docs.activeChanged.connect(self._model_changed)
+        docs.changed.connect(WhenShown(self, self.refresh))  # hidden: on the next show (switching stays fast)
+        docs.activeChanged.connect(WhenShown(self, self._model_changed))
         self._fill_list()
         self.retranslate()
         self.list.setCurrentRow(0)

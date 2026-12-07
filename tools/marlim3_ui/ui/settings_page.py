@@ -28,6 +28,7 @@ from .components.icon_label import IconLabel
 from ..app.services import services
 from ..app.viewmodels import preferences as prefs_vm
 from ..app.viewmodels.preferences import SECTION_ICONS, SECTIONS
+from .saved_data_card import SavedDataCard
 from .widgets import FlowLayout, icon_button
 
 
@@ -365,6 +366,10 @@ class SettingsPage(Retranslatable, QWidget):
             setattr(self, attr + "_note", note)
             box.addWidget(note)
         self.python_note.setTextFormat(Qt.TextFormat.RichText)
+
+        _f, data, self.cards["data"] = card(lay["data"])
+        self.saved_data = SavedDataCard()
+        data.addWidget(self.saved_data)
 
     def _build_engines(self) -> None:
         lay = self.section_layouts["engines"]

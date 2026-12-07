@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QPainter, QPalette
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QMenu, QScrollArea, QSizePolicy, QSplitter, QStyle,
@@ -463,6 +463,29 @@ class HelpCard(Retranslatable, QFrame):
         if known and help.enum:
             extras.append(f"{tr('help.options')}: " + ", ".join(str(v) for v in help.enum))
         self.description.setPlainText(desc + ("\n\n" + "\n".join(extras) if extras else ""))
+
+
+class WhenShown(QObject):
+    """Runs work for a widget now when it is visible, otherwise once, the next time it is shown: pages
+    that are not on screen do not recompute on every change of the model (switching tabs stays fast)."""
+
+    def __init__(self, widget: QWidget, fn: Callable[[], None]):
+        super().__init__(widget)
+        self.widget, self.fn, self.pending = widget, fn, False
+        widget.installEventFilter(self)
+
+    def __call__(self, *_a) -> None:
+        if self.widget.isVisible():
+            self.pending = False
+            self.fn()
+        else:
+            self.pending = True
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt API
+        if obj is self.widget and event.type() == QEvent.Type.Show and self.pending:
+            self.pending = False
+            self.fn()
+        return False
 
 
 class LazyRefresh:

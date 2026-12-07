@@ -25,6 +25,7 @@ from .. import icons
 from ..components.icon_label import IconLabel
 from ..table_tools import TableTools
 from ..widgets import LazyRefresh, context_menu
+from .. import controller as controller_mod
 
 
 def _usable(controller) -> dict | None:
@@ -398,9 +399,7 @@ class ProblemsView(Retranslatable, QTreeWidget):
             return []
         schema_issues, geometry_issues = [], []
         if doc.visual_ok:
-            value = doc.value
-            if self.controller.schema is not None:
-                schema_issues = self.controller.schema.validate(value)
+            schema_issues = controller_mod.schema_issues(self.controller)
             model = self.controller.model
             if isinstance(model, dict):  # English documents too, their pointers mapped back to their keys
                 prod = geometry.build_line(model, geometry.PRODUCTION)

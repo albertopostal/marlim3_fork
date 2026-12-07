@@ -7,6 +7,7 @@ from typing import IO
 import codecs
 import datetime as _dt
 import json
+import shutil
 import logging
 import os
 import signal
@@ -125,6 +126,17 @@ class JobService:
                     except OSError:
                         pass
         return n
+
+    def forget_finished(self) -> int:
+        """Erase finished runs from the history (their record and logs in the history folder). Active and
+        unreconciled runs stay; the results in the output folders are never touched."""
+        with self._lock:
+            gone = [j for j in self.jobs.values() if j.state in TERMINAL and not j.unreconciled]
+            for job in gone:
+                del self.jobs[job.id]
+        for job in gone:
+            shutil.rmtree(self._job_dir(job.id), ignore_errors=True)
+        return len(gone)
 
     def hide(self, job_id: str) -> bool:
         """Hide one finished job from the list (history kept). Active and unreconciled jobs stay."""

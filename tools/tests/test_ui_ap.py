@@ -222,6 +222,8 @@ def test_transient_models_get_a_warning_with_a_way_out(window, case):
 
 def test_tabela_shows_every_sweep_and_edits_it(window, case):
     window.open_path(case)
+    window.show_page("generator")
+    window.generator.show_tab("ap")  # a hidden page reads the model when shown
     page = window.generator.ap
     table = page.sweeps
     assert table.pointers == ["/psep/pressao", "/FonteLiquido/0/vazLiq", "/RGO-fluido0/RGO", "/BSW-fluido0/BSW"]

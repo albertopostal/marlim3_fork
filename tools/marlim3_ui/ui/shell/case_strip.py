@@ -1,4 +1,4 @@
-"""The open models above the other pages (Simulação, Resultados, Múltiplos casos, Gerador de casos): the
+"""The open models above the other pages (Simulação, Resultados, Parametrização/VFP, Múltiplos resultados): the
 same tabs as Modelos, so the active case can be changed from anywhere. A click makes that model the active
 one (what Resultados follows, what Rodar runs) and the page stays; Modelos shows its own tabs, Ferramentas
 none."""
@@ -8,7 +8,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QTabBar, QWidget
 
-PAGES = ("simulation", "results", "multi", "generator")  # where the strip is shown
+PAGES = ("simulation", "results", "generator", "multi")  # where the strip is shown
 
 
 class CaseStrip(QTabBar):

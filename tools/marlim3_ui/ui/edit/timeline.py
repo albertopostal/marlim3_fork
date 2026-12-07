@@ -22,9 +22,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QSizePolicy, QToolTip, QWidget
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QSizePolicy, QToolTip, QWidget
 
 from ..live import Retranslatable, Themed
 from ...core import results as results_mod
@@ -274,6 +274,8 @@ class TimelineCanvas(QWidget):
                  for k in objects[:MAX_TIP_OBJECTS]]
         if len(objects) > MAX_TIP_OBJECTS:
             parts.append(html.escape(tr("timeline.tip.more", count=len(objects) - MAX_TIP_OBJECTS)))
+        if len(objects) > 1:  # overlapping symbols: any of them can still be chosen
+            parts.append(f"<i>{html.escape(tr('timeline.tip.choose', count=len(objects)))}</i>")
         return "<qt>" + "<hr>".join(parts) + "</qt>"
 
     # ---- painting
@@ -347,8 +349,12 @@ class TimelineCanvas(QWidget):
         if e.button() == Qt.MouseButton.LeftButton and drag is not None and not self._moved:
             h = self.hit(e.position())
             if h is not None:
-                first = self.markers[h].items[0][0]
-                self.activated.emit(self.timeline.tracks[first].pointer)
+                m = self.markers[h]
+                if len(m.tracks()) > 1:  # symbols on top of each other: a list to pick any of them
+                    QToolTip.hideText()
+                    marker_menu(self, m).popup(self.mapToGlobal(QPoint(int(m.x - ICON / 2), HEIGHT)))
+                else:
+                    self.activated.emit(self.timeline.tracks[m.items[0][0]].pointer)
         super().mouseReleaseEvent(e)
 
     def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802 - Qt API
@@ -449,15 +455,49 @@ def draw_symbol(p: QPainter, track: tl.Track, box: QRectF) -> None:
     p.drawEllipse(box.adjusted(3, 3, -3, -3))
 
 
+def marker_menu(canvas: TimelineCanvas, m: Marker) -> QMenu:
+    """Every object of a symbol that stands for several (they would overlap): its symbol, name and when it
+    changes there; choosing one selects it, as a click on a lone symbol does."""
+    menu = QMenu(canvas)
+    menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    for k in m.tracks():
+        track = canvas.timeline.tracks[k]
+        changes = [c for j, c in m.items if j == k]
+        first = changes[0]
+        when = (tr("timeline.tip.ramp", start=_seconds(first.start), end=_seconds(first.end)) if first.ramp
+                else tr("timeline.tip.step", time=_seconds(first.end)))
+        if track.event:
+            when = tr("timeline.tip.event", time=_seconds(track.times[0]))
+        more = f" (+{len(changes) - 1})" if len(changes) > 1 else ""
+        pix = QPixmap(icons.icon_size(16) * 2)
+        pix.setDevicePixelRatio(2)
+        pix.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pix)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        draw_symbol(painter, track, QRectF(0, 0, 16, 16))
+        painter.end()
+        action = menu.addAction(QIcon(pix), f"{track.label} · {when}{more}")
+        action.setData(track.pointer)
+        action.triggered.connect(lambda _checked=False, ptr=track.pointer: canvas.activated.emit(ptr))
+    return menu
+
+
 def draw_marker(canvas: TimelineCanvas, p: QPainter, m: Marker, hovered: bool) -> None:
-    """A symbol on the line, framed; a count when several changes merged into it."""
+    """A symbol on the line, framed. Several objects in one place: a stack of cards and their count (a click
+    lists them); one object changing several times there: the count of its changes."""
     t = tokens()
     box = QRectF(m.x - ICON / 2, LINE_Y - ICON / 2, ICON, ICON)
+    objects = m.tracks()
+    if len(objects) > 1:  # the cards behind: more than one symbol here
+        p.setPen(QPen(QColor(t.border_strong), 1))
+        p.setBrush(QColor(t.surface))
+        p.drawRoundedRect(box.adjusted(2, -4, 4, -2), 4, 4)
     p.setPen(QPen(QColor(t.accent if hovered else t.border_strong), 2 if hovered else 1))
     p.setBrush(QColor(t.raised))
     p.drawRoundedRect(box.adjusted(-1, -1, 1, 1), 4, 4)
     draw_symbol(p, canvas.timeline.tracks[m.items[0][0]], box.adjusted(2, 2, -2, -2))
-    if len(m.items) > 1:
+    count = len(objects) if len(objects) > 1 else len(m.items)
+    if count > 1:
         badge = QRectF(box.right() - 6, box.top() - 3, 13, 11)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(t.accent))
@@ -466,7 +506,7 @@ def draw_marker(canvas: TimelineCanvas, p: QPainter, m: Marker, hovered: bool) -
         f = QFont(p.font())
         f.setPointSizeF(max(6.0, f.pointSizeF() * 0.85))
         p.setFont(f)
-        p.drawText(badge, Qt.AlignmentFlag.AlignCenter, str(len(m.items)))
+        p.drawText(badge, Qt.AlignmentFlag.AlignCenter, str(count))
 
 
 class StaticModel(QObject):

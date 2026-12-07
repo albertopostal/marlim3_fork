@@ -122,8 +122,9 @@ class WindowRules(Window):
                     event.ignore()
                     return
             if not self.workspace.quitting:
-                self.save_session([str(t.path) for t in self.documents.all_tabs() if t.path is not None])
-        self.prefs.set(pref.WINDOW_GEOMETRY, self.saveGeometry())
+                self.save_session(self.workspace.session_paths([self]))
+        if not self.workspace.layout_reset:  # Restaurar layout: the default position on the next start
+            self.prefs.set(pref.WINDOW_GEOMETRY, self.saveGeometry())
         for t in self.documents.all_tabs():
             t.shutdown()
         self._idle_runs.shutdown()

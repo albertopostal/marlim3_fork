@@ -7,10 +7,11 @@ older than the current selection is dropped (A32).
 from __future__ import annotations
 
 import json
+from collections import OrderedDict
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView, QLabel,
@@ -24,7 +25,7 @@ from ..core import dat
 from ..core import results as results_mod
 from ..core import results_service as rs
 from ..core.i18n import tr
-from . import tasks
+from . import icons, tasks
 from .charts import MultiAxisPlot, series_style
 from .plotting import save_image_dialog
 from .run_controller import export_tplppl
@@ -41,6 +42,7 @@ from .widgets import (
 )
 
 LINES = ("production", "service")
+TREND_CACHE_SIZE = 24  # trend files kept in memory (each case of each model)
 SERIES_COLOURS = 6  # ``design.charts``: the colours repeat past six, with another dash
 
 
@@ -246,33 +248,42 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         else:
             self.timeline = TimelineBar(self.source.model, lambda: self.source)
 
-        bar = QHBoxLayout()
-        self.import_files_btn = QPushButton(tr("results.importFiles"))
+        # Pastas / casos, top to bottom: Adicionar (files, a folder, a typed path) · the cases (checked ones
+        # are drawn) · O caso selecionado (remove it from the list, convert it to TPL/PPL)
+        self.add_title = QLabel(objectName="muted")
+        self.import_files_btn = QPushButton(icons.icon("file"), tr("results.importFiles"))
         self.import_files_btn.clicked.connect(self._import_files)
-        self.import_folder_btn = QPushButton(tr("results.importFolder"))
+        self.import_folder_btn = QPushButton(icons.icon("open-folder"), tr("results.importFolder"))
         self.import_folder_btn.clicked.connect(self._import_folders)
         self.folder_edit = QLineEdit(placeholderText=tr("results.folder.placeholder"))
         self.folder_edit.returnPressed.connect(lambda: _add_typed(self))  # a folder typed or pasted
-        self.pick_btn = QPushButton(tr("results.pick"))
-        self.pick_btn.clicked.connect(self._pick)
-        self.refresh_btn = QPushButton(tr("results.refresh"))
+        self.pick_btn = QPushButton(icons.icon("add"), tr("results.addTyped"))
+        self.pick_btn.clicked.connect(lambda: _add_typed(self) if self.folder_edit.text().strip() else self._pick())
+        self.refresh_btn = QPushButton(tr("results.refresh"))  # the page's Atualizar does it: kept hidden
         self.refresh_btn.clicked.connect(self.refresh)
-        self.tplppl_btn = QPushButton(tr("results.tplppl"))
+        self.refresh_btn.hide()
+        self.selected_title = QLabel(objectName="muted")
+        self.tplppl_btn = QPushButton(icons.icon("tplppl"), tr("results.tplppl"))
         self.tplppl_btn.clicked.connect(self._tplppl)
         self.cancel_tplppl_btn = QPushButton(tr("bar.tplpplCancel"))
         self.cancel_tplppl_btn.clicked.connect(self.svc.cancel_tplppl)
+        bar = QHBoxLayout()
         for w in (self.import_files_btn, self.import_folder_btn):
             bar.addWidget(w)
+        bar.addStretch(1)
         path_row = QHBoxLayout()
         path_row.addWidget(self.folder_edit, 1)
         path_row.addWidget(self.pick_btn)
         tools_row = QHBoxLayout()
-        for w in (self.refresh_btn, self.tplppl_btn, self.cancel_tplppl_btn):
+        self.remove_case_btn = QPushButton(icons.icon("remove"), tr("results.removeCase"))
+        self.remove_case_btn.clicked.connect(self._remove_current)
+        self.remove_case_btn.setVisible(not linked)
+        for w in (self.remove_case_btn, self.tplppl_btn, self.cancel_tplppl_btn):
             tools_row.addWidget(w)
         tools_row.addStretch(1)
         if linked:  # the folder is the model's: nothing to import or type here
-            importing: tuple[QWidget, ...] = (self.import_files_btn, self.import_folder_btn, self.folder_edit,
-                                              self.pick_btn)
+            importing: tuple[QWidget, ...] = (self.add_title, self.import_files_btn, self.import_folder_btn,
+                                              self.folder_edit, self.pick_btn)
             for widget in importing:
                 widget.hide()
 
@@ -304,18 +315,18 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         context_menu(self.cases_list, self.build_case_menu)
         self.cases_hint = QLabel(objectName="muted")
         self.cases_hint.setWordWrap(True)
+        self.cases_list.currentItemChanged.connect(lambda *_a: _selection_state(self))
         cp = QWidget()
         cl = QVBoxLayout(cp)
         cl.setContentsMargins(8, 8, 8, 8)
+        cl.addWidget(self.add_title)
         cl.addLayout(bar)
         cl.addLayout(path_row)
-        cl.addLayout(tools_row)
-        cl.addWidget(self.cases_list, 1)
-        self.remove_case_btn = QPushButton(tr("results.removeCase"))
-        self.remove_case_btn.clicked.connect(self._remove_current)
-        self.remove_case_btn.setVisible(not linked)
-        cl.addWidget(self.remove_case_btn)
+        cl.addSpacing(6)
         cl.addWidget(self.cases_hint)
+        cl.addWidget(self.cases_list, 1)
+        cl.addWidget(self.selected_title)
+        cl.addLayout(tools_row)
         self.cases_panel.body_layout.addWidget(cp)
         self.cases_panel.setMinimumWidth(280)
 
@@ -338,7 +349,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
 
         self.svc.toolStateChanged.connect(lambda: _tool_state(self))
         _tool_state(self)
-        self._render_cases()
+        self.retranslate()  # texts, tooltips and the cases
         if self.link is not None:
             self.link.start()
 
@@ -415,7 +426,9 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         self._render_cases()
 
     def _tplppl(self) -> None:
-        text = self.folder_edit.text().strip()
+        item = self.cases_list.currentItem()
+        case = self._case(item.data(Qt.ItemDataRole.UserRole)) if item is not None else None
+        text = str(case.path) if case is not None else self.folder_edit.text().strip()  # the selected case
         if not text or not Path(text).is_dir():
             self.svc.error.emit(tr("results.missingFolder", path=text))
             return
@@ -438,7 +451,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
             if rs.case_key(case) == current:
                 self.cases_list.setCurrentItem(item)
         self.cases_list.blockSignals(False)
-        self.remove_case_btn.setEnabled(bool(self.results.cases))
+        _selection_state(self)
         no_model = self.linked and (self.docs.doc is None or self.docs.doc.path is None)
         self.views.setCurrentWidget(self.no_model if no_model else self.tabs if self.results.cases else self.empty)
         if not self.results.cases:
@@ -527,9 +540,15 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
 
     def retranslate(self) -> None:
         for b, k in ((self.import_files_btn, "results.importFiles"), (self.import_folder_btn, "results.importFolder"),
-                     (self.pick_btn, "results.pick"), (self.refresh_btn, "results.refresh"),
-                     (self.tplppl_btn, "results.tplppl"), (self.cancel_tplppl_btn, "bar.tplpplCancel")):
+                     (self.pick_btn, "results.addTyped"), (self.refresh_btn, "results.refresh"),
+                     (self.tplppl_btn, "results.tplppl"), (self.cancel_tplppl_btn, "bar.tplpplCancel"),
+                     (self.remove_case_btn, "results.removeCase")):
             b.setText(tr(k))
+            b.setToolTip(tr(k + ".tip") if k.startswith("results.") else "")
+        self.folder_edit.setPlaceholderText(tr("results.folder.placeholder"))
+        self.folder_edit.setToolTip(tr("results.folder.placeholder.tip"))
+        self.add_title.setText(tr("results.addTitle"))
+        self.selected_title.setText(tr("results.selectedTitle"))
         self.cases_panel.set_title(tr("results.cases"))
         self.no_model.setText(tr("results.noModel"))
         self._render_cases()
@@ -542,6 +561,15 @@ def _add_typed(ws: ResultsWorkspace) -> None:
     text = ws.folder_edit.text().strip().strip('"')  # Explorer's "Copy as path" adds quotes
     if text:
         ws.add_folders([Path(text)])
+
+
+def _selection_state(ws: ResultsWorkspace) -> None:
+    """Remover and TPL/PPL act on the selected case: Remover waits for one; the title names it."""
+    item = ws.cases_list.currentItem()
+    case = ws._case(item.data(Qt.ItemDataRole.UserRole)) if item is not None else None
+    ws.remove_case_btn.setEnabled(case is not None)
+    name = ws.case_name(case) if case is not None else ""
+    ws.selected_title.setText(tr("results.selectedTitle") + (f": {name}" if name else ""))
 
 
 def _tool_state(ws: ResultsWorkspace) -> None:
@@ -575,6 +603,7 @@ class _ModelLink(QObject):
         super().__init__(ws)
         self.ws = ws
         self.folder: Path | None = None
+        self.stale: bool | str = False  # the model changed while hidden ("force": a run ended too)
 
     def start(self) -> None:
         docs = self.ws.docs
@@ -582,7 +611,13 @@ class _ModelLink(QObject):
         if hasattr(docs, "activeChanged"):  # another tab in Modelos
             docs.activeChanged.connect(self.follow)
         self.ws.svc.jobsChanged.connect(self._job_changed)
+        self.ws.installEventFilter(self)
         self.follow()
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt API
+        if obj is self.ws and event.type() == QEvent.Type.Show and self.stale:
+            self.follow(self.stale == "force")  # the model changed while another page was shown
+        return False
 
     def model_folder(self) -> Path | None:
         """Where the open model's results are: its tab's last run, else where they will be written."""
@@ -603,13 +638,17 @@ class _ModelLink(QObject):
         ws = self.ws
         if not alive(ws):
             return
+        if not ws.isVisible():  # another page is shown: read the case when this one is shown again
+            self.stale = "force" if force or self.stale == "force" else True
+            return
+        self.stale = False
         folder = self.model_folder()
         if folder == self.folder and not force:
             return
         self.folder = folder
-        for case in list(ws.results.cases):
-            ws.results.remove(case)
-        ws.cache.clear()
+        ws.results.cases = []  # another case replaces it (not a removal: nothing to keep out)
+        if force:
+            ws.cache.clear()  # otherwise kept: entries are keyed by file and time written, so going back is instant
         ws.cases_hint.setText("")
         if folder is not None:
             ws.folder_edit.setText(str(folder))
@@ -715,7 +754,7 @@ class LiveRefresh(QObject):
 
 class ResultsPage(Retranslatable, QWidget):
     """A results page: **Resultados** (``linked``: the case of the model open in Modelos, Pastas / casos
-    hidden at first) or **Múltiplos casos** (folders and files added to compare cases). Above the panes:
+    hidden at first) or **Múltiplos resultados** (folders and files added to compare cases). Above the panes:
     Tendências · Perfis · Resumo, Atualizar, Atualizar automaticamente (for a run still writing) and ▥."""
 
     def __init__(self, docs, window, linked: bool = True, parent: QWidget | None = None):
@@ -1064,6 +1103,8 @@ class LinePane(Retranslatable, Panel):
     Selecting variables draws the line; clearing the selection hides it.
     """
 
+    clearAll = Signal()  # Limpar tudo (Tendências): the variables of every position
+
     def __init__(self, line: str, with_position: bool, parent: QWidget | None = None):
         super().__init__(tr("xy." + line), parent)
         self.line = line
@@ -1093,6 +1134,11 @@ class LinePane(Retranslatable, Panel):
         self.count_label.setWordWrap(True)  # never cut off beside Limpar
         row.addWidget(self.count_label, 1)
         row.addWidget(self.clear_btn)
+        self.clear_all_btn: QPushButton | None = None  # Tendências: every position, not only the one shown
+        if with_position:
+            self.clear_all_btn = QPushButton()
+            self.clear_all_btn.clicked.connect(self.clearAll)
+            row.addWidget(self.clear_all_btn)
         lay.addLayout(row)
         self.variables.itemSelectionChanged.connect(self._update_count)
         self.body_layout.addWidget(body)
@@ -1118,7 +1164,13 @@ class LinePane(Retranslatable, Panel):
         self.filter.setAccessibleName(tr("results.filterVariables"))
         self.variables.setAccessibleName(tr("results.variables"))
         self.variables.setToolTip(tr("results.variables"))
-        self.clear_btn.setText(tr("results.clearSelection"))
+        if self.clear_all_btn is None:
+            self.clear_btn.setText(tr("results.clearSelection"))
+            return
+        self.clear_btn.setText(tr("results.clearPosition"))
+        self.clear_btn.setToolTip(tr("results.clearPosition.tip"))
+        self.clear_all_btn.setText(tr("results.clearAll"))
+        self.clear_all_btn.setToolTip(tr("results.clearAll.tip"))
         if self.position_label is not None:
             self.position_label.setText(tr("results.position"))
         self._update_count()
@@ -1143,7 +1195,7 @@ class TrendsView(_ChartTab):
         self.finish_options(("results.xaxis", self.x_axis))
         self.x_axis.currentIndexChanged.connect(self.draw)
         self.positions: dict[str, list[list[rs.TrendPosition]]] = {line: [] for line in LINES}
-        self.loaded: dict[str, dat.Dataset] = {}
+        self.loaded: OrderedDict[tuple[str, int], dat.Dataset] = OrderedDict()  # by file and time written
         self.chosen: dict[str, dict[str, list[str]]] = {line: {} for line in LINES}  # line -> position -> variables
         self.editing: dict[str, str | None] = {line: None for line in LINES}  # the position the list shows
         for line, box in self.boxes.items():  # the list edits one position: state first, then the drawing
@@ -1152,6 +1204,7 @@ class TrendsView(_ChartTab):
             if box.position is not None:
                 box.position.currentIndexChanged.disconnect(self.draw)
                 box.position.currentIndexChanged.connect(lambda _i, line=line: self._position_changed(line))
+            box.clearAll.connect(lambda line=line: self.clear_all(line))
 
     def _key_of(self, line: str, data) -> str | None:
         first = next((p for p in self.positions.get(line, []) if p), [])
@@ -1177,6 +1230,17 @@ class TrendsView(_ChartTab):
             item.setSelected(item.text() in wanted)
         box.variables.blockSignals(False)
         box._update_count()
+        self.draw()
+
+    def clear_all(self, line: str) -> None:
+        """Limpar tudo: no variable at any position of ``line`` (Limpar clears the position shown only)."""
+        self.chosen[line] = {}
+        box = self.boxes[line]
+        box.variables.blockSignals(True)
+        box.variables.clearSelection()
+        box.variables.blockSignals(False)
+        box._update_count()
+        self._mark_positions(line)
         self.draw()
 
     def _mark_positions(self, line: str) -> None:
@@ -1208,7 +1272,6 @@ class TrendsView(_ChartTab):
             if req != self._load or not alive(self):
                 return  # stale response
             self.positions = per_line
-            self.loaded = {}
             found = False
             for line, box in self.boxes.items():
                 first = next((p for p in per_line[line] if p), [])
@@ -1234,9 +1297,14 @@ class TrendsView(_ChartTab):
     def _datasets(self, positions: list[rs.TrendPosition]) -> list[dat.Dataset]:
         out = []
         for p in positions:
-            key = str(p.file)
+            try:
+                key = (str(p.file), os.stat(p.file).st_mtime_ns)
+            except OSError:
+                key = (str(p.file), -1)
             if key not in self.loaded:
                 self.loaded[key] = dat.read(p.file)
+                while len(self.loaded) > TREND_CACHE_SIZE:  # going back to an earlier model is instant
+                    self.loaded.popitem(last=False)
             out.append(self.loaded[key])
         return out
 

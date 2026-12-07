@@ -23,6 +23,7 @@ from ..table_tools import TableTools
 from .. import icons
 from ..components.breadcrumb import Breadcrumb
 from ..widgets import HelpCard, Panel, ghost_button, help_tooltip
+from .. import controller as controller_mod
 
 PAGE_SIZE = 200
 MAX_CELL_PROBLEMS = 3  # schema messages in a cell's tooltip
@@ -157,7 +158,7 @@ class TableModel(QAbstractTableModel):
         if self._problems_of != (id(doc), doc.revision):
             self._problems_of = (id(doc), doc.revision)
             self._problems = {}
-            for issue in docs.schema.validate(doc.value):
+            for issue in controller_mod.schema_issues(docs):
                 self._problems.setdefault(issue.pointer, []).append(issue.message)
         return self._problems.get(pointer, [])
 

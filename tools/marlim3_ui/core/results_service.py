@@ -51,13 +51,17 @@ class ResultSet:
     def __init__(self) -> None:
         self.cases: list[CaseFolder] = []
         self.errors: list[str] = []
+        self.removed: set[str] = set()  # cases the user removed: Atualizar never brings them back
 
     def _find(self, path: Path) -> CaseFolder | None:
         k = _key(path)
         return next((c for c in self.cases if _key(c.path) == k), None)
 
-    def add_folder(self, root: Path) -> list[CaseFolder]:
-        """Discover cases under ``root`` (recursively); already known cases are re-indexed in place."""
+    def add_folder(self, root: Path, refreshing: bool = False) -> list[CaseFolder]:
+        """Discover cases under ``root`` (recursively); already known cases are re-indexed in place.
+
+        ``refreshing`` (Atualizar): cases the user removed stay out; importing the folder again takes them.
+        """
         root = Path(root)
         if not root.is_dir():
             self.errors.append(str(root))
@@ -73,6 +77,10 @@ class ResultSet:
                 by_dir.setdefault(k, []).append(f)
         touched = []
         for k in sorted(by_dir, key=lambda k: dat.natural_key(str(dirs[k]))):
+            if k in self.removed:
+                if refreshing:
+                    continue
+                self.removed.discard(k)
             found = sorted(by_dir[k], key=lambda p: dat.natural_key(p.name))
             case = self._find(dirs[k])
             if case:
@@ -92,6 +100,7 @@ class ResultSet:
                 self.errors.append(str(f))
                 continue
             case = self._find(f.parent)
+            self.removed.discard(_key(f.parent))
             if case is None:
                 case = CaseFolder(f.parent, [], True, f.parent, picked=True)
                 self.cases.append(case)
@@ -122,10 +131,11 @@ class ResultSet:
                           if f.is_file() and dat.classify(f.name)]
         for r in roots:
             if r.is_dir():
-                self.add_folder(r)
+                self.add_folder(r, refreshing=True)
 
     def remove(self, case: CaseFolder) -> None:
         self.cases = [c for c in self.cases if c is not case]
+        self.removed.add(_key(case.path))
 
     def selected(self) -> list[CaseFolder]:
         return [c for c in self.cases if c.checked]

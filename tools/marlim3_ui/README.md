@@ -141,7 +141,7 @@ gives the Windows and Linux keys.
 | Ctrl+S / Ctrl+Shift+S / Ctrl+Alt+S / Ctrl+Shift+R | Salvar / Salvar como / Salvar todos / Recarregar |
 | Ctrl+W / Ctrl+Shift+M | Fechar aba / Mover para nova janela |
 | Ctrl+Tab, Ctrl+PgDown / Ctrl+Shift+Tab, Ctrl+PgUp | Próxima / anterior aba |
-| Ctrl+1 … Ctrl+6 / Ctrl+, | Modelos, Simulação, Resultados, Múltiplos casos, Gerador de casos, Ferramentas / Preferências |
+| Ctrl+1 … Ctrl+6 / Ctrl+, | Modelos, Simulação, Resultados, Parametrização/VFP, Múltiplos resultados, Ferramentas / Preferências |
 | F5 / Shift+F5 / Ctrl+Shift+F5 | Rodar / Interromper the current model / Interromper todas |
 | Ctrl+Shift+B / Ctrl+Shift+E | Adicionar ao lote / Abrir resultados |
 | Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) / Ctrl+Alt+O | Desfazer / Refazer / Ordenar pelo schema |

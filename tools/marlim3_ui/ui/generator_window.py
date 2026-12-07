@@ -1,4 +1,4 @@
-"""Gerador de casos: a page of its own beside Simulação and Resultados, in two tabs:
+"""Parametrização/VFP: a page of its own beside Simulação and Resultados, in two tabs:
 **Casos** (cases from a base model and a grid of values, ``generator/page.py``) and **AP / VFP**
 (the parametric analysis input file, ``generator/ap_page.py``)."""
 

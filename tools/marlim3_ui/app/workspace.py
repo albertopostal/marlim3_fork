@@ -33,6 +33,8 @@ class Workspace(QObject):
         self.closed: list[str] = []  # paths of recently closed tabs, most recent last (Reabrir aba fechada)
         self.controllers: list[Any] = []  # every open DocumentController (each tab's document)
         self.quitting = False  # Sair closes every window; the session is saved once, before
+        self.forgotten: set[str] = set()  # tabs erased from the history (Dados salvos): not saved back
+        self.layout_reset = False  # Restaurar layout: windows do not save their position when they close
 
     # ---- windows
 
@@ -67,7 +69,9 @@ class Workspace(QObject):
         self.windows.clear()
         self.closed.clear()
         self.controllers.clear()
+        self.forgotten.clear()
         self.quitting = False
+        self.layout_reset = False
 
     # ---- recent and pinned files, the session
 
@@ -93,7 +97,7 @@ class Workspace(QObject):
     def session_paths(self, windows: list[Any] | None = None) -> list[str]:
         """The files open in ``windows`` (default: every window), to reopen next time."""
         return [str(t.path) for w in (self.windows if windows is None else windows)
-                for t in w.documents.all_tabs() if t.path is not None]
+                for t in w.documents.all_tabs() if t.path is not None and str(t.path) not in self.forgotten]
 
     def find_tab(self, path: Path | str) -> tuple[Any, Any] | None:
         """The window and tab that already show ``path``, in any window."""

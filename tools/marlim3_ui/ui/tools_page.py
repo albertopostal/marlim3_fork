@@ -264,7 +264,7 @@ class FloweditBox(ConverterBox):
                 self.svc.error.emit(tr("conv.flowedit.noTemplate"))
                 return None
             docs.flush()
-            template = docs.value
+            template = docs.doc.value  # a fresh copy: the conversion may change it
         return {"kind": "flowedit", "source": src, "fluidModel": model, "pvt": pvt or None,
                 "keepXY": self.keep_xy.isChecked(), "template": template}
 

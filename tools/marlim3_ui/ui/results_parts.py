@@ -89,8 +89,8 @@ class ResultsEmpty(Retranslatable, EmptyState):
 
     def retranslate(self) -> None:
         self.set_text(tr("results.emptyTitle"), tr("results.emptyHint"))
-        self.folder_btn.setText(tr("results.importFolder"))
-        self.files_btn.setText(tr("results.importFiles"))
+        self.folder_btn.setText(tr("results.empty.importFolder"))
+        self.files_btn.setText(tr("results.empty.importFiles"))
         self.recent_title.setText(tr("results.recentFolders"))
 
 
