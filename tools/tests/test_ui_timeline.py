@@ -275,7 +275,7 @@ def test_wheel_and_keys_zoom_and_pan(window, model, qtbot):
     assert canvas.view[1] - canvas.view[0] == pytest.approx(width)
 
 
-def test_edits_update_and_english_keys_explain(window, model, qtbot):
+def test_edits_update_and_english_models_get_their_timeline(window, model, qtbot):
     from marlim3_ui.core import jsonpointer as jp
 
     tab, bar = _timeline(window, model, qtbot)
@@ -283,12 +283,13 @@ def test_edits_update_and_english_keys_explain(window, model, qtbot):
     tab.docs.replace(jp.join(["master1", "abertura"]), [1, 1, 1, 1, 1])  # no longer closes
     qtbot.waitUntil(lambda: bar.canvas.timeline.change_count == before - 2, timeout=5000)
     assert "master1" not in [k.key for k in bar.canvas.timeline.tracks]
-    english = model.with_name("en.mr3")
-    english.write_text(json.dumps({"system": "MULTIFASICO", "time": {"finalTime": 10}}), encoding="utf-8")
+    # the English twin of the demo: read with Portuguese keys, as the engine reads it
+    english = model.parent / "extended-shutdown-combined-ESP-CGL-PIG-complete.mr3"
     tab2 = window.open_path(english)
-    qtbot.waitUntil(lambda: "português" in tab2.timeline.canvas.message
-                    or "Portuguese" in tab2.timeline.canvas.message, timeout=5000)
-    assert not tab2.timeline.canvas.timeline.tracks and not tab2.timeline.fit_btn.isVisible()
+    qtbot.waitUntil(lambda: tab2.timeline.canvas.timeline.change_count == before, timeout=5000)
+    marker, _k = _marker_of(tab2.timeline.canvas, "master1")
+    tab2.timeline.canvas.activated.emit(tab2.timeline.canvas.timeline.tracks[_k].pointer)
+    assert tab2.docs.selection == "/masterValve"  # selected with the document's own keys
 
 
 FAKE = """#!{python}

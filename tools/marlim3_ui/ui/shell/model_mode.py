@@ -9,13 +9,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton, QWidget
 
 from ...core import run_mode as rm
 from ...core.i18n import tr
-from ...core.schema import detect_language
+from .. import icons
 from ..live import Retranslatable
 
 LABELS = {"transient": "mode.regime.transient", "steady": "mode.regime.steady",
@@ -25,7 +25,9 @@ LABELS = {"transient": "mode.regime.transient", "steady": "mode.regime.steady",
 def _button(name: str) -> QToolButton:
     b = QToolButton(objectName="modeButton")
     b.setProperty("mode", name)
-    b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+    b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    b.setIcon(icons.icon(name, "muted", active="text"))  # a clock for the regime, a droplet for the fluid
+    b.setIconSize(QSize(16, 16))
     b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
     b.setAutoRaise(True)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -59,8 +61,8 @@ class ModelMode(Retranslatable, QWidget):
         docs = self.window_.docs
         if not docs.has_document or not docs.doc.visual_ok:
             return None
-        value = docs.value
-        return value if isinstance(value, dict) and detect_language(value) != "en" else None
+        value = docs.model  # an English document is read with Portuguese keys; writes are mapped back
+        return value if isinstance(value, dict) else None
 
     def current(self, kind: str) -> str | None:
         value = self._value()
@@ -70,14 +72,12 @@ class ModelMode(Retranslatable, QWidget):
         docs = self.window_.docs
         if self.action is not None:
             self.action.setVisible(bool(docs.has_document))
-        english = docs.has_document and docs.doc.visual_ok and detect_language(docs.value) == "en"
         for kind, b in (("regime", self.regime_btn), ("fluid", self.fluid_btn)):
             name = tr("mode." + kind)
             value = self.current(kind)
             b.setText(tr(LABELS[value]) if value else "—")
             b.setEnabled(value is not None)
-            why = (tr("mode.englishKeys") if english
-                   else tr("mode.injector") if value is None and kind == "fluid" and self._value() is not None
+            why = (tr("mode.injector") if value is None and kind == "fluid" and self._value() is not None
                    else tr("mode.unavailable") if value is None else tr("mode.change"))
             b.setToolTip(f"{name}: {b.text()}\n{why}")
             b.setAccessibleName(f"{name}: {b.text()}")
@@ -99,6 +99,28 @@ class ModelMode(Retranslatable, QWidget):
             act.setData(value)
             act.triggered.connect(lambda _c=False, kind=kind, value=value: self.choose(kind, value))
             group.addAction(act)
+        menu.addSeparator()
+        edit = menu.addAction(tr("mode.edit." + kind))
+
+        def go(_checked: bool = False, kind: str = kind) -> None:
+            self.edit(kind)
+
+        edit.triggered.connect(go)
+        edit.setEnabled(self.window_.current_tab() is not None and self._value() is not None)
+
+    def edit(self, kind: str) -> bool:
+        """Regime: the time settings (``/tempo``) in Tabela; fluid: the Fluidos view of the tab."""
+        tab = self.window_.current_tab()
+        value = self._value()
+        if tab is None or value is None:
+            return False
+        self.window_.show_page("models")
+        if kind == "fluid":
+            tab.show_view("fluids")
+            return True
+        # Portuguese pointers: the controller maps them to an English document's own keys
+        tab.open_table(f"/{rm.TIME}" if isinstance(value.get(rm.TIME), dict) else f"/{rm.CONFIG}/{rm.TRANSIENT}")
+        return True
 
     def choose(self, kind: str, value: str) -> bool:
         """Write the choice into the active model (one undo step). False when nothing was written."""

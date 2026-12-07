@@ -20,6 +20,7 @@ from PySide6.QtCore import QFileSystemWatcher, QObject, QTimer, Signal
 from ..core import jsonpointer as jp
 from ..core import references
 from ..core import schema as schema_mod
+from ..core import translation
 from ..core.editing import Editor
 from ..core.i18n import tr
 from ..core.jsondoc import Document, EditError
@@ -32,15 +33,37 @@ SAVE_QUIET_MS = 300  # our own save does not count as a change on disk
 
 
 def _command(name: str):
-    """A controller method that applies the drafts, then runs ``Editor.<name>(*args, revision)``."""
+    """A controller method that applies the drafts, then runs ``Editor.<name>(*args, revision)``.
+
+    Pointers and values given with Portuguese keys (the views that read ``model``) reach an English
+    document with its own keys (``_to_doc``)."""
 
     def run(self, *args) -> bool:
         self.flush()
+        args = _to_doc(self, name, args)
         return self._guard(lambda: getattr(self.editor, name)(*args, self.doc.revision))
 
     run.__name__ = run.__qualname__ = name
     run.__doc__ = f"``Editor.{name}`` at the current revision, after the drafts are applied; False if rejected."
     return run
+
+
+def _to_doc(ctl: DocumentController, name: str, args: tuple) -> tuple:
+    """``args`` of an edit command with the document's own keys (an English document's)."""
+    if ctl.language != "en":
+        return args
+    if name == "set_values":
+        return ([(ctl.doc_pointer(p), translation.to_en(v)) for p, v in args[0]],) + tuple(args[1:])
+    if name == "insert":  # (parent, key or None, value)
+        parent, key, value = args
+        doc_parent = ctl.doc_pointer(parent)
+        if key is not None:
+            key = jp.leaf(translation.doc_pointer(ctl.value, jp.child(parent, key)))
+        return (doc_parent, key, translation.to_en(value))
+    out = list(args)
+    if out and isinstance(out[0], str):
+        out[0] = ctl.doc_pointer(out[0])
+    return tuple(translation.to_en(a) if isinstance(a, (dict, list)) else a for a in out)
 
 
 class FileWatch(QObject):
@@ -134,6 +157,31 @@ class DocumentController(QObject):
     @property
     def value(self) -> Any:
         return self.doc.value if self.doc and self.doc.visual_ok else None
+
+    # ---- the model with Portuguese keys (English documents are read as the engine reads them)
+
+    @property
+    def model(self) -> Any:
+        """The document's value with Portuguese keys: itself, or an English document translated (cached
+        per revision). What the XY, timeline, summary, sections, fluids and command bar read."""
+        value = self.value
+        if value is None or not self.language == "en":
+            return value
+        key = (id(self.doc), self.doc.revision if self.doc else 0)
+        if getattr(self, "_model_key", None) != key:
+            self._model_key, self._model = key, translation.to_pt(value)
+        return self._model
+
+    def doc_pointer(self, pointer: str) -> str:
+        """The document's own pointer for a pointer with Portuguese keys (the same for Portuguese documents)."""
+        value, doc = self.value, self.doc
+        if self.language != "en" or value is None or doc is None or doc.node(pointer) is not None:
+            return pointer
+        return translation.doc_pointer(value, pointer)
+
+    def model_pointer(self, pointer: str) -> str:
+        """The Portuguese-key pointer of a document pointer (what the views compare with)."""
+        return translation.model_pointer(pointer) if self.language == "en" else pointer
 
     def open(self, path: Path | str) -> bool:
         try:
@@ -229,6 +277,7 @@ class DocumentController(QObject):
         return True
 
     def edit_text(self, pointer: str, text: str) -> bool:
+        pointer = self.doc_pointer(pointer)
         return self._guard(lambda: self.editor.set_text(pointer, text, self.doc.revision))
 
     def edit_block(self, cells: list[tuple[str, str]]) -> bool:
@@ -275,6 +324,7 @@ class DocumentController(QObject):
         if not self.doc:
             return
         self.flush()
+        pointer = self.doc_pointer(pointer)
         if self.doc.node(pointer) is None:
             return
         self.selection = pointer
@@ -294,4 +344,4 @@ class DocumentController(QObject):
         return self.refs.choices(self.value, key)
 
     def help_for(self, pointer: str) -> PropertyHelp | None:
-        return self.schema.help(pointer) if self.schema else None
+        return self.schema.help(self.doc_pointer(pointer)) if self.schema else None

@@ -56,7 +56,7 @@ SEMANTIC: dict[str, str] = {
     "close-right": "arrow-right-to-line", "demos": "boxes",
     # pages
     "home": "house", "simulation": "list-video", "results": "chart-line", "tools": "wrench",
-    "preferences": "sliders-horizontal", "generator": "copy",
+    "preferences": "sliders-horizontal", "generator": "copy", "regime": "clock", "fluid": "droplet",
     # messages
     "error": "circle-x", "warning": "triangle-alert", "info": "info", "success": "circle-check",
     "unsaved": "dot",

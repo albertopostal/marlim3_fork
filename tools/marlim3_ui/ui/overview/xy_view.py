@@ -26,7 +26,6 @@ from ...core import ambient, equipment, geometry
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
 from ...core.icon_layout import ICON_SIZE, layout
-from ...core.schema import detect_language
 from ...core.thermal import format_sig3
 from ...resources import icon_path
 from ..charts import series_color
@@ -394,10 +393,7 @@ class XYPanel(Retranslatable, Themed, Panel):
         if not c.doc.visual_ok:
             self._show_message(tr("table.invalidDoc"))
             return
-        value = c.value
-        if detect_language(value) == "en":
-            self._show_message(tr("xy.englishKeys"))
-            return
+        value = c.model  # an English document read with Portuguese keys, as the engine reads it
         prod = geometry.build_line(value, geometry.PRODUCTION)
         serv = geometry.build_line(value, geometry.SERVICE)
         p_origin = prod.segments[-1].end if prod.segments else geometry.Point(0, 0)
@@ -523,6 +519,8 @@ class XYPanel(Retranslatable, Themed, Panel):
             self.open_table(pointer)
 
     def _mark_selection(self, pointer: str) -> None:
+        to_model = getattr(self.controller, "model_pointer", None)
+        pointer = to_model(pointer) if to_model is not None else pointer  # the drawing has Portuguese keys
         for icon in self.icons:
             sel = pointer == icon.accessory.pointer or jp.is_ancestor(icon.accessory.pointer, pointer)
             if sel != icon.selected:

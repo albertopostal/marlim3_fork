@@ -20,6 +20,7 @@ import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPainterPath, QPen
@@ -28,6 +29,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QSizePolicy, QToolTip, QWidge
 from ..live import Retranslatable, Themed
 from ...core import results as results_mod
 from ...core import timeline as tl
+from ...core import translation
 from ...core.i18n import tr
 from ...core.schema import detect_language
 from .. import icons
@@ -484,6 +486,12 @@ class StaticModel(QObject):
         return self.value is not None
 
     @property
+    def model(self) -> Any:
+        """The value with Portuguese keys (an English model translated, as the engine reads it)."""
+        v = self.value
+        return translation.to_pt(v) if isinstance(v, dict) and detect_language(v) == "en" else v
+
+    @property
     def doc(self) -> StaticModel:
         return self
 
@@ -548,14 +556,10 @@ class TimelineBar(Retranslatable, Themed, LazyRefresh, QFrame):
 
     def refresh(self) -> None:
         c = self.controller
-        value = c.value if c.has_document and c.doc.visual_ok else None
+        value = c.model if c.has_document and c.doc.visual_ok else None  # English documents translated
         canvas = self.canvas
-        if isinstance(value, dict) and detect_language(value) == "en":
-            canvas.message = tr("timeline.englishKeys")
-            canvas.set_timeline(tl.Timeline(None))
-        else:
-            canvas.message = tr("timeline.empty")
-            canvas.set_timeline(tl.build(value))
+        canvas.message = tr("timeline.empty")
+        canvas.set_timeline(tl.build(value))
         timeline = canvas.timeline
         final = timeline.final_time
         canvas.summary = "" if not timeline.tracks else tr(

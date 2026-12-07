@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import math
+from dataclasses import replace
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QBrush, QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -17,7 +18,6 @@ from ...core import geometry
 from ...core import jsonpointer as jp
 from ...core import summary as summary_mod
 from ...core.i18n import tr
-from ...core.schema import detect_language
 from ...core.thermal import active_materials, format_sig3, section_thermal
 from ..design import charts as chart_design
 from ..theme import tokens
@@ -30,8 +30,8 @@ from ..widgets import LazyRefresh, context_menu
 def _usable(controller) -> dict | None:
     if not controller.has_document or not controller.doc.visual_ok:
         return None
-    value = controller.value
-    return value if isinstance(value, dict) and detect_language(value) == "pt" else None
+    value = controller.model  # an English document is read with Portuguese keys, as the engine reads it
+    return value if isinstance(value, dict) else None
 
 
 # ---------------------------------------------------------------- Resumo
@@ -401,10 +401,12 @@ class ProblemsView(Retranslatable, QTreeWidget):
             value = doc.value
             if self.controller.schema is not None:
                 schema_issues = self.controller.schema.validate(value)
-            if isinstance(value, dict) and detect_language(value) == "pt":
-                prod = geometry.build_line(value, geometry.PRODUCTION)
-                serv = geometry.build_line(value, geometry.SERVICE)
-                geometry_issues = prod.diagnostics + serv.diagnostics
+            model = self.controller.model
+            if isinstance(model, dict):  # English documents too, their pointers mapped back to their keys
+                prod = geometry.build_line(model, geometry.PRODUCTION)
+                serv = geometry.build_line(model, geometry.SERVICE)
+                geometry_issues = [replace(i, pointer=self.controller.doc_pointer(i.pointer))
+                                   for i in prod.diagnostics + serv.diagnostics]
         return summary_mod.problems(doc.parsed, schema_issues, geometry_issues)
 
     def refresh(self) -> None:

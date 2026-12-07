@@ -28,6 +28,8 @@ datas = [
     # TPL/PPL converter, loaded from source at runtime (see core/tplppl.py).
     (str(converter / "_output_headers.py"), "marlim3"),
     (str(converter / "_conversores" / "_conversor_marlim3_tplppl.py"), "marlim3/_conversores"),
+    # English-key models read with Portuguese keys, from the engine's own table (core/translation.py).
+    (str(converter / "translations.json"), "marlim3"),
 ]
 missing = [src for src, _ in datas if not Path(src).exists()]
 if missing:

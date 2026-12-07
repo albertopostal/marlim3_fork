@@ -117,7 +117,12 @@ def test_the_bar_shows_and_changes_the_open_model(window, tmp_path, qtbot):
     tab = window.open_path(folder / DEMO.name)
     qtbot.waitUntil(lambda: mode.regime_btn.text() == tr("mode.regime.transient"), timeout=5000)
     assert mode.action.isVisible() and mode.fluid_btn.text() == tr("mode.fluid.blackoil")
+    assert not mode.regime_btn.icon().isNull() and not mode.fluid_btn.icon().isNull()  # a clock, a droplet
     mode.fluid_btn.menu().aboutToShow.emit()
+    texts = [a.text() for a in mode.fluid_btn.menu().actions()]
+    assert texts[-1] == tr("mode.edit.fluid")  # Editar fluidos…, last
+    mode.fluid_btn.menu().actions()[-1].trigger()
+    assert tab.current_view() == "fluids"
     actions = {a.data(): a for a in mode.fluid_btn.menu().actions() if a.data()}
     assert list(actions) == list(rm.FLUIDS) and actions["blackoil"].isChecked()
     actions["compositional"].trigger()

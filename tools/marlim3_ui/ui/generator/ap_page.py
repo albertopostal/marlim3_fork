@@ -498,7 +498,7 @@ class APPage(Retranslatable, QWidget):
 
     def model(self) -> Any:
         docs = self.docs
-        return docs.value if docs.has_document and docs.doc.visual_ok else None
+        return docs.model if docs.has_document and docs.doc.visual_ok else None
 
     def model_path(self) -> Path | None:
         docs = self.docs

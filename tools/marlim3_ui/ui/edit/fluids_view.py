@@ -27,7 +27,6 @@ from ...core import fluids as fl
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
 from ...core.presentation import format_cell
-from ...core.schema import detect_language
 from .. import icons
 from ..table_tools import TableTools
 from ..widgets import LazyRefresh, PaneSplitter, Panel, context_menu, icon_button
@@ -41,8 +40,8 @@ KIND_KEYS = {fl.PRODUCTION: "fluids.kind.production", fl.COMPLEMENTARY: "fluids.
 def _usable(controller) -> dict | None:
     if not controller.has_document or not controller.doc.visual_ok:
         return None
-    value = controller.value
-    return value if isinstance(value, dict) and detect_language(value) == "pt" else None
+    value = controller.model  # an English document is read with Portuguese keys; writes are mapped back
+    return value if isinstance(value, dict) else None
 
 
 def _fluid_name(f: fl.Fluid | None, pointer: str | None = None) -> str:
@@ -465,10 +464,7 @@ class FluidsView(Retranslatable, LazyRefresh, QWidget):
 
     def refresh(self) -> None:
         value = _usable(self.controller)
-        has = self.controller.has_document
-        english = has and self.controller.doc.visual_ok and detect_language(self.controller.value) == "en"
-        self.message.setText("" if value is not None else tr("mode.englishKeys") if english
-                             else tr("fluids.unavailable"))
+        self.message.setText("" if value is not None else tr("fluids.unavailable"))
         self.message.setVisible(value is None)
         self.add_btn.setEnabled(value is not None)
         uses = fl.uses(value) if value is not None else []
