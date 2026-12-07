@@ -96,8 +96,9 @@ def model(tmp_path):
 
 def test_center_starts_in_simulation_and_document_opens_in_edit(window, model):  # A01
     assert window.current_page() == "simulation"
-    assert [window.activity.buttons[n].toolTip() for n in ("models", "simulation", "results", "tools", "settings")
-            ] == ["Modelos", "Simulação", "Resultados", "Ferramentas", "Preferências"]
+    assert [window.activity.buttons[n].toolTip()
+            for n in ("models", "simulation", "results", "generator", "tools", "settings")
+            ] == ["Modelos", "Simulação", "Resultados", "Gerador de casos", "Ferramentas", "Preferências"]
     window.open_path(model)
     assert window.current_page() == "models" and window.current_tab().current_view() == "overview"
     assert window.current_tab().tree.proxy.rowCount() > 5  # Árvore and Edição sit beside the XY
@@ -579,7 +580,7 @@ def test_only_one_tplppl_conversion(window, tmp_path):
 
 def test_generator_preview_matches_plan_and_generation_adds_batch(window, model, qtbot):  # A37
     window.open_path(model)
-    gen = window.tools.generator
+    gen = window.generator.cases
     gen.load_config(st.StudyConfig(mode="mixed", nameTemplate="%b_%n_%k1-%v1", columns=[
         st.StudyColumn("/configuracaoInicial/linhaGas", [True, False]),
         st.StudyColumn("/sistema", ["MULTIFASICO", "MULTIFASICO"], "grouped"),
@@ -596,7 +597,7 @@ def test_generator_preview_matches_plan_and_generation_adds_batch(window, model,
 
 def test_generator_sequence_and_match(window, model):
     window.open_path(model)
-    gen = window.tools.generator
+    gen = window.generator.cases
     gen.grid.setCurrentCell(0, 0)
     gen.path.setEditText("/secaoTransversal/0/rugosidade")
     gen._path_edited()

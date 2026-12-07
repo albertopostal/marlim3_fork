@@ -224,5 +224,5 @@ def test_every_page_with_panes_has_the_panes_button(tab, window):
     _menu(sim.panels_btn)[i18n.tr("panel.showAll")].trigger()
     assert not sim.batch_panel.isHidden() and not sim.status_panel.split.is_collapsed("details")
 
-    gen = window.tools.generator
+    gen = window.generator.cases
     assert list(_menu(gen.panels_btn)) == [gen.preview_panel.raw_title, i18n.tr("panel.showAll")]

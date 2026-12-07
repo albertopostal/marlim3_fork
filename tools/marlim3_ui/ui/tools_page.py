@@ -1,4 +1,4 @@
-"""Ferramentas (spec §9): converters (Marlim2, FLOWedit, TPL/PPL single and multiple) and the generator.
+"""Ferramentas (spec §9): converters (Marlim2, FLOWedit, TPL/PPL single and multiple); Gerador de casos has its own page.
 
 The page opens on a landing with one card per tool; the list on the left
 switches between them. A converter reads top to bottom: input → options →
@@ -25,7 +25,6 @@ from ..core.jsondoc import parse
 from ..core.schema import for_language
 from . import icons, tasks
 from .components.icon_label import IconView
-from .generator import GeneratorPage
 from .run_controller import export_tplppl
 from ..app.services import services
 
@@ -400,11 +399,10 @@ class TplPplBox(QGroupBox):
         self._render()
 
 
-TOOLS = (("mr2", "conv.mr2.title"), ("flowedit", "conv.flowedit.title"), ("tplppl", "tplppl.title"),
-         ("generator", "tools.tab.generator"))
+TOOLS = (("mr2", "conv.mr2.title"), ("flowedit", "conv.flowedit.title"), ("tplppl", "tplppl.title"))
 
 
-TOOL_ICONS = {"mr2": "file", "flowedit": "table", "tplppl": "tplppl", "generator": "copy"}
+TOOL_ICONS = {"mr2": "file", "flowedit": "table", "tplppl": "tplppl"}
 
 
 class ToolCard(QToolButton):
@@ -479,14 +477,10 @@ class ToolsPage(Retranslatable, QWidget):
         self.mr2 = Mr2Box(self)
         self.flowedit = FloweditBox(self)
         self.tplppl = TplPplBox(self)
-        self.generator = GeneratorPage(docs, window)  # keeps its draft while other tools are shown
         self.notes: list[QLabel] = []
         for name, _key in TOOLS:
             widget = getattr(self, name)
-            if name == "generator":
-                self.stack.addWidget(widget)
-            else:
-                self.stack.addWidget(self._detail(widget, python_note=name in ("mr2", "flowedit")))
+            self.stack.addWidget(self._detail(widget, python_note=name in ("mr2", "flowedit")))
             self.nav.addItem(QListWidgetItem())
         self.nav.currentRowChanged.connect(lambda row: self.stack.setCurrentIndex(row + 1))
         lay.addLayout(side)

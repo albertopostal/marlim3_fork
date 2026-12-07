@@ -41,6 +41,15 @@ def schema_path(language: str) -> Path | None:
     return None
 
 
+def schema_file(name: str) -> Path | None:
+    """Another shipped schema by file name (``leituraAP.pt.json``), or ``None``."""
+    for d in _schema_dirs():
+        p = d / name
+        if p.is_file():
+            return p
+    return None
+
+
 def icon_path(file_name: str) -> Path | None:
     p = ICONS / file_name
     return p if p.is_file() else None

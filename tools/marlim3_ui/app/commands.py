@@ -118,7 +118,8 @@ def _has_path(s: AppState) -> bool:
 
 LANGUAGE_NAMES = (("pt-BR", "Português (Brasil)"), ("en", "English"))
 PAGE_COMMANDS = (("models", "home", "nav.models"), ("simulation", "simulation", "app.tab.simulation"),
-                 ("results", "results", "app.tab.results"), ("tools", "tools", "app.tab.tools"))
+                 ("results", "results", "app.tab.results"), ("generator", "generator", "app.tab.generator"),
+                 ("tools", "tools", "app.tab.tools"))
 
 COMMANDS: tuple[Command, ...] = (
     # ---- file

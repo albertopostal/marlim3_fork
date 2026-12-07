@@ -695,7 +695,7 @@ def test_results_case_menu(window, tmp_path):
 
 def test_generator_column_menu(window, models):
     window.open_path(models[0])
-    gen = window.tools.generator
+    gen = window.generator.cases
     gen.n_cols.setValue(2)
     gen.set_cell(0, 0, "1")
     gen.set_cell(1, 0, "2")
@@ -935,25 +935,29 @@ def test_eliding_combo_box_shortens_long_items_and_explains_them(qtbot):
     assert not combo.grab().isNull()  # the placeholder is painted too
 
 
-def test_tools_master_detail_keeps_the_generator_draft(window, models):
+def test_generator_is_a_page_of_its_own_and_keeps_its_draft(window, models):
     window.open_path(models[0])
     tools = window.tools
     assert [tools.nav.item(i).text() for i in range(tools.nav.count())] == [
-        main_window.tr(k) for k in ("conv.mr2.title", "conv.flowedit.title", "tplppl.title", "tools.tab.generator")]
-    tools.show_tool("generator")
-    assert tools.stack.currentWidget() is tools.generator
-    tools.generator.set_cell(0, 0, "42")
+        main_window.tr(k) for k in ("conv.mr2.title", "conv.flowedit.title", "tplppl.title")]  # no generator here
+    window.show_page("generator")
+    page = window.generator
+    assert window.current_page() == "generator" and window.activity.buttons["generator"].isChecked()
+    assert [page.tabs.tabText(i) for i in range(page.tabs.count())] == [
+        main_window.tr("gen.tab.cases"), main_window.tr("ap.tab")]
+    page.cases.set_cell(0, 0, "42")
+    window.show_page("tools")
     tools.show_tool("tplppl")
     assert tools.current_tool() == "tplppl" and tools.stack.currentWidget().isAncestorOf(tools.tplppl)
-    tools.show_tool("generator")
-    assert tools.generator.cells(0)[0] == "42"
+    window.show_page("generator")
+    assert page.cases.cells(0)[0] == "42"
 
 
 def test_tools_open_on_a_landing_with_one_card_per_tool(window, tmp_path):
     tools = window.tools
     tools.show_landing()
     assert tools.stack.currentWidget() is tools.landing and tools.current_tool() == ""
-    assert list(tools.cards) == ["mr2", "flowedit", "tplppl", "generator"]
+    assert list(tools.cards) == ["mr2", "flowedit", "tplppl"]
     assert not tools.home_btn.isEnabled()
     tools.cards["flowedit"].click()
     assert tools.current_tool() == "flowedit" and tools.home_btn.isEnabled()
@@ -1350,10 +1354,7 @@ def test_edit_table_keeps_spreadsheet_paste_and_remembers_columns_per_path(windo
 
 
 def test_generator_header_menu_keeps_its_items_and_adds_the_table_ones(window):
-    gen = window.tools_page.generator if hasattr(window, "tools_page") else None
-    if gen is None:
-        from marlim3_ui.ui.generator import GeneratorPage
-        gen = window.findChild(GeneratorPage)
+    gen = window.generator.cases
     header = gen.grid.horizontalHeader()
     menu = gen.grid_tools.build_menu(header.sectionViewportPosition(0) and None or header.rect().center())
     texts = [a.text() for a in menu.actions()]
@@ -1455,9 +1456,8 @@ def test_generator_path_filter_works_for_every_column(window, models, qtbot):
     window.open_path(models[0])
     window.show()
     qtbot.waitExposed(window)
-    window.show_page("tools")
-    window.tools.show_tool("generator")
-    gen = window.tools.generator
+    window.show_page("generator")
+    gen = window.generator.cases
     grid, edit = gen.grid, gen.path.lineEdit()
     for col in range(3):
         if col:

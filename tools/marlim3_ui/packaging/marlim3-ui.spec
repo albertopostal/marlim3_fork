@@ -23,6 +23,7 @@ datas = [
     (str(pkg / "resources"), "marlim3_ui/resources"),
     (str(repo / "docs" / "schemas" / "branch.pt.json"), "marlim3_ui/resources/schemas"),
     (str(repo / "docs" / "schemas" / "branch.en.json"), "marlim3_ui/resources/schemas"),
+    (str(repo / "docs" / "schemas" / "leituraAP.pt.json"), "marlim3_ui/resources/schemas"),
     (str(repo / "_version.py"), "."),
     # TPL/PPL converter, loaded from source at runtime (see core/tplppl.py).
     (str(converter / "_output_headers.py"), "marlim3"),
