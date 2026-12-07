@@ -25,7 +25,7 @@ from .common import IS_WINDOWS, RunError, _now, overlaps, path_key, write_json_a
 from .history import Job, _Tail
 from .plan import RunPlan, destination, prepare_case
 from .process import EngineCheck, _group_kwargs, _wsl_base, check_engine, stop_wsl, terminate, wsl_wrapper
-from .staging import backup, inventory, revalidate, stage
+from .staging import backup, inventory, revalidate
 
 if TYPE_CHECKING:
     from ..schema import SchemaIndex
@@ -346,7 +346,10 @@ class JobService:
             revalidate(plan)
             if case is None or engine is None or output is None:  # revalidate() rejects incomplete plans
                 raise RunError("Invalid plan")
-            staged, deps_dir, rewrites = stage(self._job_dir(job.id), case)
+            # Run where the model is, as from the command line: the engine resolves its side files
+            # (PVT tables, arquivoAP, snapshots …) from the input's folder, some of them (arquivoAP)
+            # only from there. The files were checked unchanged just above; the engine writes to -d.
+            staged, deps_dir = case.input, case.input.parent
             # Last point where a cancel needs no clean-up. After the backup, a
             # cancel is applied to the process right after it is spawned.
             with self._lock:
@@ -380,7 +383,7 @@ class JobService:
                 "inputHash": case.input_hash, "engine": job.engine, "args": args, "cwd": str(output),
                 "dependencies": [{"pointer": d.pointer, "source": str(d.source), "digest": d.digest}
                                  for d in case.dependencies],
-                "pathRewrites": rewrites, "schemaWarnings": case.schema_warnings,
+                "schemaWarnings": case.schema_warnings,
                 "startedAt": job.startedAt, "state": "running",
             })
             write_json_atomic(output / MANIFEST_FILE, manifest)

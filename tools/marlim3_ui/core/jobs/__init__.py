@@ -2,14 +2,17 @@
 
 Pipeline: plan (pre-checks, no side effects) → user confirms replacement →
 start (queued; one slot per case × engine, bounded by the configured
-parallelism) → revalidate, stage, back up previous results, launch → outcome.
+parallelism) → revalidate, back up previous results, launch in place → outcome.
 
 Protections kept from the full specification:
 
 * the engine is started without a shell, with ``-i -d -o -p`` (+ ``-s INJETOR``);
-* the input and its dependencies are hashed at planning time, re-checked
-  before staging, and copied to a private job folder; only the copies are
-  rewritten; the user's model is never modified;
+* the input and its dependencies are hashed at planning time and re-checked
+  just before launch; the engine runs on the model where it is (``-i`` the
+  model, ``-p`` its folder, working directory the output folder), so it finds
+  every side file as from the command line (``arquivoAP`` is read only from
+  the input's folder); it writes only to the output folder, and the user's
+  model is never modified;
 * schema warnings never block the run; invalid JSON, missing dependencies
   and path collisions do;
 * existing results are only moved (to a private backup) after explicit

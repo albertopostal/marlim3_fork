@@ -553,6 +553,11 @@ with open(os.path.join(out, "TENDP-1.dat"), "w") as f:
 with open(opt["-o"], "w") as f:
     f.write("deps=" + ",".join(sorted(os.listdir(opt["-p"]))) + "\\n")
     f.write("input=" + open(opt["-i"]).read() + "\\n")
+    import json as _j
+    _cfg = _j.load(open(opt["-i"])).get("configuracaoInicial", dict())
+    if _cfg.get("AP"):  # like Num4Main.cpp: the AP file is read from the input's own folder
+        _ap = os.path.join(os.path.dirname(opt["-i"]), _cfg.get("arquivoAP", "leituraAP.json"))
+        f.write("ap=" + ("found" if os.path.isfile(_ap) else "missing") + "\\n")
 print("injector" if "-s" in args else "producer")
 if mode == "falha":
     print("FALHA: nao convergiu")
@@ -599,7 +604,7 @@ def test_engine_check(fake_engine, tmp_path):
     assert jobs.check_engine(settings.Engine("x", "x", str(tmp_path / "missing"))).ok is False
 
 
-def test_successful_run_stages_dependencies_and_never_touches_input(fake_engine, case, tmp_path):
+def test_successful_run_in_place_finds_side_files_and_never_touches_input(fake_engine, case, tmp_path):
     original = case.read_bytes()
     svc = jobs.JobService(tmp_path / "storage")
     plan = svc.plan(case, fake_engine, "")
@@ -609,12 +614,28 @@ def test_successful_run_stages_dependencies_and_never_touches_input(fake_engine,
     assert job.state == "completed", job.error
     out = Path(job.output)
     log = (out / "simulacao.log").read_text()
-    assert "deps=1-fluido.tab" in log and '"pvtsimArq": "1-fluido.tab"' in log  # copy rewritten
+    # run where the model is: -p is its folder, the model is read as it is (no rewritten copy)
+    assert "fluido.tab" in log.split("deps=")[1].split("\n")[0] and '"pvtsimArq": "fluido.tab"' in log
     assert case.read_bytes() == original  # original model untouched
+    assert sorted(p.name for p in case.parent.iterdir()) == ["caso", "caso.mr3", "fluido.tab"]  # nothing written beside it
     manifest = json.loads((out / results.MANIFEST_FILE).read_text())
     assert manifest["state"] == "completed" and "TENDP-1.dat" in manifest["outputs"]
     assert results.derive_status(results.inspect_folder(out)) == "completed"
     assert (out / "stdout.log").read_text().strip() == "producer"
+
+
+def test_parametric_analysis_finds_its_file_beside_the_model(fake_engine, tmp_path):
+    """VFP-paralela: arquivoAP is read from the input's folder only (it failed from a staged copy)."""
+    d = tmp_path / "vfp"
+    d.mkdir()
+    (d / "VFP.json").write_text('{"tipoAP": 1}')
+    (d / "caso.mr3").write_text(json.dumps(model(configuracaoInicial={"AP": True, "arquivoAP": "VFP.json"})))
+    svc = jobs.JobService(tmp_path / "storage")
+    plan = svc.plan(d / "caso.mr3", fake_engine, "")
+    assert plan.ok, plan.errors
+    job = _wait(svc, svc.start(plan, replace_confirmed=False))
+    assert job.state == "completed", job.error
+    assert "ap=found" in (Path(job.output) / "simulacao.log").read_text()
 
 
 def test_schema_warnings_do_not_block(fake_engine, case, tmp_path):  # A23
