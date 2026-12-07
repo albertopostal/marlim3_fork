@@ -201,3 +201,39 @@ def test_use_in_model_turns_ap_on_with_a_relative_name(window, case):
     assert cfg["AP"] is True and cfg["arquivoAP"] == "ap/vfp.json"
     tab.docs.undo()  # one step
     assert "arquivoAP" not in tab.docs.value["configuracaoInicial"]
+
+
+def test_transient_models_get_a_warning_with_a_way_out(window, case):
+    from marlim3_ui.core.i18n import tr
+
+    tab = window.open_path(case)
+    window.show_page("generator")
+    page = window.generator
+    assert page.tabs.tabText(0) == tr("gen.tab.cases") == "Gerador de casos"
+    page.show_tab("ap")
+    ap_page = page.ap
+    assert ap_page.note.text() == tr("ap.steadyOnly")  # always said
+    assert ap_page.banner.isVisible() and ap_page.banner.text.text() == tr("ap.transientBanner")
+    assert ap_page.make_steady()
+    assert tab.docs.value["configuracaoInicial"]["transiente"] is False and not ap_page.banner.isVisible()
+    tab.docs.undo()  # transient again: the warning is back
+    assert ap_page.banner.isVisible()
+
+
+def test_tabela_shows_every_sweep_and_edits_it(window, case):
+    window.open_path(case)
+    page = window.generator.ap
+    table = page.sweeps
+    assert table.pointers == ["/psep/pressao", "/FonteLiquido/0/vazLiq", "/RGO-fluido0/RGO", "/BSW-fluido0/BSW"]
+    header = table.horizontalHeaderItem(1).text()
+    assert header == "FonteLiquido[indiceFL 0] · vazLiq" and table.rowCount() == 4  # 3 values + a row to add
+    table.item(1, 0).setText("12")  # change a value
+    assert page.history.data["psep"]["pressao"] == [10, 12]
+    table.item(2, 0).setText("30")  # the free row adds one
+    assert page.history.data["psep"]["pressao"] == [10, 12, 30]
+    table.item(0, 1).setText("100:300:100")  # a range typed in one cell takes its place
+    assert page.history.data["FonteLiquido"][0]["vazLiq"] == [100, 200, 300, 1000, 2000]
+    table.item(0, 2).setText("")  # emptied: that value goes
+    assert page.history.data["RGO-fluido0"]["RGO"] == [200]
+    table.horizontalHeader().sectionClicked.emit(3)  # a header click shows its section in Edição
+    assert page.list.currentItem().data(256) == "BSW-fluido0"

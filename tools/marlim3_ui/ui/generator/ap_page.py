@@ -7,11 +7,15 @@ Three panes:
 * **Edição**: the general settings as a form, or the section chosen: one row per instance (the
   index column picks a model item by its position among the active ones), one column per sweep;
   a sweep is written ``10, 20, 30`` or ``10:30:10`` (start:end:step).
+* **Tabela** (below Edição): every sweep of the file as a column, its values down the rows, edited
+  in place; a header click shows its section in Edição.
 * **Verificação**: the number of cases, the problems (schema, VFP rules, indexes the open model
   lacks) and the file as it will be written.
 
-The bar loads the open model's AP file (``configuracaoInicial.arquivoAP`` in the model's folder),
-opens or saves another one, and *Usar no modelo* turns ``AP`` on in the model and points
+AP runs in steady state only: the tab says so, and a banner warns while the open model is transient
+(with a button that switches it to Permanente). The bar loads the open model's AP file
+(``configuracaoInicial.arquivoAP`` in the model's folder), opens or saves another one, and
+*Usar no modelo* turns ``AP`` on in the model and points
 ``arquivoAP`` to this file. Rules in ``core/ap_input.py``.
 """
 
@@ -29,13 +33,14 @@ from PySide6.QtWidgets import (
 )
 
 from ...core import ap_input as ap
+from ...core import run_mode as rm
 from ...core.i18n import tr
 from ...resources import schema_file
 from .. import icons
 from ..live import Retranslatable
 from ..services import services
 from ..theme import mono_font
-from ..widgets import PaneSplitter, Panel, PanesButton, icon_button
+from ..widgets import Banner, PaneSplitter, Panel, PanesButton, icon_button
 
 GENERAL = "__general__"
 FILTER = "JSON (*.json)"
@@ -288,6 +293,91 @@ class SectionEditor(QWidget):
         self.hint.setText(tr("ap.seriesHint"))
 
 
+# ---------------------------------------------------------------- Tabela: every sweep side by side
+
+
+def _resolve(data: dict[str, Any], pointer: str) -> Any:
+    node: Any = data
+    for token in pointer.strip("/").split("/"):
+        node = node[int(token)] if isinstance(node, list) else node.get(token) if isinstance(node, dict) else None
+    return node
+
+
+def sweep_label(pointer: str, data: dict[str, Any]) -> str:
+    """``/FonteLiquido/0/vazLiq`` → ``FonteLiquido[indiceFL 0] · vazLiq``; ``/psep/pressao`` → ``psep · pressao``."""
+    parts = pointer.strip("/").split("/")
+    if len(parts) == 3:
+        item = _resolve(data, "/" + "/".join(parts[:2]))
+        index = next(((k, v) for k, v in item.items() if k.startswith("indice")), None) if isinstance(item, dict) else None
+        where = f"{parts[0]}[{index[0]} {index[1]}]" if index else f"{parts[0]}[{parts[1]}]"
+        return f"{where} · {parts[2]}"
+    return " · ".join(parts)
+
+
+class SweepTable(QTableWidget):
+    """Every sweep of the file as a column, its values down the rows; the last row adds a value."""
+
+    def __init__(self, page: APPage):
+        super().__init__(0, 0)
+        self.page = page
+        self.pointers: list[str] = []
+        self._filling = False
+        self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.horizontalHeader().sectionClicked.connect(self._header_clicked)
+        self.itemChanged.connect(self._edited)
+
+    def fill(self, data: dict[str, Any]) -> None:
+        self._filling = True
+        series = ap.series_of(data, self.page.sections)
+        self.pointers = [p for p, _v in series]
+        rows = max((len(v) for _p, v in series), default=0) + (1 if series else 0)
+        self.setColumnCount(len(series))
+        self.setRowCount(rows)
+        self.setHorizontalHeaderLabels([sweep_label(p, data) for p in self.pointers])
+        self.setVerticalHeaderLabels([str(r + 1) for r in range(rows)])
+        for c, (pointer, values) in enumerate(series):
+            header = self.horizontalHeaderItem(c)
+            if header is not None:
+                header.setToolTip(tr("ap.sweepTip", pointer=pointer, n=len(values)))
+            for r in range(rows):
+                item = QTableWidgetItem(ap.format_series([values[r]]) if r < len(values) else "")
+                if r > len(values):  # only the row right after the values takes a new one
+                    item.setFlags(Qt.ItemFlag.NoItemFlags)
+                self.setItem(r, c, item)
+        self._filling = False
+
+    def _header_clicked(self, column: int) -> None:
+        if 0 <= column < len(self.pointers):
+            self.page.select_section(self.pointers[column].strip("/").split("/")[0])
+
+    def _edited(self, item: QTableWidgetItem) -> None:
+        if self._filling or not 0 <= item.column() < len(self.pointers):
+            return
+        pointer, row, text = self.pointers[item.column()], item.row(), item.text().strip()
+        section = next(s for s in self.page.sections if s.key == pointer.strip("/").split("/")[0])
+        key = pointer.rsplit("/", 1)[1]
+        try:
+            values = ap.parse_series(text, integer=key in section.integer_sweeps) if text else []
+        except ValueError:
+            services().error.emit(tr("ap.badSeries", key=key, text=text))
+            self.page.refresh()
+            return
+        parent_ptr = pointer.rsplit("/", 1)[0]
+
+        def apply(data: dict[str, Any]) -> None:
+            owner = _resolve(data, parent_ptr)
+            lst = owner[key]
+            if not values:  # emptied: the value goes (the sweep too when it was the last)
+                if row < len(lst):
+                    del lst[row]
+                if not lst:
+                    del owner[key]
+                return
+            lst[row:row + 1] = values  # one value, or a list / range typed in one cell
+
+        self.page.change(apply)
+
+
 # ---------------------------------------------------------------- Verificação
 
 
@@ -357,9 +447,15 @@ class APPage(Retranslatable, QWidget):
         self.redo_btn.clicked.connect(lambda: self._step(self.history.redo))
         bar.addWidget(self.undo_btn)
         bar.addWidget(self.redo_btn)
-        self.panels_btn = PanesButton(lambda: [(self.split, "sections"), (self.split, "edit"), (self.split, "checks")])
+        self.panels_btn = PanesButton(lambda: [(self.split, "sections"), (self.middle, "edit"), (self.middle, "table"),
+                                               (self.split, "checks")])
         bar.addWidget(self.panels_btn)
         lay.addLayout(bar)
+        self.note = QLabel(objectName="muted", wordWrap=True)  # AP runs in steady state only
+        lay.addWidget(self.note)
+        self.banner = Banner()  # the open model is transient
+        lay.addWidget(self.banner)
+        self._banner_for: tuple[str, str] | None = None  # (model, state) the banner shows or was closed for
 
         self.list = QListWidget()
         self.list.currentRowChanged.connect(lambda _r: self.show_current())
@@ -370,14 +466,21 @@ class APPage(Retranslatable, QWidget):
         self.stack.addWidget(self.general)
         self.stack.addWidget(self.editor)
         self.checks = ChecksPanel()
+        self.sweeps = SweepTable(self)
         self.sections_panel, self.edit_panel, self.checks_panel = Panel(""), Panel(""), Panel("")
+        self.table_panel = Panel("")
         self.sections_panel.body_layout.addWidget(self.list)
         self.edit_panel.body_layout.addWidget(self.stack)
+        self.table_panel.body_layout.addWidget(self.sweeps)
         self.checks_panel.body_layout.addWidget(self.checks)
         self.sections_panel.setMinimumWidth(200)
+        self.middle = PaneSplitter(Qt.Orientation.Vertical)  # Edição over Tabela
+        self.middle.add_pane("edit", self.edit_panel, 1, scroll=False)
+        self.middle.add_pane("table", self.table_panel, 1, scroll=False)
         self.split = PaneSplitter(Qt.Orientation.Horizontal)
         self.split.add_pane("sections", self.sections_panel, 0)
-        self.split.add_pane("edit", self.edit_panel, 3)
+        self.split.addWidget(self.middle)
+        self.split.setStretchFactor(1, 3)
         self.split.add_pane("checks", self.checks_panel, 2)
         self.split.setSizes([240, 700, 420])
         lay.addWidget(self.split, 1)
@@ -474,7 +577,37 @@ class APPage(Retranslatable, QWidget):
         self.show_current()
         issues = ap.check(data, self.schema, self.sections, self.model())
         self.checks.fill(data, ap.count(data, self.sections), issues)
+        self.sweeps.fill(data)
         self._update_bar()
+        self._update_banner()
+
+    def _update_banner(self) -> None:
+        """A warning while the open model is transient (AP runs in steady state only), with a way out."""
+        model = self.model()
+        state = rm.regime(model) if model is not None else None
+        key = (str(self.model_path() or ""), state or "")
+        if key == self._banner_for:
+            return  # shown already, or closed by the user for this model and state
+        self._banner_for = key
+        if state != "transient":
+            self.banner.hide()
+            return
+        steady = QPushButton(tr("ap.makeSteady"))
+        steady.clicked.connect(self.make_steady)
+        self.banner.show_message("warning", tr("ap.transientBanner"), [steady])
+
+    def make_steady(self) -> bool:
+        """configuracaoInicial.transiente = false in the open model (one undo step)."""
+        tab, model = self.window_.current_tab(), self.model()
+        if tab is None or model is None:
+            return False
+        return bool(tab.docs.set_values(rm.regime_changes(model, "steady")))
+
+    def select_section(self, key: str) -> None:
+        for i in range(self.list.count()):
+            if self.list.item(i).data(Qt.ItemDataRole.UserRole) == key:
+                self.list.setCurrentRow(i)
+                return
 
     def _update_bar(self) -> None:
         name = str(self.path) if self.path is not None else tr("ap.unsaved")
@@ -574,8 +707,11 @@ class APPage(Retranslatable, QWidget):
         self.redo_btn.setToolTip(tr("menu.redo"))
         self.sections_panel.set_title(tr("ap.sections"))
         self.edit_panel.set_title(tr("ap.edit"))
+        self.table_panel.set_title(tr("ap.table"))
         self.checks_panel.set_title(tr("ap.checks"))
-        self.split.refresh_labels()
+        self.note.setText(tr("ap.steadyOnly"))
+        for sp in (self.split, self.middle):
+            sp.refresh_labels()
         self.list.item(0).setText(tr("ap.general"))
         self.general.retranslate()
         self.editor.retranslate()
