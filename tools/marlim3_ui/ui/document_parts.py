@@ -18,22 +18,24 @@ from PySide6.QtWidgets import (
 
 from ..app import preferences as pref
 from ..core.i18n import tr
-from . import icons
 from .overview.responsive import NARROW
-from .widgets import PaneSplitter, ghost_button, icon_button
+from .widgets import PaneSplitter, PanesButton, icon_button
 
 VIEWS = ("overview", "table", "summary", "text", "sections")
 VIEW_KEYS = {"overview": "app.tab.overview", "table": "edit.tab.table", "summary": "edit.tab.summary",
              "text": "edit.tab.text", "sections": "edit.tab.sections"}
 PANEL_KEYS = {"explorer": ("work_top", "tree"), "inspector": ("work", "help")}  # toggle name -> splitter, pane
-DEFAULT_SIZES = {"overview": [620, 820], "xy": [520, 320], "work": [560, 260], "work_top": [300, 480],
+DEFAULT_SIZES = {"top": [42, 900], "overview": [620, 820], "xy": [520, 320], "work": [560, 260], "work_top": [300, 480],
                  "text": [280, 900]}
-# Panes the ▥ button offers per view: (splitter attribute, pane key)
+# Panes the ▥ button offers per view: (splitter attribute, pane key); the timeline is above every view
+TIMELINE = ("top", "timeline")
 VIEW_PANES = {
-    "overview": (("xy_split", "xy"), ("xy_split", "ambient"), ("work_top", "tree"), ("work_top", "table"),
+    "overview": (TIMELINE, ("xy_split", "xy"), ("xy_split", "ambient"), ("work_top", "tree"), ("work_top", "table"),
                  ("work", "help")),
-    "table": (("work_top", "tree"), ("work_top", "table"), ("work", "help")),
-    "text": (("text_split", "tree"),),
+    "table": (TIMELINE, ("work_top", "tree"), ("work_top", "table"), ("work", "help")),
+    "summary": (TIMELINE,),
+    "text": (TIMELINE, ("text_split", "tree")),
+    "sections": (TIMELINE,),
 }
 
 
@@ -61,14 +63,8 @@ class ViewBar(QWidget):
             self.buttons[name] = b
             bl.addWidget(b)
         bl.addSpacing(8)
-        self.panels_btn = ghost_button("", "")
-        self.panels_btn.setObjectName("panelsButton")
-        self.panels_btn.setPopupMode(QToolButton.InstantPopup)
-        self.panels_btn.setIconSize(icons.icon_size(18))
-        self.panels_menu = QMenu(self.panels_btn)
-        self.panels_menu.aboutToShow.connect(self.fill_panels)
-        self.panels_btn.setMenu(self.panels_menu)
-        self.panels_btn.setIcon(icons.icon("panes", "muted", active="text"))
+        self.panels_btn = PanesButton(self.panes, before_hide=lambda: self.tab.docs.flush())  # drafts first (§4.1)
+        self.panels_menu = self.panels_btn.menu_
         bl.addWidget(self.panels_btn)
         bl.addSpacing(4)
         self.more_btn = icon_button("more", tr("doc.more"))
@@ -83,26 +79,10 @@ class ViewBar(QWidget):
         return [(getattr(self.tab, sp), key) for sp, key in VIEW_PANES.get(view or self.tab.current_view(), ())]
 
     def fill_panels(self) -> None:
-        menu = self.panels_menu
-        menu.clear()
-        panes = self.panes()
-        for sp, key in panes:
-            act = menu.addAction(sp.panes[key].raw_title)
-            act.setCheckable(True)
-            act.setChecked(not sp.is_collapsed(key))
-            act.toggled.connect(lambda on, sp=sp, key=key: self.set_pane_visible(sp, key, on))
-        if panes:
-            menu.addSeparator()
-            menu.addAction(tr("panel.showAll"), self.show_all_panes)
-
-    def set_pane_visible(self, sp: PaneSplitter, key: str, visible: bool) -> None:
-        if not visible:
-            self.tab.docs.flush()  # drafts are applied before Edição hides (spec §4.1)
-        sp.set_collapsed(key, not visible)
+        self.panels_btn.fill()
 
     def show_all_panes(self) -> None:
-        for sp, key in self.panes():
-            sp.set_collapsed(key, False)
+        self.panels_btn.show_all()
 
     def fill_more(self) -> None:
         self.more_menu.clear()
@@ -116,8 +96,7 @@ class ViewBar(QWidget):
     def set_texts(self) -> None:
         for name, b in self.buttons.items():
             b.setText(tr(VIEW_KEYS[name]))
-        self.panels_btn.setToolTip(tr("panel.choose"))
-        self.panels_btn.setAccessibleName(tr("panel.choose"))
+        self.panels_btn.retranslate()
         self.more_btn.setToolTip(tr("doc.more"))
         self.more_btn.setAccessibleName(tr("doc.more"))
 

@@ -33,9 +33,9 @@ from .table_tools import TableTools
 from .components.icon_label import IconLabel
 from .results_parts import OptionsDrawer, ResultsEmpty, swatch
 from .components.segmented import SegmentedControl
-from .edit.timeline import StaticModel, TimelineBar
+from .edit.timeline import StaticModel, TimelineBar, with_timeline
 from ..core.jobs import Job
-from .widgets import ElidingComboBox, PaneSplitter, Panel, alive, context_menu
+from .widgets import ElidingComboBox, PaneSplitter, PaneRef, Panel, PanesButton, alive, context_menu, remember_panes
 
 LINES = ("production", "service")
 SERIES_COLOURS = 6  # ``design.charts``: the colours repeat past six, with another dash
@@ -242,7 +242,6 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
             self.timeline = TimelineBar(docs, lambda: getattr(window.current_tab(), "runs", None))
         else:
             self.timeline = TimelineBar(self.source.model, lambda: self.source)
-        lay.addWidget(self.timeline)
 
         bar = QHBoxLayout()
         self.import_files_btn = QPushButton(tr("results.importFiles"))
@@ -322,8 +321,10 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         self.split.addWidget(self.views)
         self.split.setStretchFactor(1, 4)
         self.split.setSizes([340, 1100])
-        lay.addWidget(self.split, 1)
+        self.top = with_timeline(self.timeline, self.split)  # the timeline pane over everything
+        lay.addWidget(self.top, 1)
         prefs = self.svc.prefs
+        remember_panes(self.top, prefs, f"results.{self.mode}.top")
         saved = prefs.get(pref.PANE_COLLAPSED.of(f"results.{self.mode}"))
         # linked: Pastas / casos starts hidden (the case is the open model's); folders: shown
         hidden = saved if prefs.contains(pref.PANE_COLLAPSED.of(f"results.{self.mode}")) else (
@@ -547,6 +548,17 @@ def _tool_state(ws: ResultsWorkspace) -> None:
     ws.cancel_tplppl_btn.setVisible(busy)
 
 
+def workspace_panes(ws: ResultsWorkspace) -> list[PaneRef]:
+    """What ▥ offers in a Resultados tab: the timeline, Pastas / casos and the panes of the view shown."""
+    out: list[PaneRef] = [(ws.top, "timeline"), (ws.split, "cases")]
+    view = ws.tabs.currentWidget()
+    if isinstance(view, _ChartTab) and ws.views.currentWidget() is ws.tabs:
+        out += [(view.stack, k) for k in view.stack.panes]
+        side = view.panes if view.panes is not None else view.split
+        out += [(side, k) for k in side.panes]
+    return out
+
+
 def _save_state(splitter: PaneSplitter, key: str) -> None:
     st = splitter.state()
     services().prefs.set(pref.PANE_SIZES.of(key), st["sizes"])
@@ -653,7 +665,14 @@ class ResultsPage(Retranslatable, QWidget):
         self.view_switch = SegmentedControl([(k, tr(t)) for k, t in VIEW_KEYS], "trends",
                                             accessible=tr("results.views"))
         self.view_switch.changed.connect(lambda key: self.workspace().show_view(key))
-        self.workspaces.setCornerWidget(self.view_switch, Qt.Corner.TopRightCorner)
+        self.panels_btn = PanesButton(lambda: workspace_panes(self.workspace()))
+        corner = QWidget()
+        cl = QHBoxLayout(corner)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(8)
+        cl.addWidget(self.view_switch)
+        cl.addWidget(self.panels_btn)
+        self.workspaces.setCornerWidget(corner, Qt.Corner.TopRightCorner)
         self.workspaces.currentChanged.connect(lambda _i: self.view_switch.set_value(self.workspace().current_view()))
         for ws in (self.current, self.folders):
             ws.viewChanged.connect(self._view_shown)

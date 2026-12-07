@@ -17,7 +17,7 @@ State and rules: ``app/viewmodels/simulation.py``; panels: ``ui/simulation/``.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..app.services import services
 from ..app.viewmodels.simulation import SimulationViewModel, job_command
@@ -26,7 +26,7 @@ from .live import Retranslatable
 from .simulation.batch import BatchPanel
 from .simulation.logs import LogPanel
 from .simulation.runs import RunsPanel
-from .widgets import Banner, FlowLayout
+from .widgets import Banner, FlowLayout, PaneSplitter, PanesButton, remember_panes
 
 __all__ = ["EngineChecks", "SimulationPage", "job_command"]
 
@@ -84,20 +84,21 @@ class SimulationPage(Retranslatable, QWidget):
         self.batch_panel = BatchPanel(self.vm, window, self.engines)
         self.status_panel = RunsPanel(self.vm, window)
         self.log_panel = LogPanel(self.vm)
-        right = QSplitter(Qt.Orientation.Vertical)
-        right.setChildrenCollapsible(False)
-        right.addWidget(self.status_panel)
-        right.addWidget(self.log_panel)
-        right.setStretchFactor(0, 3)
-        right.setStretchFactor(1, 2)
-        self.split = QSplitter(Qt.Orientation.Horizontal)
-        self.split.setChildrenCollapsible(False)
-        self.split.addWidget(self.batch_panel)
+        # panes as in a model tab: Lote | Execuções over Log, each hidden and shown again (▥)
+        self.right = right = PaneSplitter(Qt.Orientation.Vertical)
+        right.add_pane("runs", self.status_panel, 3, scroll=False)
+        right.add_pane("log", self.log_panel, 2, scroll=False)
+        self.split = PaneSplitter(Qt.Orientation.Horizontal)
+        self.split.add_pane("batch", self.batch_panel, 2)
         self.split.addWidget(right)
-        self.split.setStretchFactor(0, 2)
         self.split.setStretchFactor(1, 3)
         self.split.setSizes([480, 800])
         lay.addWidget(self.split, 1)
+        remember_panes(self.split, self.svc.prefs, "simulation")
+        remember_panes(right, self.svc.prefs, "simulation.right")
+        self.panels_btn = PanesButton(lambda: [(self.split, "batch"), (right, "runs"), (right, "log"),
+                                               (self.status_panel.split, "details")])
+        engines_row.addWidget(self.panels_btn)
 
         # what the tests and the window reach directly
         bp, rp, lp = self.batch_panel, self.status_panel, self.log_panel
@@ -148,5 +149,7 @@ class SimulationPage(Retranslatable, QWidget):
 
     def retranslate(self) -> None:
         self.engines_label.setText(tr("sim.engines"))
+        for sp in (self.split, self.right):
+            sp.refresh_labels()
         self.engines.reload()
         self._engines_changed()

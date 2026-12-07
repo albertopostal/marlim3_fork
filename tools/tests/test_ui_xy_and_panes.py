@@ -19,6 +19,7 @@ pytest.importorskip("pyqtgraph")
 from PySide6.QtCore import QRect, QSettings, QStandardPaths, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QToolTip  # noqa: E402
 
+from marlim3_ui.app import preferences as pref  # noqa: E402
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
 from marlim3_ui.core import i18n  # noqa: E402
 from marlim3_ui.ui import theme  # noqa: E402
@@ -169,3 +170,58 @@ def test_the_colouring_by_temperature_is_named_ambient_temperature(tab):
     assert combo.itemText(index) == i18n.tr("xy.color.temperature")
     assert i18n.catalogue("pt-BR")["xy.color.temperature"] == "Temperatura ambiente"
     assert i18n.catalogue("en")["xy.color.temperature"] == "Ambient temperature"
+
+
+# ---------------------------------------------------------------- ▥ in every page, the timeline a pane
+
+
+def _menu(button) -> dict[str, object]:
+    button.fill()
+    return {a.text(): a for a in button.menu_.actions() if a.text()}
+
+
+def test_the_timeline_is_a_pane_of_the_model_tab(tab, window):
+    top, panel = tab.top, tab.top.panes["timeline"]
+    assert panel.bar is tab.timeline and panel.height() <= 50  # one low row
+    height = tab.views.height()
+    actions = _menu(tab.panels_btn)
+    actions[panel.raw_title].trigger()  # hidden from ▥
+    QApplication.processEvents()
+    assert top.is_collapsed("timeline") and panel.isHidden() and tab.views.height() > height
+    assert panel.rail.isVisible() and panel.rail.size().width() == REVEAL_SIZE
+    assert window.prefs.get(pref.PANE_COLLAPSED.of("top")) == ["timeline"]  # remembered
+    tab.xy.split.set_collapsed("ambient", True)
+    actions = _menu(tab.panels_btn)
+    assert not actions[panel.raw_title].isChecked() and actions[i18n.tr("panel.showAll")].isEnabled()
+    actions[i18n.tr("panel.showAll")].trigger()
+    assert not top.is_collapsed("timeline") and not tab.xy.split.is_collapsed("ambient")
+    assert not _menu(tab.panels_btn)[i18n.tr("panel.showAll")].isEnabled()  # nothing left to show
+
+
+def test_every_page_with_panes_has_the_panes_button(tab, window):
+    results = window.results
+    window.show_page("results")
+    ws = results.current
+    titles = list(_menu(results.panels_btn))
+    assert titles[:2] == [i18n.tr("timeline.title"), ws.cases_panel.raw_title]
+    assert {ws.trends.chart_panel.raw_title, ws.trends.details_panel.raw_title, ws.trends.options_panel.raw_title,
+            i18n.tr("panel.showAll")} <= set(titles)
+    _menu(results.panels_btn)[i18n.tr("timeline.title")].trigger()
+    assert ws.top.is_collapsed("timeline") and not results.folders.top.is_collapsed("timeline")  # its own tab
+    _menu(results.panels_btn)[i18n.tr("panel.showAll")].trigger()
+    assert not ws.top.is_collapsed("timeline") and not ws.split.is_collapsed("cases")
+
+    sim = window.simulation
+    window.show_page("simulation")
+    titles = list(_menu(sim.panels_btn))
+    assert titles == [sim.batch_panel.raw_title, sim.status_panel.raw_title, sim.log_panel.raw_title,
+                      sim.status_panel.details_panel.raw_title, i18n.tr("panel.showAll")]
+    width = sim.right.width()
+    _menu(sim.panels_btn)[sim.batch_panel.raw_title].trigger()
+    QApplication.processEvents()
+    assert sim.batch_panel.isHidden() and sim.right.width() > width and sim.batch_panel.rail.isVisible()
+    _menu(sim.panels_btn)[i18n.tr("panel.showAll")].trigger()
+    assert not sim.batch_panel.isHidden() and not sim.status_panel.split.is_collapsed("details")
+
+    gen = window.tools.generator
+    assert list(_menu(gen.panels_btn)) == [gen.preview_panel.raw_title, i18n.tr("panel.showAll")]

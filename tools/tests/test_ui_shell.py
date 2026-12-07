@@ -331,7 +331,7 @@ def test_document_layout_explorer_views_inspector(window, models):
     for name in tab.view_buttons:
         tab.show_view(name)
         assert tab.views.currentWidget() is tab.view(name) and tab.view_buttons[name].isChecked()
-        assert tab.panels_btn.isVisibleTo(tab) == (name in ("overview", "table", "text"))
+        assert tab.panels_btn.isVisibleTo(tab)  # the timeline pane is above every view
     # One Árvore / Edição / Ajuda Contextual, shown by Visão Geral and Tabela in turn.
     tab.show_view("overview")
     assert tab.workbench.parent() is tab.overview.slot
@@ -1388,19 +1388,20 @@ def test_tramo_panels_menu_lists_the_panes_of_each_view(window, models):
         tab.view_bar.fill_panels()
         return [a.text() for a in tab.panels_menu.actions() if a.isCheckable()]
 
-    assert titles() == [tab.xy.xy.raw_title, tab.xy.ambient.raw_title, tab.tree.raw_title, tab.table.raw_title,
-                        tab.inspector.raw_title]
+    timeline = tab.top.panes["timeline"].raw_title
+    assert titles() == [timeline, tab.xy.xy.raw_title, tab.xy.ambient.raw_title, tab.tree.raw_title,
+                        tab.table.raw_title, tab.inspector.raw_title]
     tab.view_bar.fill_panels()
     next(a for a in tab.panels_menu.actions() if a.text() == tab.xy.ambient.raw_title).trigger()
     assert tab.xy.split.is_collapsed("ambient")
     next(a for a in tab.panels_menu.actions() if a.text() == main_window.tr("panel.showAll")).trigger()
     assert not tab.xy.split.is_collapsed("ambient")
     tab.show_view("table")
-    assert titles() == [tab.tree.raw_title, tab.table.raw_title, tab.inspector.raw_title]
+    assert titles() == [timeline, tab.tree.raw_title, tab.table.raw_title, tab.inspector.raw_title]
     tab.show_view("text")
-    assert titles() == [tab.text_tree.raw_title]
+    assert titles() == [timeline, tab.text_tree.raw_title]
     tab.show_view("summary")
-    assert not tab.panels_btn.isVisibleTo(tab)
+    assert titles() == [timeline] and tab.panels_btn.isVisibleTo(tab)
 
 
 def test_text_view_has_its_own_tree(window, models):

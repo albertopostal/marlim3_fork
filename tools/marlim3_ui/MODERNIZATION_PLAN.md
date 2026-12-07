@@ -701,7 +701,7 @@ Fixed after the phase:
 
 | Feature | Where |
 |---|---|
-| Timeline (*linha do tempo*) | `core/timeline.py` (tracks and changes from every active `tempo` schedule; the run's simulated time from the engine's `Tempo=` lines), `ui/edit/timeline.py` (`TimelineBar`: one line at the top of each model tab, above every view; symbols, ramps, instant tooltips, zoom and pan, run progress). Tests: `test_ui_timeline.py`. A first version had one row per object in a pane of the XY column; it became a single line on request. |
+| Timeline (*linha do tempo*) | `core/timeline.py` (tracks and changes from every active `tempo` schedule; the run's simulated time from the engine's `Tempo=` lines), `ui/edit/timeline.py` (`TimelineBar` in a `TimelinePanel`: one line in a pane at the top of each model tab and Resultados tab, above every view; symbols, ramps, instant tooltips, zoom and pan, run progress). Tests: `test_ui_timeline.py`. A first version had one row per object in a pane of the XY column; it became a single line on request, then a pane of its own (hidden and shown like the others, listed by ▥). `widgets.PanesButton` is the ▥ menu of every page with panes (Modelos, Resultados, Simulação, Gerador de casos). |
 
 Limits of the timeline: progress comes from the engine's standard output (kept in memory while
 the run goes, read back from the run's `stdout.log` otherwise). It is measured against the open

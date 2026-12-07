@@ -162,7 +162,7 @@ def test_both_tabs_are_panes_with_the_timeline_and_one_view_switch(window, model
     window.open_path(model)
     window.show_page("results")
     for ws in (page.current, page.folders):
-        assert isinstance(ws, ResultsWorkspace) and ws.timeline.parent() is ws
+        assert isinstance(ws, ResultsWorkspace) and ws.top.panes["timeline"].bar is ws.timeline
         for view in (ws.trends, ws.profiles):
             assert set(view.stack.panes) == {"chart", "details"}
             assert {"production", "service", "options"} <= set(view.panes.panes)

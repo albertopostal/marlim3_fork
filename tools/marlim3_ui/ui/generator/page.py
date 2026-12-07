@@ -34,7 +34,7 @@ from ...core.i18n import tr
 from .. import icons
 from ..live import Retranslatable
 from ..table_tools import TableTools
-from ..widgets import FlowLayout, context_menu, icon_button
+from ..widgets import FlowLayout, PaneSplitter, PanesButton, context_menu, icon_button, remember_panes
 from .grid import ValueGrid
 from .inspector import ColumnInspector
 from .preview import PreviewPanel
@@ -69,7 +69,11 @@ class GeneratorPage(Retranslatable, QWidget):
         left = QWidget()
         ll = QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
-        ll.addWidget(self.titles["input"])
+        head = QHBoxLayout()
+        head.addWidget(self.titles["input"], 1)
+        self.panels_btn = PanesButton(lambda: [(self.split, "preview")])  # ▥, as in the other pages
+        head.addWidget(self.panels_btn)
+        ll.addLayout(head)
         ll.addWidget(self.base_label)
         ll.addSpacing(8)
         ll.addWidget(self.titles["options"])
@@ -98,14 +102,14 @@ class GeneratorPage(Retranslatable, QWidget):
 
         self.preview_panel = PreviewPanel(self.vm)
         self.preview_panel.pageRequested.connect(self._page)
-        split = QSplitter(Qt.Orientation.Horizontal)
+        self.split = split = PaneSplitter(Qt.Orientation.Horizontal)
         split.addWidget(left)
-        split.addWidget(self.preview_panel)
+        split.add_pane("preview", self.preview_panel, 2)
         split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
         outer = QHBoxLayout(self)
         outer.setContentsMargins(4, 8, 4, 4)
         outer.addWidget(split)
+        remember_panes(split, self.svc.prefs, "generator")
 
         # what the tests and older callers reach directly
         self.cells, self.set_cell = self.grid.cells, self.grid.set_cell
@@ -352,6 +356,7 @@ class GeneratorPage(Retranslatable, QWidget):
     def retranslate(self) -> None:
         for key, label in self.titles.items():
             label.setText(tr("gen.section." + key))
+        self.split.refresh_labels()
         self.mode_label.setText(tr("gen.mode"))
         for key, rb in self.mode_buttons.items():
             rb.setText(tr("gen.mode." + key))

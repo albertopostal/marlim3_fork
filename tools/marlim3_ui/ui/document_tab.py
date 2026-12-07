@@ -44,7 +44,7 @@ from .document_parts import (  # noqa: F401 - VIEW_KEYS, DEFAULT_SIZES and revea
     reveal_in_folder,
 )
 from .edit.text_view import TextView
-from .edit.timeline import TimelineBar
+from .edit.timeline import TimelineBar, with_timeline
 from .edit.views import SectionsView, SummaryView
 from .edit.xy_full import FullXYView
 from .inspector import InspectorPanel
@@ -135,15 +135,14 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.panels_btn, self.panels_menu = self.view_bar.panels_btn, self.view_bar.panels_menu
         self.more_btn, self.more_menu = self.view_bar.more_btn, self.view_bar.more_menu
 
-        # the timeline: the whole width of the tab, above every view
+        # the timeline: a pane the whole width of the tab, above every view (and the banner)
         self.timeline = TimelineBar(self.docs, self.runs)
-        strip = QWidget()
-        sl = QVBoxLayout(strip)
-        sl.setContentsMargins(12, 2, 12, 0)
-        sl.addWidget(self.timeline)
-        lay.addWidget(strip)
+        rest = QWidget()
+        rl = QVBoxLayout(rest)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(0)
         self.banner = Banner()
-        lay.addWidget(BannerSlot(self.banner, (12, 8, 12, 0)))
+        rl.addWidget(BannerSlot(self.banner, (0, 8, 0, 0)))
 
         # Workbench: Árvore | Edição over Ajuda Contextual (Visão Geral and Tabela)
         self.tree = _tree(self)
@@ -187,15 +186,17 @@ class DocumentTab(Retranslatable, Themed, QWidget):
             self.views.addWidget(self.view(name))
         self.overview.slot.layout().addWidget(self.workbench)
 
+        rl.addWidget(self.views, 1)
+        self.top = with_timeline(self.timeline, rest)
         body = QWidget()
         bl = QVBoxLayout(body)
-        bl.setContentsMargins(12, 4, 12, 12)
-        bl.addWidget(self.views)
+        bl.setContentsMargins(12, 2, 12, 12)
+        bl.addWidget(self.top)
         lay.addWidget(body, 1)
 
         self.xy_split = self.xy.split
-        self.memory = LayoutMemory(self, {"overview": self.overview.split, "xy": self.xy.split, "work": self.work,
-                                          "work_top": self.work_top, "text": self.text_split})
+        self.memory = LayoutMemory(self, {"top": self.top, "overview": self.overview.split, "xy": self.xy.split,
+                                          "work": self.work, "work_top": self.work_top, "text": self.text_split})
         self.memory.restore()
         self.overview.retranslate()
         self.tramo = TramoLayout(self)
@@ -245,7 +246,6 @@ class DocumentTab(Retranslatable, Themed, QWidget):
                 self.workbench.show()
         self.views.setCurrentIndex(index)
         self.view_buttons[name].setChecked(True)
-        self.panels_btn.setVisible(bool(VIEW_PANES.get(name)))
         if name == "text":
             self.text.reveal(self.docs.selection)
         if hasattr(self, "tramo"):
@@ -354,6 +354,6 @@ class DocumentTab(Retranslatable, Themed, QWidget):
     def retranslate(self) -> None:
         self.view_bar.set_texts()
         self.table.set_title(tr("table.title"))
-        for sp in (self.work, self.work_top, self.text_split, self.xy.split):
+        for sp in (self.top, self.work, self.work_top, self.text_split, self.xy.split):
             sp.refresh_labels()
         self.summary.refresh()

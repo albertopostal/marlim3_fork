@@ -414,6 +414,7 @@ QSplitter::handle:hover {{ background: {t.accent}; }}
 QFrame#panel {{ background: {t.surface}; border: none; border-radius: 8px; }}
 QFrame#panelHeader {{ background: transparent; border: none; border-bottom: 1px solid {t.separator};
                       border-top-left-radius: 8px; border-top-right-radius: 8px; }}
+QFrame#panelInline {{ background: transparent; border: none; }}
 QLabel#panelTitle {{ color: {t.muted}; {type_font("strong")} }}
 QToolButton#paneReveal {{ background: {t.raised}; border: 1px solid {t.border_strong}; border-radius: 11px;
                           padding: 0; }}

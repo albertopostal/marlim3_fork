@@ -35,7 +35,7 @@ from ..components.icon_label import IconLabel
 from ..overview.xy_view import TIP_MS, _renderer  # the XY's symbol cache: the same drawings
 from ..theme import tokens
 from ..services import services
-from ..widgets import LazyRefresh, alive, icon_button
+from ..widgets import LazyRefresh, PaneSplitter, Panel, alive, icon_button
 
 HEIGHT = 36  # the whole strip: tick labels above, the line and its symbols below
 TICKS_H = 12
@@ -610,3 +610,32 @@ class TimelineBar(Retranslatable, Themed, LazyRefresh, QFrame):
         self.progress.set_message(kind, text)
         self.progress.setToolTip(text)
         self.progress.show()
+
+
+class TimelinePanel(Retranslatable, Panel):
+    """The timeline as a pane: one low row (title, line, run, fit) that hides and comes back like
+    the other panes (its chevron, the ▥ menu, a small button once hidden)."""
+
+    def __init__(self, bar: TimelineBar, parent: QWidget | None = None):
+        super().__init__(tr("timeline.title"), parent)
+        self.setObjectName("panel")
+        self.bar = bar
+        self.body_layout.addWidget(bar)
+        self.make_inline()
+        self.setFixedHeight(HEIGHT + 6)
+
+    def retranslate(self) -> None:
+        self.set_title(tr("timeline.title"))
+        sp = self.parentWidget()
+        if isinstance(sp, PaneSplitter):
+            sp.refresh_labels()
+
+
+def with_timeline(bar: TimelineBar, rest: QWidget) -> PaneSplitter:
+    """A vertical splitter: the timeline pane (key ``"timeline"``) over ``rest``, which takes the height."""
+    sp = PaneSplitter(Qt.Orientation.Vertical)
+    sp.add_pane("timeline", TimelinePanel(bar), 0, scroll=False)
+    sp.addWidget(rest)
+    sp.setStretchFactor(1, 1)
+    sp.setHandleWidth(4)
+    return sp

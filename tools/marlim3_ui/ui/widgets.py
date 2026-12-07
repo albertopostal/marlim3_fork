@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import html
+from collections.abc import Callable
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QPainter, QPalette
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QScrollArea, QSizePolicy, QSplitter, QStyle,
+    QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QMenu, QScrollArea, QSizePolicy, QSplitter, QStyle,
     QStackedWidget, QStyleOptionComboBox, QStylePainter, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -205,6 +206,17 @@ class Panel(QFrame):
         scroll.setMinimumHeight(MIN_SCROLL_BODY)
         outer.addWidget(scroll, 1)
         self.frame = scroll
+
+    def make_inline(self) -> None:
+        """One row: the title, the body and the actions side by side (a strip such as the timeline)."""
+        outer, h = self.layout(), self.header.layout()
+        if self.frame is not self.body or outer is None or not isinstance(h, QHBoxLayout):
+            return
+        outer.removeWidget(self.body)
+        h.takeAt(1)  # the stretch between the title and the actions: the body fills it
+        h.insertWidget(1, self.body, 1)
+        h.setContentsMargins(12, 2, 6, 2)
+        self.header.setObjectName("panelInline")
 
     def add_action(self, w: QWidget) -> None:
         self.actions.addWidget(w)
@@ -808,3 +820,79 @@ class PaneSplitter(QSplitter):
         for n, j in enumerate(others):
             sizes[j] = share + (1 if n < extra else 0)
         self.setSizes(sizes)
+
+
+# ---------------------------------------------------------------- ▥: the panes of a window
+
+PaneRef = tuple[PaneSplitter, str]
+
+
+class PanesButton(Retranslatable, QToolButton):
+    """▥: a menu with every pane of the window shown now (checked when visible) and *Mostrar todos*.
+
+    ``panes`` gives the (splitter, pane key) pairs to offer, asked each time the menu opens (they
+    follow the view shown). ``before_hide`` runs before a pane is hidden (drafts to apply)."""
+
+    def __init__(self, panes: Callable[[], list[PaneRef]], before_hide: Callable[[], None] | None = None,
+                 parent: QWidget | None = None):
+        from . import icons
+
+        super().__init__(parent)
+        self.panes = panes
+        self.before_hide = before_hide
+        self.setObjectName("panelsButton")
+        self.setProperty("role", "ghost")
+        self.setProperty("icon", "panes")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.setIconSize(icons.icon_size(18))
+        self.setIcon(icons.icon("panes", "muted", active="text"))
+        self.menu_ = QMenu(self)
+        self.menu_.aboutToShow.connect(self.fill)
+        self.setMenu(self.menu_)
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        self.setToolTip(tr("panel.choose"))
+        self.setAccessibleName(tr("panel.choose"))
+
+    def fill(self) -> None:
+        menu = self.menu_
+        menu.clear()
+        panes = self.panes()
+        for sp, key in panes:
+            act = menu.addAction(sp.panes[key].raw_title)
+            act.setCheckable(True)
+            act.setChecked(not sp.is_collapsed(key))
+            act.toggled.connect(lambda on, sp=sp, key=key: self.set_visible(sp, key, on))
+        if panes:
+            menu.addSeparator()
+            act = menu.addAction(tr("panel.showAll"), self.show_all)
+            act.setEnabled(any(sp.is_collapsed(key) for sp, key in panes))
+
+    def set_visible(self, sp: PaneSplitter, key: str, visible: bool) -> None:
+        if not visible and self.before_hide is not None:
+            self.before_hide()
+        sp.set_collapsed(key, not visible)
+
+    def show_all(self) -> None:
+        for sp, key in self.panes():
+            sp.set_collapsed(key, False)
+
+
+def remember_panes(splitter: PaneSplitter, prefs, key: str, hidden: tuple[str, ...] = ()) -> None:
+    """Restore ``splitter``'s sizes and hidden panes from ``prefs`` (``hidden`` before anything was
+    saved) and keep them there as they change."""
+    from ..app import preferences as pref
+
+    saved = pref.PANE_COLLAPSED.of(key)
+    splitter.restore(prefs.get(pref.PANE_SIZES.of(key)), prefs.get(saved) if prefs.contains(saved) else list(hidden))
+
+    def save(*_a) -> None:
+        st = splitter.state()
+        prefs.set(pref.PANE_SIZES.of(key), st["sizes"])
+        prefs.set(saved, st["collapsed"])
+
+    splitter.splitterMoved.connect(save)
+    splitter.collapsedChanged.connect(save)

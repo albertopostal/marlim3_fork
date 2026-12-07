@@ -46,7 +46,8 @@ commands (`>`), and `/` or `@` searches paths. Matching is fuzzy and ignores cas
 and accents.
 
 - Each model opens in its own tab under **Modelos**, on **Tramo**.
-  - The **linha do tempo** runs along the top of the tab, above every view: one thin line as
+  - The **linha do tempo** is a pane along the top of the tab, above every view (it hides
+    and comes back like the other panes): one thin line as
     wide as the tab, with every change of the model over simulated time on it (valves, chokes,
     ESPs, sources, the separator, the time step, the pig launch). Each change is its object's
     XY symbol where the change begins, over a bar for the ramp to the next row of its `tempo`
@@ -77,10 +78,12 @@ and accents.
     its space to the others and leaves a small round button over the edge of the pane
     that took its place (click to show it again); when every pane of a column is
     hidden, the column goes and the other one takes the width. The
-    **▥** button at the top right lists the panes of the current view (Tramo:
-    XY, Ambiente, Árvore, Edição, Ajuda Contextual; Tabela: Árvore, Edição,
+    **▥** button at the top right lists the panes of the current view (every view: Linha do
+    tempo; Tramo: XY, Ambiente, Árvore, Edição, Ajuda Contextual; Tabela: Árvore, Edição,
     Ajuda Contextual; Texto: Árvore) to show or hide them, plus *Mostrar todos
-    os painéis*. Árvore and Ajuda Contextual (Ctrl+B / Ctrl+Alt+B) apply to
+    os painéis*. Every page with panes has the same button: Resultados (beside
+    Tendências · Perfis · Resumo: Linha do tempo, Pastas / casos and the panes of the view),
+    Simulação (Lote, Status das execuções, Logs, Detalhes) and the Gerador de casos (Prévia). Árvore and Ajuda Contextual (Ctrl+B / Ctrl+Alt+B) apply to
     every tab; sizes and collapsed panes are remembered.
   - **Texto** has its own Árvore on the left for navigation: a click moves
     the text to that node.
@@ -168,7 +171,7 @@ high-contrast set of the theme is used (text at least 7:1, edges 4.5:1).
 | Tabela · Resumo · Texto · Seções | Edição at full size (paging, copy/paste blocks; the unit shows beside the name, `angulo (rad)`, in the header of a list of objects and beside each key of a single object; a value the schema rejects has a warning icon and the message in its tooltip). Resumo: cards for the model and for each line (length, cells, smallest and largest cell as links, the equipment by position, each a link to its input, an elevation sparkline). Texto: JSON editor with line numbers, folding, bracket matching, current-line highlight, find/replace (Ctrl+F, Ctrl+H, F3; replace all is one undo step), go to line (Ctrl+G), schema hover and 350 ms consolidation. Seções: a click draws the section with a legend of its layers (label, material, thickness); the table button opens it in Tabela; U/TEC. |
 | Ajuda Contextual | Path, unit, default and description of the selected property (`-` when the schema has none); schema property list (property, type, unit, default, description; required and options in the tooltip). |
 | Problemas (bottom panel) | Syntax, schema and geometry problems of the current model; a click goes to the Text. |
-| Simulação | One screen: the **Lote** (path field, files, folder, drag and drop; the count hides while the batch is empty) beside the **runs** (state chips, elapsed time, a details drawer, ⋯ for recover and clear) over the **Logs** of the selected run (1 s tail, filter, autoscroll). Without an engine a banner offers *Configurar motor*. Rules in `app/viewmodels/simulation.py`. |
+| Simulação | One screen: the **Lote** (path field, files, folder, drag and drop; the count hides while the batch is empty) beside the **runs** (state chips, elapsed time, a details drawer, ⋯ for recover and clear) over the **Logs** of the selected run (1 s tail, filter, autoscroll); each is a pane that hides to a small button, listed by ▥. Without an engine a banner offers *Configurar motor*. Rules in `app/viewmodels/simulation.py`. |
 | Resultados | Two tabs with the same panes as a model tab (each hides to a small button; the others take its space): **Caso atual** follows the model open in Modelos (its last run's folder, else where it will be written; reloaded when its run ends) and starts with Pastas / casos hidden; **Pastas e casos** takes folders and files to compare cases, with Pastas / casos shown. Each tab has the **linha do tempo** on top (Caso atual: the open model and its run; Pastas e casos: the model of the case chosen in the list, named in the folder's run manifest), and **Gráfico**, **Dados**, **Produção**, **Serviço** and **Opções** (a drawer over the chart) as panes. Tendências · Perfis · Resumo permanente sit in the tab strip, for the tab shown. Without a case: an empty state to import a folder or files, a drop zone and the recent result folders. Views: Tendências (positions matched by length/label, unit axes), Perfis (one time slider, marked on the timeline; real instants, nearest per case and per line, F/C axes, LRU cache, stale answers dropped; *Escala fixa (simulação inteira)* holds each Y axis at the minimum and maximum of every instant), Resumo permanente (Variável, Valor, Unidade), CSV and PNG/SVG. |
 | Ferramentas | A landing page with one card per tool (*Todas as ferramentas* goes back). The converters (Marlim2 → Marlim3, FLOWedit → Marlim3, through the configured Python and `marlim3` package) are laid out as input → options → output → run, checked as you type, with a busy bar; TPL/PPL single and multiple keep their own form. Gerador de casos: Entrada, Opções and Saída sections, a toolbar (Modo, Chaves, Linhas; add, duplicate, remove, sequence), the value grid, a column inspector, a preview and a run row with progress; rules in `app/viewmodels/generator.py`. |
 | Preferências (dialog) | Sections with icons (Geral, Motores, Execução, Python e conversores, Marlim2 legado), content in cards. Motores: up to 10 engine cards, native/WSL, the executable checked as it is typed and a *Testar motor* button; the name is suggested from the executable's version (`Marlim3-v3.10.3-linux-x64` → `3.10.3`). Footer: ⋯ (export, import JSON), Cancelar, Aplicar, OK. Rules in `app/viewmodels/preferences.py`. *Simulação › Configurar motor…* opens it on Motores. |
