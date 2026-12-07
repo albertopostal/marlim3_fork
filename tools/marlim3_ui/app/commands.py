@@ -229,7 +229,8 @@ MENUS: tuple[Any, ...] = (
                                              "view.highContrast")),
         ("menu.language", "language", ("view.language.pt-BR", "view.language.en")), SEPARATOR,
         "view.explorer", "view.inspector", "view.bottom", SEPARATOR,
-        "page.models", "page.simulation", "page.results", "page.tools", "tab.next", "tab.previous", SEPARATOR,
+        "page.models", "page.simulation", "page.results", "page.generator", "page.tools",
+        "tab.next", "tab.previous", SEPARATOR,
         "view.restoreSession", "view.fullScreen", SEPARATOR, "view.nextRegion", "view.previousRegion")),
     ("menu.model", None, (
         "model.run", "model.stop", "model.addToBatch", "model.tplppl", "model.openResults", SEPARATOR,

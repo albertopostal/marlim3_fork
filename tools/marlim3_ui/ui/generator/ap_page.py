@@ -62,7 +62,7 @@ def _issue_text(issue: ap.Issue) -> str:
 # ---------------------------------------------------------------- Geral
 
 
-class GeneralForm(QWidget):
+class GeneralForm(Retranslatable, QWidget):
     """tipoAP, vfp, combinacao, imprimePerfil, nthread."""
 
     def __init__(self, page: APPage):
@@ -95,6 +95,7 @@ class GeneralForm(QWidget):
         self.imprime.toggled.connect(lambda on: self.write("imprimePerfil", on))
         self.nthread.valueChanged.connect(lambda v: self.write("nthread", v))
         self._filling = False
+        self.retranslate()
 
     def default(self, key: str) -> Any:
         return self.page.schema.get("properties", {}).get(key, {}).get("default")
@@ -139,7 +140,7 @@ class GeneralForm(QWidget):
 # ---------------------------------------------------------------- one section
 
 
-class SectionEditor(QWidget):
+class SectionEditor(Retranslatable, QWidget):
     """One row per instance of the section (one for a single object), one column per sweep."""
 
     def __init__(self, page: APPage):
@@ -169,6 +170,7 @@ class SectionEditor(QWidget):
         row.addWidget(self.hint)
         lay.addLayout(row)
         self._filling = False
+        self.retranslate()
 
     def columns(self) -> list[str]:
         s = self.section
@@ -381,7 +383,7 @@ class SweepTable(QTableWidget):
 # ---------------------------------------------------------------- Verificação
 
 
-class ChecksPanel(QWidget):
+class ChecksPanel(Retranslatable, QWidget):
     def __init__(self) -> None:
         super().__init__()
         lay = QVBoxLayout(self)
@@ -396,6 +398,7 @@ class ChecksPanel(QWidget):
         lay.addWidget(self.issues, 1)
         lay.addWidget(self.preview_label)
         lay.addWidget(self.preview, 2)
+        self.retranslate()
 
     def fill(self, data: dict[str, Any], count: ap.Count, issues: list[ap.Issue]) -> None:
         if count.mismatch:
@@ -713,7 +716,4 @@ class APPage(Retranslatable, QWidget):
         for sp in (self.split, self.middle):
             sp.refresh_labels()
         self.list.item(0).setText(tr("ap.general"))
-        self.general.retranslate()
-        self.editor.retranslate()
-        self.checks.retranslate()
         self.refresh()
