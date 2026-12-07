@@ -7,6 +7,7 @@ older than the current selection is dropped (A32).
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, Qt, QTimer, QUrl, Signal
@@ -14,7 +15,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea, QSlider, QStackedWidget,
-    QTableView, QTabWidget, QTreeView, QVBoxLayout, QWidget,
+    QTableView, QTreeView, QVBoxLayout, QWidget,
 )
 
 from .live import Retranslatable, Themed
@@ -35,7 +36,9 @@ from .results_parts import OptionsDrawer, ResultsEmpty, swatch
 from .components.segmented import SegmentedControl
 from .edit.timeline import StaticModel, TimelineBar, with_timeline
 from ..core.jobs import Job
-from .widgets import ElidingComboBox, PaneSplitter, PaneRef, Panel, PanesButton, alive, context_menu, remember_panes
+from .widgets import (
+    ElidingComboBox, PaneSplitter, PaneRef, Panel, PanesButton, alive, context_menu, icon_button, remember_panes,
+)
 
 LINES = ("production", "service")
 SERIES_COLOURS = 6  # ``design.charts``: the colours repeat past six, with another dash
@@ -647,62 +650,136 @@ class _CaseSource(QObject):
         ws.timeline.update_run()
 
 
-class ResultsPage(Retranslatable, QWidget):
-    """Resultados: two tabs with the same panes. **Caso atual** follows the model open in Modelos
-    (Pastas / casos hidden at first); **Pastas e casos** takes folders and files to compare cases
-    (Pastas / casos shown). Tendências · Perfis · Resumo sit in the tab strip, for the tab shown."""
+def _dat_signature(folders: list[Path]) -> tuple:
+    """What the result files of ``folders`` look like now (name, size, time): a change means new results."""
+    out = []
+    for folder in folders:
+        try:
+            with os.scandir(folder) as it:
+                for e in it:
+                    if e.is_file() and results_mod.DAT_RE.match(e.name):
+                        st = e.stat()
+                        out.append((str(folder), e.name, st.st_size, st.st_mtime_ns))
+        except OSError:
+            out.append((str(folder), "", 0, 0))  # unreadable now: compared as such
+    return tuple(sorted(out))
 
-    def __init__(self, docs, window, parent: QWidget | None = None):
+
+class LiveRefresh(QObject):
+    """Atualizar automaticamente: while the page is shown, the case folders are looked at every few
+    seconds and read again when their result files changed (a transient run writing them). Cheap when
+    nothing changed: only the folder listings are compared."""
+
+    INTERVAL_MS = 3000
+
+    def __init__(self, page: ResultsPage):
+        super().__init__(page)
+        self.page = page
+        self.timer = QTimer(self, interval=self.INTERVAL_MS)
+        self.timer.timeout.connect(self.tick)
+        self.signature: tuple | None = None
+
+    def set_enabled(self, on: bool) -> None:
+        if on:
+            self.timer.start()
+            self.tick()
+        else:
+            self.timer.stop()
+
+    def folders(self) -> list[Path]:
+        ws = self.page.ws
+        if ws.link is not None:
+            folder = ws.link.model_folder()
+            return [folder] if folder is not None else []
+        return [c.path for c in ws.results.cases]
+
+    def tick(self) -> None:
+        ws = self.page.ws
+        if not alive(ws) or not self.page.isVisible():
+            return
+        if ws.link is not None and ws.link.model_folder() != ws.link.folder:
+            ws.link.follow()  # another model, or its run moved the results
+        sig = _dat_signature(self.folders())
+        if self.signature is not None and sig != self.signature:
+            self.refresh()
+        self.signature = sig
+
+    def refresh(self) -> None:
+        ws = self.page.ws
+        if ws.link is not None:
+            ws.link.follow(force=True)
+        else:
+            ws.refresh()
+        self.signature = _dat_signature(self.folders())
+
+
+class ResultsPage(Retranslatable, QWidget):
+    """A results page: **Resultados** (``linked``: the case of the model open in Modelos, Pastas / casos
+    hidden at first) or **Múltiplos casos** (folders and files added to compare cases). Above the panes:
+    Tendências · Perfis · Resumo, Atualizar, Atualizar automaticamente (for a run still writing) and ▥."""
+
+    def __init__(self, docs, window, linked: bool = True, parent: QWidget | None = None):
         super().__init__(parent)
+        self.linked = linked
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 8, 12, 12)
-        self.current = ResultsWorkspace(docs, window, linked=True)
-        self.folders = ResultsWorkspace(docs, window, linked=False)
-        self.workspaces = QTabWidget()
-        self.workspaces.setDocumentMode(True)
-        self.workspaces.addTab(self.current, tr("results.ws.current"))
-        self.workspaces.addTab(self.folders, tr("results.ws.folders"))
+        lay.setSpacing(6)
+        self.ws = ResultsWorkspace(docs, window, linked=linked)
+        head = QHBoxLayout()
+        self.title = QLabel(objectName="sectionTitle")
+        head.addWidget(self.title)
+        head.addStretch(1)
         self.view_switch = SegmentedControl([(k, tr(t)) for k, t in VIEW_KEYS], "trends",
                                             accessible=tr("results.views"))
-        self.view_switch.changed.connect(lambda key: self.workspace().show_view(key))
-        self.panels_btn = PanesButton(lambda: workspace_panes(self.workspace()))
-        corner = QWidget()
-        cl = QHBoxLayout(corner)
-        cl.setContentsMargins(0, 0, 0, 0)
-        cl.setSpacing(8)
-        cl.addWidget(self.view_switch)
-        cl.addWidget(self.panels_btn)
-        self.workspaces.setCornerWidget(corner, Qt.Corner.TopRightCorner)
-        self.workspaces.currentChanged.connect(lambda _i: self.view_switch.set_value(self.workspace().current_view()))
-        for ws in (self.current, self.folders):
-            ws.viewChanged.connect(self._view_shown)
-        lay.addWidget(self.workspaces, 1)
+        self.view_switch.changed.connect(lambda key: self.ws.show_view(key))
+        self.ws.viewChanged.connect(self.view_switch.set_value)
+        head.addWidget(self.view_switch)
+        head.addSpacing(8)
+        self.refresh_btn = icon_button("refresh", tr("results.refresh"))
+        self.live = LiveRefresh(self)
+        self.refresh_btn.clicked.connect(self.live.refresh)
+        head.addWidget(self.refresh_btn)
+        self.auto = QCheckBox()
+        self.auto.setChecked(services().prefs.get(pref.RESULTS_AUTO_REFRESH))
+        self.auto.toggled.connect(self._auto_toggled)
+        head.addWidget(self.auto)
+        self.panels_btn = PanesButton(lambda: workspace_panes(self.ws))
+        head.addWidget(self.panels_btn)
+        lay.addLayout(head)
+        lay.addWidget(self.ws, 1)
+        self.live.set_enabled(self.auto.isChecked())
         self.retranslate()
 
-    def _view_shown(self, key: str) -> None:
-        if self.sender() is self.workspace():  # the tab shown changed its view: the switch follows
-            self.view_switch.set_value(key)
+    def _auto_toggled(self, on: bool) -> None:
+        services().prefs.set(pref.RESULTS_AUTO_REFRESH, on)
+        self.live.set_enabled(on)
+
+    def showEvent(self, e) -> None:  # noqa: N802 - Qt API
+        super().showEvent(e)
+        if self.auto.isChecked():
+            self.live.tick()  # new results written while another page was shown
 
     def workspace(self) -> ResultsWorkspace:
-        w = self.workspaces.currentWidget()
-        return w if isinstance(w, ResultsWorkspace) else self.current
+        return self.ws
 
     def show_folders(self, folders: list[Path]) -> None:
-        """Folders dropped on the window or sent from elsewhere: added to Pastas e casos, shown there."""
-        self.workspaces.setCurrentWidget(self.folders)
-        self.folders.show_folders(folders)
+        """Folders dropped on the window or sent from elsewhere: added and shown."""
+        self.ws.show_folders(folders)
 
     def add_folders(self, folders: list[Path], quiet: bool = False) -> None:
-        self.folders.add_folders(folders, quiet)
+        self.ws.add_folders(folders, quiet)
 
     def retranslate(self) -> None:
-        self.workspaces.setTabText(0, tr("results.ws.current"))
-        self.workspaces.setTabText(1, tr("results.ws.folders"))
-        self.workspaces.setTabToolTip(0, tr("results.ws.currentTip"))
-        self.workspaces.setTabToolTip(1, tr("results.ws.foldersTip"))
-        for key, text in VIEW_KEYS:
-            self.view_switch.set_text(key, tr(text))
+        key = "results.ws.current" if self.linked else "results.ws.folders"
+        self.title.setText(tr(key))
+        self.title.setToolTip(tr(key + "Tip"))
+        for k, text in VIEW_KEYS:
+            self.view_switch.set_text(k, tr(text))
         self.view_switch.setAccessibleName(tr("results.views"))
+        self.refresh_btn.setToolTip(tr("results.refresh"))
+        self.refresh_btn.setAccessibleName(tr("results.refresh"))
+        self.auto.setText(tr("results.autoRefresh"))
+        self.auto.setToolTip(tr("results.autoRefresh.tip"))
 
 
 class _ChartTab(Retranslatable, QWidget):
@@ -761,7 +838,7 @@ class _ChartTab(Retranslatable, QWidget):
         self.split.setStretchFactor(0, 1)
         self.split.setSizes([900, 290])
         lay.addWidget(self.split, 1)
-        self._remember(self.stack, "stack")
+        self._remember(self.stack, "stack", hidden=("details",))  # Dados hidden at first: the chart takes the height
         self.image_btn = QPushButton(tr("export.image"))
         self.image_btn.clicked.connect(self.export_image)
         self.display = ElidingComboBox(self)  # placed by Tendências and Perfis; owned here in any case
@@ -834,18 +911,9 @@ class _ChartTab(Retranslatable, QWidget):
         services().prefs.set(pref.PANE_SIZES.of(self._key()), st["sizes"])
         services().prefs.set(pref.PANE_COLLAPSED.of(self._key()), st["collapsed"])
 
-    def _remember(self, splitter: PaneSplitter, part: str) -> None:
-        """Restore ``splitter``'s sizes and hidden panes, and keep them as they change."""
-        prefs, key = services().prefs, self._key(part)
-        splitter.restore(prefs.get(pref.PANE_SIZES.of(key)), prefs.get(pref.PANE_COLLAPSED.of(key)))
-
-        def save(*_a) -> None:
-            st = splitter.state()
-            prefs.set(pref.PANE_SIZES.of(key), st["sizes"])
-            prefs.set(pref.PANE_COLLAPSED.of(key), st["collapsed"])
-
-        splitter.splitterMoved.connect(save)
-        splitter.collapsedChanged.connect(save)
+    def _remember(self, splitter: PaneSplitter, part: str, hidden: tuple[str, ...] = ()) -> None:
+        """Restore ``splitter``'s sizes and hidden panes (``hidden`` until the user changes them), and keep them."""
+        remember_panes(splitter, services().prefs, self._key(part), hidden)
 
     def finish_options(self, *rows: tuple[str, QWidget]) -> None:
         """Opções: the view's rows (``(label key, field)``, e.g. Eixo X), then Exibição, markers and the image.
@@ -1059,7 +1127,15 @@ class LinePane(Retranslatable, Panel):
 # ---------------------------------------------------------------- Tendências
 
 
+def _position_key(p: rs.TrendPosition) -> str:
+    """A position across reloads: its label and file (the index may change when files appear)."""
+    return f"{p.label}|{p.file.name}"
+
+
 class TrendsView(_ChartTab):
+    """Each position keeps its own variables: the list edits the position chosen above it; *Todas as
+    posições* holds variables drawn at every position. Every position with variables is drawn."""
+
     def __init__(self, page: ResultsWorkspace):
         super().__init__(page)
         self.add_line_boxes(with_position=True)
@@ -1068,6 +1144,57 @@ class TrendsView(_ChartTab):
         self.x_axis.currentIndexChanged.connect(self.draw)
         self.positions: dict[str, list[list[rs.TrendPosition]]] = {line: [] for line in LINES}
         self.loaded: dict[str, dat.Dataset] = {}
+        self.chosen: dict[str, dict[str, list[str]]] = {line: {} for line in LINES}  # line -> position -> variables
+        self.editing: dict[str, str | None] = {line: None for line in LINES}  # the position the list shows
+        for line, box in self.boxes.items():  # the list edits one position: state first, then the drawing
+            box.variables.itemSelectionChanged.disconnect(self.draw)
+            box.variables.itemSelectionChanged.connect(lambda line=line: self._variables_changed(line))
+            if box.position is not None:
+                box.position.currentIndexChanged.disconnect(self.draw)
+                box.position.currentIndexChanged.connect(lambda _i, line=line: self._position_changed(line))
+
+    def _key_of(self, line: str, data) -> str | None:
+        first = next((p for p in self.positions.get(line, []) if p), [])
+        if data == "*":
+            return "*"
+        return _position_key(first[data]) if isinstance(data, int) and 0 <= data < len(first) else None
+
+    def _variables_changed(self, line: str) -> None:
+        key = self.editing[line]
+        if key is not None:
+            self.chosen[line][key] = [i.text() for i in self.boxes[line].variables.selectedItems()]
+            self._mark_positions(line)
+        self.draw()
+
+    def _position_changed(self, line: str) -> None:
+        box = self.boxes[line]
+        key = self._key_of(line, box.position.currentData() if box.position is not None else None)
+        self.editing[line] = key
+        wanted = set(self.chosen[line].get(key or "", []))
+        box.variables.blockSignals(True)  # the list shows that position's variables
+        for i in range(box.variables.count()):
+            item = box.variables.item(i)
+            item.setSelected(item.text() in wanted)
+        box.variables.blockSignals(False)
+        box._update_count()
+        self.draw()
+
+    def _mark_positions(self, line: str) -> None:
+        """The combo says which positions have variables: ``PDG · 100 m · TENDP-1.dat (2)``."""
+        combo = self.boxes[line].position
+        if combo is None:
+            return
+        for i in range(combo.count()):
+            key = self._key_of(line, combo.itemData(i))
+            base = combo.itemData(i, Qt.ItemDataRole.UserRole + 1) or combo.itemText(i)
+            combo.setItemData(i, base, Qt.ItemDataRole.UserRole + 1)
+            n = len(self.chosen[line].get(key or "", []))
+            combo.setItemText(i, f"{base} ({n})" if n else base)
+
+    def variables_at(self, line: str, key: str) -> list[str]:
+        """What is drawn at a position: its own variables, then those of every position."""
+        own = self.chosen[line].get(key, [])
+        return own + [v for v in self.chosen[line].get("*", []) if v not in own]
 
     def reload(self) -> None:
         cases = self.page.results.selected()
@@ -1097,6 +1224,8 @@ class TrendsView(_ChartTab):
                 idx = box.position.findData(current)
                 box.position.setCurrentIndex(idx if idx >= 0 else (1 if first else -1))
                 box.position.blockSignals(False)
+                self.editing[line] = self._key_of(line, box.position.currentData() if box.position else None)
+                self._mark_positions(line)
             self.status.setText("" if found else tr("results.noTrends"))
             self.draw()
 
@@ -1118,11 +1247,16 @@ class TrendsView(_ChartTab):
         for line in LINES:  # both lines load, so their variable lists fill; only chosen variables are drawn
             per_case = self.positions.get(line, [])
             first = next((p for p in per_case if p), [])
-            choice = self.boxes[line].position.currentData()
-            if not first or choice is None:
+            if not first:
                 continue
-            chosen = first if choice == "*" else [first[choice]]
-            groups += [(line, p, rs.match_positions(per_case, p)) for p in chosen]
+            key = self.editing[line]
+            if key is not None:  # the list's selection, live (filled before any signal stored it)
+                self.chosen[line][key] = [i.text() for i in self.boxes[line].variables.selectedItems()]
+            current = self.boxes[line].position.currentData()
+            # drawn: the positions with variables; loaded too: the one the list edits, to list its variables
+            shown = [p for i, p in enumerate(first) if self.variables_at(line, _position_key(p))
+                     or i == current or current == "*"]
+            groups += [(line, p, rs.match_positions(per_case, p)) for p in shown]
             comparing = comparing or sum(1 for c in per_case if c) > 1
         if not groups:
             self.reset_plots()
@@ -1167,10 +1301,14 @@ class TrendsView(_ChartTab):
 
     def _render(self, loaded, comparing: bool) -> None:
         x_name = self._update_choices(loaded)
+        for line, key in self.editing.items():  # the lists just filled (a first variable picked): keep it
+            if key is not None:
+                self.chosen[line][key] = [i.text() for i in self.boxes[line].variables.selectedItems()]
+                self._mark_positions(line)
         self.reset_plots(x_name or "Tempo")
         n = 0
-        for line, _pos, dss, matches in loaded:
-            wanted = self.selected_variables(line)
+        for line, pos, dss, matches in loaded:
+            wanted = self.variables_at(line, _position_key(pos))
             multiple = len(wanted) > 1
             plot = self.target(line)
             dashed = line == "service" and not self.stacked()

@@ -75,5 +75,16 @@ def fill_run_menu(menu: QMenu, window) -> QMenu:
 
 
 def _show_log(window, job_id: str) -> None:
+    show_run(window, job_id)
+
+
+def show_run(window, job_id: str) -> None:
+    """Simulação with the run selected and its engine log (``simulacao.log``) shown."""
     window.show_page("simulation")
-    window.simulation.show_log(job_id)
+    sim = window.simulation
+    sim.status_panel.select(job_id)
+    sim.show_log(job_id)
+    logs = sim.log_panel
+    i = next((k for k in range(logs.log_file.count()) if logs.log_file.itemText(k) == "simulacao.log"), -1)
+    if i >= 0:
+        logs.log_file.setCurrentIndex(i)

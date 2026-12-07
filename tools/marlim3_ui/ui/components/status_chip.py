@@ -7,7 +7,7 @@ the chip at once.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
@@ -62,7 +62,10 @@ class Spinner(IconView):
 
 
 class StatusChip(QFrame):
-    """``set_state(state, error)`` with a state of ``core.results.DISPLAY`` (``pending`` when unknown)."""
+    """``set_state(state, error)`` with a state of ``core.results.DISPLAY`` (``pending`` when unknown).
+    A click emits ``clicked`` (the bar opens the run and its log)."""
+
+    clicked = Signal()
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -76,7 +79,13 @@ class StatusChip(QFrame):
         lay.addWidget(self.spinner)
         lay.addWidget(self.label)
         self._state = ""
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.set_state("pending")
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802 - Qt API
+        super().mouseReleaseEvent(e)
+        if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
 
     def set_state(self, state: str, error: str | None = None) -> None:
         if state not in results_mod.DISPLAY:

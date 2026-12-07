@@ -14,6 +14,7 @@ PAGES = (
     ("models", "home", "nav.models"),
     ("simulation", "simulation", "app.tab.simulation"),
     ("results", "results", "app.tab.results"),
+    ("multi", "multi", "app.tab.multi"),
     ("generator", "generator", "app.tab.generator"),
     ("tools", "tools", "app.tab.tools"),
 )

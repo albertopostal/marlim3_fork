@@ -27,7 +27,7 @@ from ..components.status_chip import StatusChip
 from ..live import Retranslatable, Themed
 from ..widgets import icon_button
 from .model_mode import ModelMode
-from .run_menu import RESULT_MENU_STATES, fill_result_menu, fill_run_menu
+from .run_menu import RESULT_MENU_STATES, fill_result_menu, fill_run_menu, show_run
 
 MAX_LEVELS = 4  # path levels shown after the file name; deeper ones fold into "…"
 
@@ -100,6 +100,7 @@ class CommandBar(Retranslatable, Themed, QToolBar):
         cl.setContentsMargins(8, 0, 0, 0)
         cl.setSpacing(2)
         self.status_chip = StatusChip()
+        self.status_chip.clicked.connect(self._chip_clicked)
         self.result_btn = icon_button("menu", tr("bar.resultMenu"))
         self.result_btn.setObjectName("statusMenu")
         self.result_btn.setPopupMode(QToolButton.InstantPopup)
@@ -150,6 +151,12 @@ class CommandBar(Retranslatable, Themed, QToolBar):
         tab = self.window_.current_tab()
         if tab is not None and index < len(self._targets):
             tab.docs.select(self._targets[index])
+
+    def _chip_clicked(self) -> None:
+        """The case's status: its last run in Simulação, with the engine log (a failure explained there)."""
+        job = self.window_.runs.current_job() if self.window_.current_tab() is not None else None
+        if job is not None:
+            show_run(self.window_, job.id)
 
     # ---- engine
 

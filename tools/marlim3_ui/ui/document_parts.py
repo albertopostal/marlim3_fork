@@ -259,7 +259,16 @@ class TabMessages(QObject):
         self.run_error = False
 
     def run_failed(self, message: str) -> None:
-        self.banner.show_message("error", message)
+        job = self.tab.runs.current_job()
+        actions = []
+        win = self.tab.window()
+        if job is not None and hasattr(win, "simulation"):
+            from .shell.run_menu import show_run
+
+            see = QPushButton(tr("run.showLog"))
+            see.clicked.connect(lambda _c=False, job_id=job.id: show_run(win, job_id))
+            actions.append(see)
+        self.banner.show_message("error", message, actions)  # the run and its simulacao.log, a click away
         self.run_error = True
 
     def run_moved_on(self) -> None:

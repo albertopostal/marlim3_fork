@@ -50,7 +50,7 @@ class Settings:
     language: str = "pt-BR"
     engines: list[Engine] = field(default_factory=list)
     outputDirectory: str = ""
-    parallelism: int = 1
+    parallelism: int = 4  # simultaneous runs; about the physical (performance) cores
     python: str = "python"
     mr2Executable: str = ""
     hidePanelOnFocus: bool = True

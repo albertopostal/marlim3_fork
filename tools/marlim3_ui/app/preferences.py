@@ -73,8 +73,10 @@ WINDOW_GEOMETRY = Key("window/geometry", bytes, None)
 BOTTOM_VISIBLE = Key("layout/bottom", bool, False, doc="the bottom panel (Problemas, Saída)")
 BOTTOM_SPLITTER = Key("layout/bottomSplitter", list, None)
 RESULTS_MARKERS = Key("results/markers", bool, False)
-RESULTS_FIXED_RANGE = Key("results/profiles/fixedRange", bool, False,
+RESULTS_FIXED_RANGE = Key("results/profiles/fixedRange", bool, True,
                           doc="Perfis: Y axes held at the minimum and maximum of the whole simulation")
+RESULTS_AUTO_REFRESH = Key("results/autoRefresh", bool, True,
+                           doc="Resultados: read the case again while its result files change (a run writing them)")
 RESULTS_RECENT = Key("results/recentFolders", list, (),
                      doc=f"result folders added, most recent first, at most {MAX_RECENT}")
 RESULTS_DISPLAY = Key("results/display", str, "same", RESULT_DISPLAYS)
@@ -93,7 +95,7 @@ AXIS_UNIT = Family("plots/{}/{}/{}", str, "", "unit shown on a chart axis: chart
 
 KEYS: tuple[Key, ...] = (VERSION, THEME, FONT_SIZE, DENSITY, LANGUAGE, RESTORE_SESSION, RECENT_FILES,
                          PINNED_FILES, SESSION_FILES, WINDOW_GEOMETRY, BOTTOM_VISIBLE, BOTTOM_SPLITTER, RESULTS_MARKERS,
-                         RESULTS_FIXED_RANGE,
+                         RESULTS_FIXED_RANGE, RESULTS_AUTO_REFRESH,
                          RESULTS_RECENT,
                          RESULTS_DISPLAY, ASSOCIATION_OFFERED, UPDATE_CHECK, HIGH_CONTRAST)
 FAMILIES: tuple[Family, ...] = (PANEL_VISIBLE, PANE_SIZES, PANE_COLLAPSED, TABLE_FIT, TABLE_WRAP, TABLE_HIDDEN,

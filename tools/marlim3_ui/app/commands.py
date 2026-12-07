@@ -118,7 +118,8 @@ def _has_path(s: AppState) -> bool:
 
 LANGUAGE_NAMES = (("pt-BR", "Português (Brasil)"), ("en", "English"))
 PAGE_COMMANDS = (("models", "home", "nav.models"), ("simulation", "simulation", "app.tab.simulation"),
-                 ("results", "results", "app.tab.results"), ("generator", "generator", "app.tab.generator"),
+                 ("results", "results", "app.tab.results"), ("multi", "multi", "app.tab.multi"),
+                 ("generator", "generator", "app.tab.generator"),
                  ("tools", "tools", "app.tab.tools"))
 
 COMMANDS: tuple[Command, ...] = (
@@ -229,7 +230,7 @@ MENUS: tuple[Any, ...] = (
                                              "view.highContrast")),
         ("menu.language", "language", ("view.language.pt-BR", "view.language.en")), SEPARATOR,
         "view.explorer", "view.inspector", "view.bottom", SEPARATOR,
-        "page.models", "page.simulation", "page.results", "page.generator", "page.tools",
+        "page.models", "page.simulation", "page.results", "page.multi", "page.generator", "page.tools",
         "tab.next", "tab.previous", SEPARATOR,
         "view.restoreSession", "view.fullScreen", SEPARATOR, "view.nextRegion", "view.previousRegion")),
     ("menu.model", None, (

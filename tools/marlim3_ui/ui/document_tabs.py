@@ -91,9 +91,12 @@ class DocumentTabWidget(QTabWidget):
     leaves the window, so a detached tab takes its switcher along.
     """
 
+    tabsChanged = Signal()  # a tab came, went, moved or changed its title or unsaved mark
+
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.bar = DocumentTabBar(self)
+        self.bar.tabMoved.connect(lambda *_a: self.tabsChanged.emit())
         self.setTabBar(self.bar)
         self.setDocumentMode(True)
         self.setObjectName("documentTabs")
@@ -119,8 +122,13 @@ class DocumentTabWidget(QTabWidget):
             tab.view_bar.show()
         self.corner.adjustSize()
 
+    def tabInserted(self, index: int) -> None:  # noqa: N802 - Qt API
+        super().tabInserted(index)
+        self.tabsChanged.emit()
+
     def tabRemoved(self, index: int) -> None:  # noqa: N802 - Qt API
         super().tabRemoved(index)
+        self.tabsChanged.emit()
         if self._shown is not None and (not isValid(self._shown) or self.indexOf(self._shown) < 0):
             shown, self._shown = self._shown, None
             if isValid(shown) and isValid(shown.view_bar):
@@ -152,6 +160,7 @@ class DocumentTabWidget(QTabWidget):
         tip = str(tab.path) if tab.path else text
         self.setTabToolTip(index, f"{tip}\n{tr('app.unsaved')}" if dirty else tip)
         self.tabBar().setTabData(index, "unsaved" if dirty else None)
+        self.tabsChanged.emit()
 
     def is_marked_unsaved(self, index: int) -> bool:
         """Whether tab ``index`` shows the unsaved mark."""

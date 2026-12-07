@@ -34,10 +34,9 @@ DEMO = REPO / "demos" / "simplifiedProduction" / "producaoSimplificado.mr3"
 
 
 def _folders(window):
-    """Resultados › Pastas e casos (folders added by hand), shown."""
-    page = window.results.folders
-    window.results.workspaces.setCurrentWidget(page)
-    return page
+    """Múltiplos casos (folders added by hand), shown."""
+    window.show_page("multi")
+    return window.multi.ws
 
 
 @pytest.fixture
@@ -857,7 +856,7 @@ def test_results_empty_state_recent_folders_and_swatches(window, tmp_path, prefs
 def test_results_line_hint_is_short_and_explained(window, qtbot):
     window.show_page("results")
     qtbot.wait(20)
-    for box in window.results.folders.trends.boxes.values():
+    for box in window.multi.ws.trends.boxes.values():
         label = box.count_label
         assert label.text() == main_window.tr("results.noneChosen")
         assert label.toolTip() == main_window.tr("results.noneChosen.tip")
@@ -873,13 +872,13 @@ def test_results_tell_a_model_never_run_from_a_missing_folder(window, models, tm
 
     window.open_path(models[0])  # never run: no job, no output folder yet
     expected = results_mod.output_base(models[0], services().settings.outputDirectory)
-    assert window.results.current.cases_hint.text() == main_window.tr("results.notRunYet", path=expected)
+    assert window.results.ws.cases_hint.text() == main_window.tr("results.notRunYet", path=expected)
     gone = tmp_path / "gone"  # ran once, but its output folder was deleted since
     job = Job("jg", str(models[1]), str(gone), {"id": "a", "name": "A"}, state="completed",
               startedAt="2026-12-01T10:00:00")
     services().jobs.jobs[job.id] = job
     window.open_path(models[1])
-    assert window.results.current.cases_hint.text() == main_window.tr("results.missingFolder", path=gone)
+    assert window.results.ws.cases_hint.text() == main_window.tr("results.missingFolder", path=gone)
     del services().jobs.jobs[job.id]
 
 

@@ -250,14 +250,14 @@ def test_the_timeline_is_a_pane_of_the_model_tab(tab, window):
 def test_every_page_with_panes_has_the_panes_button(tab, window):
     results = window.results
     window.show_page("results")
-    ws = results.current
+    ws = results.ws
     ws.views.setCurrentWidget(ws.tabs)  # a case shown: the panes of its view are offered too
     titles = list(_menu(results.panels_btn))
     assert titles[:2] == [i18n.tr("timeline.title"), ws.cases_panel.raw_title]
     assert {ws.trends.chart_panel.raw_title, ws.trends.details_panel.raw_title, ws.trends.options_panel.raw_title,
             i18n.tr("panel.showAll")} <= set(titles)
     _menu(results.panels_btn)[i18n.tr("timeline.title")].trigger()
-    assert ws.top.is_collapsed("timeline") and not results.folders.top.is_collapsed("timeline")  # its own tab
+    assert ws.top.is_collapsed("timeline") and not window.multi.ws.top.is_collapsed("timeline")  # its own page
     _menu(results.panels_btn)[i18n.tr("panel.showAll")].trigger()
     assert not ws.top.is_collapsed("timeline") and not ws.split.is_collapsed("cases")
 

@@ -58,6 +58,7 @@ from .shell.tab_host import TabHost
 from .shell.window_rules import WindowRules
 from .simulation_page import SimulationPage
 from .generator_window import GeneratorWindow
+from .shell.case_strip import CaseStrip
 from .tools_page import ToolsPage
 from .widgets import Banner, BannerSlot
 
@@ -132,14 +133,15 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, Q
         self.models.addWidget(self.start)
         self.models.addWidget(self.documents)
         self.simulation = SimulationPage(self.docs, self)
-        self.results = ResultsPage(self.docs, self)
+        self.results = ResultsPage(self.docs, self, linked=True)  # the case of the model open in Modelos
+        self.multi = ResultsPage(self.docs, self, linked=False)  # Múltiplos casos: folders to compare
         self.generator = GeneratorWindow(self.docs, self)  # Casos and AP / VFP
         self.tools = ToolsPage(self.docs, self)
         self.preferences = PreferencesDialog(self.docs, self)
         self.settings_page = self.preferences.page
         self.pages = QStackedWidget()
         self._page_widgets = {"models": self.models, "simulation": self.simulation, "results": self.results,
-                              "generator": self.generator, "tools": self.tools}
+                              "multi": self.multi, "generator": self.generator, "tools": self.tools}
         for w in self._page_widgets.values():
             self.pages.addWidget(w)
         self.bottom = BottomPanel(self)
@@ -149,7 +151,14 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, Q
         self.vsplit = QSplitter(Qt.Orientation.Vertical)
         self.vsplit.setChildrenCollapsible(False)
         self.vsplit.setHandleWidth(5)
-        self.vsplit.addWidget(self.pages)
+        top = QWidget()  # the open models (Simulação, Resultados…) over the page
+        tl = QVBoxLayout(top)
+        tl.setContentsMargins(0, 0, 0, 0)
+        tl.setSpacing(0)
+        self.case_strip = CaseStrip(self)
+        tl.addWidget(self.case_strip)
+        tl.addWidget(self.pages, 1)
+        self.vsplit.addWidget(top)
         self.vsplit.addWidget(self.bottom)
         self.vsplit.setStretchFactor(0, 1)
         sizes = self.prefs.get(pref.BOTTOM_SPLITTER)
@@ -196,6 +205,8 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, Q
         self.docs.flush()
         self.pages.setCurrentWidget(self._page_widgets[name])
         self.activity.buttons[name].setChecked(True)
+        if hasattr(self, "case_strip"):
+            self.case_strip.update_visible()
 
     def current_page(self) -> str:
         w = self.pages.currentWidget()

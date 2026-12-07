@@ -20,7 +20,7 @@ from marlim3_ui.ui import theme  # noqa: E402
 from marlim3_ui.ui.shell import regions  # noqa: E402
 from tests.test_ui_shell import DEMO, prefs, window  # noqa: F401 - fixtures
 
-PAGES = ("models", "simulation", "results", "generator", "tools")
+PAGES = ("models", "simulation", "results", "multi", "generator", "tools")
 
 
 def _unnamed_icon_buttons(root) -> list[str]:

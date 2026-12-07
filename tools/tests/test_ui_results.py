@@ -20,7 +20,7 @@ pytest.importorskip("pytestqt")
 pytest.importorskip("pyqtgraph")
 
 from PySide6.QtCore import QSettings, QStandardPaths  # noqa: E402
-from PySide6.QtWidgets import QApplication, QFileDialog  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton  # noqa: E402
 
 from marlim3_ui.app import preferences as pref  # noqa: E402
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
@@ -110,21 +110,20 @@ def test_profile_ranges_cover_every_instant(tmp_path):
     assert cache.get(tmp_path / "missing.dat") == {}
 
 
-# ---------------------------------------------------------------- the two tabs
+# ---------------------------------------------------------------- Resultados and Múltiplos casos
 
 
-def test_caso_atual_follows_the_open_model_with_its_cases_pane_hidden(window, model, qtbot):
-    page = window.results
-    assert page.workspaces.count() == 2 and page.workspace() is page.current
-    current, folders = page.current, page.folders
+def test_resultados_follows_the_open_model_with_its_cases_pane_hidden(window, model, qtbot):
+    current, folders = window.results.ws, window.multi.ws
+    assert window.results.linked and not window.multi.linked  # two pages, each with its own icon
+    assert {"results", "multi"} <= set(window.activity.buttons)
     assert current.split.is_collapsed("cases") and not folders.split.is_collapsed("cases")
-    assert current.cases_panel.rail.isVisibleTo(current) or not current.isVisible()  # a small button to show it
     assert current.views.currentWidget() is current.no_model  # nothing open yet
     window.open_path(model)
     window.show_page("results")
     qtbot.waitUntil(lambda: [c.path for c in current.results.cases] == [model.parent / model.stem], timeout=5000)
     assert current.views.currentWidget() is current.tabs
-    assert not folders.results.cases  # the other tab is not linked
+    assert not folders.results.cases  # Múltiplos casos is not linked
     other = model.with_name("outro.mr3")
     shutil.copy(model, other)
     window.open_path(other)  # another model: its case (never run) replaces the first one
@@ -136,7 +135,7 @@ def test_caso_atual_follows_the_open_model_with_its_cases_pane_hidden(window, mo
 
 def test_a_finished_run_reloads_the_linked_case(window, model, qtbot):
     window.open_path(model)
-    current = window.results.current
+    current = window.results.ws
     qtbot.waitUntil(lambda: len(current.results.cases) == 1, timeout=5000)
     case = current.results.cases[0]
     (case.path / "TENDP-2.dat").write_text("# Rotulo = WH\nTempo (s);Pressao (bar) F;\n0;1;\n")
@@ -145,41 +144,87 @@ def test_a_finished_run_reloads_the_linked_case(window, model, qtbot):
     assert len(current.results.cases[0].files) == 4
 
 
-def test_pastas_e_casos_takes_folders_and_shows_their_model_timeline(window, model, qtbot):
-    page = window.results
+def test_results_written_by_a_running_case_appear_by_themselves(window, model, qtbot):
+    """A transient run writes its files as it goes: Atualizar automaticamente reads them as they come."""
     folder = model.parent / model.stem
+    for f in folder.iterdir():
+        f.unlink()  # the run has just started: nothing yet
+    window.open_path(model)
     window.show_page("results")
-    page.show_folders([folder])  # folders dropped on the window, or sent from elsewhere
-    assert page.workspace() is page.folders and [c.path for c in page.folders.results.cases] == [folder]
+    page = window.results
+    assert page.auto.isChecked()  # on by default
+    qtbot.waitUntil(lambda: page.ws.views.currentWidget() is not page.ws.tabs, timeout=5000)
+    _write_results(folder)  # the engine writes its first results
+    page.live.tick()
+    qtbot.waitUntil(lambda: [c.path for c in page.ws.results.cases] == [folder], timeout=5000)
+    assert page.ws.views.currentWidget() is page.ws.tabs
+    (folder / "TENDP-2.dat").write_text("# Rotulo = WH\nTempo (s);Pressao (bar) F;\n0;1;\n")
+    page.live.tick()  # more files: read again
+    qtbot.waitUntil(lambda: len(page.ws.results.cases[0].files) == 4, timeout=5000)
+    page.auto.setChecked(False)
+    assert not page.live.timer.isActive() and not services().prefs.get(pref.RESULTS_AUTO_REFRESH)
+    (folder / "TENDP-3.dat").write_text("# Rotulo = X\nTempo (s);Pressao (bar) F;\n0;1;\n")
+    page.refresh_btn.click()  # Atualizar, by hand
+    assert len(page.ws.results.cases[0].files) == 5
+
+
+def test_multiplos_casos_takes_folders_and_shows_their_model_timeline(window, model, qtbot):
+    folder = model.parent / model.stem
+    window.show_results([folder])  # folders dropped on the window, or sent from elsewhere
+    page = window.multi
+    assert window.current_page() == "multi" and [c.path for c in page.ws.results.cases] == [folder]
     assert case_run(folder)[0] == model  # the model beside the folder (no manifest)
-    timeline = page.folders.timeline
+    timeline = page.ws.timeline
     qtbot.waitUntil(lambda: bool(timeline.canvas.timeline.tracks), timeout=5000)
     assert timeline.canvas.timeline.change_count == 18  # the parada-longo schedule
 
 
-def test_both_tabs_are_panes_with_the_timeline_and_one_view_switch(window, model, qtbot):
-    page = window.results
+def test_both_pages_are_panes_with_the_timeline_and_a_view_switch(window, model, qtbot):
     window.open_path(model)
     window.show_page("results")
-    for ws in (page.current, page.folders):
+    for ws in (window.results.ws, window.multi.ws):
         assert isinstance(ws, ResultsWorkspace) and ws.top.panes["timeline"].bar is ws.timeline
         for view in (ws.trends, ws.profiles):
             assert set(view.stack.panes) == {"chart", "details"}
+            assert view.stack.is_collapsed("details")  # Dados hidden by default: Gráfico takes the height
             assert {"production", "service", "options"} <= set(view.panes.panes)
-    current = page.current
-    current.trends.stack.set_collapsed("details", True)  # Dados hidden: Gráfico takes its height
+    page = window.results
+    current = page.ws
     _settle(100)
     assert current.trends.details_panel.isHidden() and current.trends.details_panel.rail.isVisible()
     page.view_switch.buttons["profiles"].click()
     assert current.current_view() == "profiles" and current.tabs.currentWidget() is current.profiles
-    page.workspaces.setCurrentWidget(page.folders)
-    assert page.view_switch.value() == "trends"  # each tab keeps its own view
-    page.workspaces.setCurrentWidget(current)
-    assert page.view_switch.value() == "profiles"
+    assert window.multi.view_switch.value() == "trends"  # each page keeps its own view
     qtbot.waitUntil(lambda: current.timeline.canvas.cursor_time is not None, timeout=5000)
     assert current.timeline.canvas.cursor_time == current.profiles.times[current.profiles.slider.value()]
     page.view_switch.buttons["trends"].click()
     assert current.timeline.canvas.cursor_time is None  # the instant mark belongs to Perfis
+
+
+def test_tendencias_keeps_different_variables_per_position(window, model, qtbot):
+    case = model.parent / model.stem
+    (case / "TENDP-2.dat").write_text(
+        "# Rotulo = WH\n# Comprimento (m) = 5000\nTempo (s);Pressao (bar) F;Temperatura (C) F;\n"
+        + "".join(f"{t};{30 + t / 1e4};{60 - t / 1e4};\n" for t in range(0, 50001, 500)))
+    window.open_path(model)
+    window.show_page("results")
+    trends = window.results.ws.trends
+    box = trends.boxes["production"]
+    qtbot.waitUntil(lambda: box.position.count() == 3, timeout=5000)  # Todas, PDG, WH
+    qtbot.waitUntil(lambda: bool(box.variables.selectedItems()), timeout=5000)
+    pdg = box.position.currentIndex()
+    assert "PDG" in box.position.currentText()
+    wh = next(i for i in range(box.position.count()) if "WH" in box.position.itemText(i))
+    box.position.setCurrentIndex(wh)  # another position: its own (empty) choice
+    assert not box.variables.selectedItems()
+    qtbot.waitUntil(lambda: box.variables.count() >= 2, timeout=5000)
+    temp = next(i for i in range(box.variables.count()) if "Temperatura" in box.variables.item(i).text())
+    box.variables.item(temp).setSelected(True)
+    box.position.setCurrentIndex(pdg)  # back: PDG still has its pressure
+    assert [i.text() for i in box.variables.selectedItems()] == ["Pressao (bar) F"]
+    assert box.position.itemText(wh).endswith("(1)") and box.position.itemText(pdg).endswith("(1)")
+    qtbot.waitUntil(lambda: len(trends.plot.legend.items) == 2, timeout=5000)  # both positions drawn
+    assert trends.variables_at("production", "WH|TENDP-2.dat") == ["Temperatura (C) F"]
 
 
 # ---------------------------------------------------------------- Perfis: fixed scale
@@ -188,7 +233,7 @@ def test_both_tabs_are_panes_with_the_timeline_and_one_view_switch(window, model
 def test_profiles_fixed_scale_holds_the_whole_run_range(window, model, qtbot):
     window.open_path(model)
     window.show_page("results")
-    current = window.results.current
+    current = window.results.ws
     window.results.view_switch.buttons["profiles"].click()
     profiles = current.profiles
     qtbot.waitUntil(lambda: len(profiles.times) == len(INSTANTS), timeout=5000)
@@ -201,6 +246,9 @@ def test_profiles_fixed_scale_holds_the_whole_run_range(window, model, qtbot):
         _settle(500)
         return y_range()
 
+    assert profiles.fixed_range.isChecked()  # on by default
+    profiles.fixed_range.setChecked(False)
+    _settle(500)
     assert at(0) != at(3)  # fitting each instant, the axis moves
     profiles.fixed_range.setChecked(True)
     _settle(500)
@@ -229,7 +277,52 @@ def test_import_folder_dialog_opens_on_pyside_6_11(window, monkeypatch, tmp_path
 
     monkeypatch.setattr(QFileDialog, "exec", exec_)
     monkeypatch.setattr(QFileDialog, "selectedFiles", lambda dlg: [str(chosen)])
-    window.results.folders._import_folders()
-    assert seen and [c.path for c in window.results.folders.results.cases] == [chosen]
+    window.multi.ws._import_folders()
+    assert seen and [c.path for c in window.multi.ws.results.cases] == [chosen]
     window.tools.tplppl._add_folders()  # Ferramentas › Marlim3 → TPL/PPL had the same call
     assert len(seen) == 2
+
+
+# ---------------------------------------------------------------- the case strip, a failed run
+
+
+def test_the_open_models_are_on_every_page_but_ferramentas(window, model, qtbot):
+    window.open_path(model)
+    other = model.with_name("outro.mr3")
+    shutil.copy(model, other)
+    window.open_path(other)
+    strip = window.case_strip
+    for page in ("simulation", "results", "multi", "generator"):
+        window.show_page(page)
+        assert strip.isVisible() and strip.count() == 2, page
+    window.show_page("tools")
+    assert not strip.isVisible()
+    window.show_page("models")
+    assert not strip.isVisible()  # Modelos has its own tabs
+    window.show_page("results")
+    strip.setCurrentIndex(0)  # another case, from Resultados: it becomes the active one, the page stays
+    assert window.documents.currentIndex() == 0 and window.current_page() == "results"
+    qtbot.waitUntil(lambda: [c.path for c in window.results.ws.results.cases] == [model.parent / model.stem],
+                    timeout=5000)
+    assert strip.tabText(0) == window.documents.tabText(0)
+
+
+def test_a_failed_run_leads_to_its_log(window, model, qtbot, monkeypatch):
+    from marlim3_ui.core.i18n import tr
+    from marlim3_ui.ui.shell import run_menu
+
+    tab = window.open_path(model)
+    job = Job(id="j1", input=str(model), output=str(model.parent / model.stem), engine={"id": "x"},
+              state="failed")
+    monkeypatch.setattr(tab.runs, "current_job", lambda: job)
+    monkeypatch.setattr(window.runs, "current_job", lambda: job)
+    opened: list[str] = []
+    monkeypatch.setattr(run_menu, "show_run", lambda win, job_id: opened.append(job_id))
+    tab.runs.runFailed.emit("Simulação falhou: x")
+    button = next(b for b in tab.banner.findChildren(QPushButton) if b.text() == tr("run.showLog"))
+    button.click()
+    assert opened == ["j1"]
+    from marlim3_ui.ui.shell import command_bar
+    monkeypatch.setattr(command_bar, "show_run", lambda win, job_id: opened.append(job_id))
+    window.command_bar.status_chip.clicked.emit()  # the status chip too
+    assert opened == ["j1", "j1"]

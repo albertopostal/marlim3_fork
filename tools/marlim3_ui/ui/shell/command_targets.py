@@ -159,13 +159,14 @@ class RunTargets(_Window):
         self.simulation.focus_batch()
 
     def open_current_results(self) -> None:
-        folder = self.runs.result_folder()
-        if folder is not None:
-            self.show_results([folder])
+        """The open model's results: Resultados follows that case."""
+        if self.runs.result_folder() is not None:
+            self.show_page("results")
 
     def show_results(self, folders: list[Path]) -> None:
-        self.show_page("results")
-        self.results.show_folders(folders)
+        """Folders of results (a run's, dropped ones…): added to Múltiplos casos and shown there."""
+        self.show_page("multi")
+        self.multi.show_folders(folders)
 
     def add_results_dialog(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, tr("start.addResults"), str(Path.home()))

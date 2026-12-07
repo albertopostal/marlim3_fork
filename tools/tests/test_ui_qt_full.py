@@ -41,10 +41,9 @@ DEMO = REPO / "demos" / "simplifiedProduction" / "producaoSimplificado.mr3"
 
 
 def _folders(window):
-    """Resultados › Pastas e casos (folders added by hand), shown."""
-    page = window.results.folders
-    window.results.workspaces.setCurrentWidget(page)
-    return page
+    """Múltiplos casos (folders added by hand), shown."""
+    window.show_page("multi")
+    return window.multi.ws
 
 
 @pytest.fixture
@@ -97,8 +96,9 @@ def model(tmp_path):
 def test_center_starts_in_simulation_and_document_opens_in_edit(window, model):  # A01
     assert window.current_page() == "simulation"
     assert [window.activity.buttons[n].toolTip()
-            for n in ("models", "simulation", "results", "generator", "tools", "settings")
-            ] == ["Modelos", "Simulação", "Resultados", "Gerador de casos", "Ferramentas", "Preferências"]
+            for n in ("models", "simulation", "results", "multi", "generator", "tools", "settings")
+            ] == ["Modelos", "Simulação", "Resultados", "Múltiplos casos", "Gerador de casos", "Ferramentas",
+                  "Preferências"]
     window.open_path(model)
     assert window.current_page() == "models" and window.current_tab().current_view() == "overview"
     assert window.current_tab().tree.proxy.rowCount() > 5  # Árvore and Edição sit beside the XY
@@ -113,7 +113,7 @@ def test_language_switch_retranslates_every_tab(window, model):
     assert window.activity.buttons["simulation"].toolTip() == "Simulation"
     en = i18n.catalogue("en")  # widgets that used to be reached by hand-written chains hear the event too
     assert tab.inspector.title.text() == en["inspector.title"] and tab.table.title.text() == en["table.title"]
-    assert window.results.folders.cases_panel.title.text() == en["results.cases"]
+    assert window.multi.ws.cases_panel.title.text() == en["results.cases"]
     window.set_language("pt-BR")
     assert window.activity.buttons["simulation"].toolTip() == "Simulação"
 
