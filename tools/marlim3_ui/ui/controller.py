@@ -238,6 +238,7 @@ class DocumentController(QObject):
     remove_row = _command("remove_row")  # (array pointer, index)
     insert = _command("insert")  # (parent pointer, key or None, value)
     replace = _command("replace")  # (pointer, value)
+    set_values = _command("set_values")  # ([(pointer, value), …]): one write, one undo step
     remove = _command("remove")  # (pointer)
     toggle_active = _command("toggle_active")  # (pointer)
     sort_by_schema = _command("sort_by_schema")  # ()

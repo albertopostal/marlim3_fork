@@ -26,7 +26,12 @@ A slim bar on the left switches between pages: **Modelos**, **Simulação**,
 **Resultados**, **Ferramentas** and, at the bottom, the **Preferências** dialog.
 
 The **command bar** is one row: Abrir, Salvar, Desfazer, Refazer (icons; the
-tooltips name them with the shortcut), the **path** of the selection in the
+tooltips name them with the shortcut), two indicators of the open model, each a menu
+to change it: **Transiente / Permanente** (`configuracaoInicial.transiente`; Transiente adds
+a minimal `tempo` object when the model has none, and says so) and **BlackOil / Tabela /
+Composicional** (`modeloFluidoTabelaFlash` and `modeloFluidoComposicional`, both written;
+the engine reads the table flag first). A change is one undo step; an injector model picks
+its fluid in `CondicaoContPocInjec`, so its fluid indicator is disabled. Then the **path** of the selection in the
 current model (`model.mr3 › dutosProducao › 0`; a level selects that node), the
 window's **engine ▾**, **▶ Rodar ▾** (the arrow: adicionar ao lote, TPL/PPL,
 abrir resultados, motor), Interromper while a run is going, the **status** of the

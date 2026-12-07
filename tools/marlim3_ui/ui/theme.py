@@ -469,6 +469,13 @@ QToolButton#tabClose {{ background: transparent; border: none; border-radius: 4p
     padding: 0; min-width: 18px; max-width: 18px; min-height: 18px; max-height: 18px; }}
 QToolButton#tabClose:hover {{ background: {t.raised}; color: {t.text}; }}
 QWidget#viewBar, QWidget#viewCorner {{ background: {t.sunken}; }}
+QToolBar#commandBar QToolButton#modeButton {{ background: {t.surface}; color: {t.text};
+    border: 1px solid {t.separator}; border-radius: 6px; padding: 2px 18px 2px 8px; font-weight: 600; }}
+QToolBar#commandBar QToolButton#modeButton:hover,
+QToolBar#commandBar QToolButton#modeButton:focus {{ border-color: {t.accent}; }}
+QToolBar#commandBar QToolButton#modeButton:disabled {{ color: {t.muted}; font-weight: normal; }}
+QToolBar#commandBar QToolButton#modeButton::menu-indicator {{ subcontrol-position: right center;
+    subcontrol-origin: padding; right: 5px; }}
 QToolButton#segment {{ background: {t.surface}; color: {t.muted}; border: 1px solid {t.separator};
     border-radius: 0; padding: 3px 12px; font-weight: 600; }}
 QToolButton#segment[position="first"] {{ border-top-left-radius: 6px; border-bottom-left-radius: 6px; }}

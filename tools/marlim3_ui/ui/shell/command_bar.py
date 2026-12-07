@@ -2,7 +2,8 @@
 
 ::
 
-    [open][save][undo][redo] | model.mr3 › dutosProducao › 0 ……… [engine ▾] [▶ Rodar ▾] [■] [status ▾] [search]
+    [open][save][undo][redo] [Transiente ▾][BlackOil ▾] | model.mr3 › dutosProducao › 0
+        ……… [engine ▾] [▶ Rodar ▾] [■] [status ▾] [search]
 
 The buttons are the commands' own actions (same icon, tooltip with shortcut and enabled state
 as the menus). The breadcrumb shows the selected JSON path of the current model; a level
@@ -25,6 +26,7 @@ from ..components.buttons import SplitButton
 from ..components.status_chip import StatusChip
 from ..live import Retranslatable, Themed
 from ..widgets import icon_button
+from .model_mode import ModelMode
 from .run_menu import RESULT_MENU_STATES, fill_result_menu, fill_run_menu
 
 MAX_LEVELS = 4  # path levels shown after the file name; deeper ones fold into "…"
@@ -62,6 +64,9 @@ class CommandBar(Retranslatable, Themed, QToolBar):
             button = self.widgetForAction(window.commands.action(command_id))
             if button is not None:
                 button.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        self.mode = ModelMode(window)  # regime and fluid of the open model, each with its menu
+        self.mode.action = self.mode_action = self.addWidget(self.mode)
+        self.mode.refresh()
         self.addSeparator()
 
         self.crumb = Breadcrumb()

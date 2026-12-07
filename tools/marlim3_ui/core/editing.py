@@ -73,6 +73,35 @@ class Editor:
         self._require_visual()
         return self.doc.apply([self._edit_for(pointer, value)], expected_revision)
 
+    def set_values(self, changes: list[tuple[str, Any]], expected_revision: int) -> int:
+        """Write several values at once (one undo step): existing nodes are replaced, missing keys are
+        added to their object, laid out like the rest of the file. All valid, or nothing written."""
+        self.doc._check(expected_revision)
+        self._require_visual()
+        edits: list[TextEdit] = []
+        missing: dict[str, list[tuple[str, str]]] = {}
+        for pointer, value in changes:
+            node = self.doc.node(pointer)
+            parent_ptr = jp.parent(pointer)
+            parent = self.doc.node(parent_ptr) if parent_ptr is not None else None
+            if node is not None:
+                self._check_schema(pointer, node.to_python(), value)
+                text = self._value_text(parent, value) if parent is not None else dumps(value)
+                edits.append(TextEdit(node.start, node.end, text))
+                continue
+            if parent is None or parent.kind != "object" or parent_ptr is None:
+                raise EditRejected(tr("edit.missingNode", pointer=jp.display(pointer)))
+            self._check_schema(pointer, ..., value)
+            missing.setdefault(parent_ptr, []).append((jp.leaf(pointer), self._value_text(parent, value)))
+        for parent_ptr, entries in missing.items():
+            parent_node = self.doc.node(parent_ptr)
+            if parent_node is None:  # checked above
+                raise EditRejected(tr("edit.missingNode", pointer=jp.display(parent_ptr)))
+            edits.append(insert_members(self.doc.text, parent_node, entries))
+        if not edits:
+            return self.doc.revision
+        return self.doc.apply(edits, expected_revision)
+
     def set_text(self, pointer: str, text: str, expected_revision: int) -> int:
         self.doc._check(expected_revision)
         self._require_visual()
