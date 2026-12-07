@@ -6,7 +6,7 @@ import html
 from collections.abc import Callable
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QPainter, QPalette
+from PySide6.QtGui import QAction, QPainter, QPalette
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QMenu, QScrollArea, QSizePolicy, QSplitter, QStyle,
     QStackedWidget, QStyleOptionComboBox, QStylePainter, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
@@ -215,7 +215,7 @@ class Panel(QFrame):
         outer.removeWidget(self.body)
         h.takeAt(1)  # the stretch between the title and the actions: the body fills it
         h.insertWidget(1, self.body, 1)
-        h.setContentsMargins(12, 2, 6, 2)
+        h.setContentsMargins(12, 0, 6, 0)
         self.header.setObjectName("panelInline")
 
     def add_action(self, w: QWidget) -> None:
@@ -849,6 +849,7 @@ class PanesButton(Retranslatable, QToolButton):
         self.setIconSize(icons.icon_size(18))
         self.setIcon(icons.icon("panes", "muted", active="text"))
         self.menu_ = QMenu(self)
+        self._show_all: QAction | None = None
         self.menu_.aboutToShow.connect(self.fill)
         self.setMenu(self.menu_)
         self.retranslate()
@@ -866,15 +867,18 @@ class PanesButton(Retranslatable, QToolButton):
             act.setCheckable(True)
             act.setChecked(not sp.is_collapsed(key))
             act.toggled.connect(lambda on, sp=sp, key=key: self.set_visible(sp, key, on))
+        self._show_all = None
         if panes:
             menu.addSeparator()
-            act = menu.addAction(tr("panel.showAll"), self.show_all)
-            act.setEnabled(any(sp.is_collapsed(key) for sp, key in panes))
+            self._show_all = menu.addAction(tr("panel.showAll"), self.show_all)
+            self._show_all.setEnabled(any(sp.is_collapsed(key) for sp, key in panes))
 
     def set_visible(self, sp: PaneSplitter, key: str, visible: bool) -> None:
         if not visible and self.before_hide is not None:
             self.before_hide()
         sp.set_collapsed(key, not visible)
+        if self._show_all is not None:  # the menu may still be open
+            self._show_all.setEnabled(any(s.is_collapsed(k) for s, k in self.panes()))
 
     def show_all(self) -> None:
         for sp, key in self.panes():

@@ -202,6 +202,7 @@ def test_every_page_with_panes_has_the_panes_button(tab, window):
     results = window.results
     window.show_page("results")
     ws = results.current
+    ws.views.setCurrentWidget(ws.tabs)  # a case shown: the panes of its view are offered too
     titles = list(_menu(results.panels_btn))
     assert titles[:2] == [i18n.tr("timeline.title"), ws.cases_panel.raw_title]
     assert {ws.trends.chart_panel.raw_title, ws.trends.details_panel.raw_title, ws.trends.options_panel.raw_title,

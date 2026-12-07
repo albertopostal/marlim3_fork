@@ -622,7 +622,7 @@ class TimelinePanel(Retranslatable, Panel):
         self.bar = bar
         self.body_layout.addWidget(bar)
         self.make_inline()
-        self.setFixedHeight(HEIGHT + 6)
+        self.setFixedHeight(HEIGHT)  # the strip itself: the row has no margin above or below
 
     def retranslate(self) -> None:
         self.set_title(tr("timeline.title"))

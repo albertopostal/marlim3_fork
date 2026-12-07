@@ -25,7 +25,7 @@ VIEWS = ("overview", "table", "summary", "text", "sections")
 VIEW_KEYS = {"overview": "app.tab.overview", "table": "edit.tab.table", "summary": "edit.tab.summary",
              "text": "edit.tab.text", "sections": "edit.tab.sections"}
 PANEL_KEYS = {"explorer": ("work_top", "tree"), "inspector": ("work", "help")}  # toggle name -> splitter, pane
-DEFAULT_SIZES = {"top": [42, 900], "overview": [620, 820], "xy": [520, 320], "work": [560, 260], "work_top": [300, 480],
+DEFAULT_SIZES = {"top": [36, 900], "overview": [620, 820], "xy": [520, 320], "work": [560, 260], "work_top": [300, 480],
                  "text": [280, 900]}
 # Panes the ▥ button offers per view: (splitter attribute, pane key); the timeline is above every view
 TIMELINE = ("top", "timeline")

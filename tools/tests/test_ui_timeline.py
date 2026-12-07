@@ -189,7 +189,8 @@ def test_one_line_the_width_of_the_tab_at_its_top(window, model, qtbot):
     tab, bar = _timeline(window, model, qtbot)
     canvas = bar.canvas
     assert bar.isVisible() and bar.height() == tw.HEIGHT  # a thin strip
-    assert bar.width() > 0.9 * tab.width()  # as wide as the tab
+    panel = tab.top.panes["timeline"]  # a pane: its title, the line, the chevron
+    assert panel.width() > 0.95 * tab.width() and bar.width() > 0.8 * tab.width()  # as wide as the tab
     assert bar.mapTo(tab, bar.rect().topLeft()).y() < tab.views.mapTo(tab, tab.views.rect().topLeft()).y()
     for view in ("table", "text"):  # above every view, not only Tramo
         tab.show_view(view)

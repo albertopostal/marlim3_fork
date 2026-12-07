@@ -190,7 +190,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.top = with_timeline(self.timeline, rest)
         body = QWidget()
         bl = QVBoxLayout(body)
-        bl.setContentsMargins(12, 2, 12, 12)
+        bl.setContentsMargins(12, 0, 12, 12)
         bl.addWidget(self.top)
         lay.addWidget(body, 1)
 
