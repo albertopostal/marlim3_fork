@@ -275,3 +275,13 @@ def test_every_page_with_panes_has_the_panes_button(tab, window):
 
     gen = window.generator.cases
     assert list(_menu(gen.panels_btn)) == [gen.preview_panel.raw_title, i18n.tr("panel.showAll")]
+
+
+def test_right_click_on_the_root_button_offers_to_add_from_the_schema(tab):
+    tree = tab.tree
+    assert tree.root_btn.contextMenuPolicy() == Qt.ContextMenuPolicy.CustomContextMenu  # right click: root_menu
+    tab.docs.select("/master1")
+    menu = tree.root_menu()
+    texts = [a.text() for a in menu.actions()]
+    assert texts[0] == i18n.tr("tree.addRoot") and menu.actions()[0].isEnabled()
+    assert tab.docs.selection == ""  # the root, as a click selects it

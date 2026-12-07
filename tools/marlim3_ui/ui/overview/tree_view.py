@@ -180,6 +180,9 @@ class TreePanel(Retranslatable, Panel):
 
         self.root_btn = ghost_button("/", tr("tree.root"))
         self.root_btn.clicked.connect(lambda: controller.select("", reveal=False))
+        # right click: the root's menu (add from the schema at the root, add a key, paste), as on the tree
+        self.root_btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.root_btn.customContextMenuRequested.connect(self._root_menu)
         self.collapse_btn = icon_button("collapse-all", tr("tree.collapseAll"))
         self.collapse_btn.clicked.connect(self.collapse_all)
         self.add_action(self.root_btn)
@@ -221,7 +224,7 @@ class TreePanel(Retranslatable, Panel):
     def retranslate(self) -> None:
         self.set_title(tr("tree.title"))
         self.filter.set_placeholder(tr("tree.filter"))
-        self.root_btn.setToolTip(tr("tree.root"))
+        self.root_btn.setToolTip(tr("tree.rootTip"))
         self.collapse_btn.setToolTip(tr("tree.collapseAll"))
         self.collapse_btn.setAccessibleName(tr("tree.collapseAll"))
 
@@ -321,6 +324,18 @@ class TreePanel(Retranslatable, Panel):
         menu = self.menu_provider(pointer)
         if menu is not None:
             menu.exec(self.view.viewport().mapToGlobal(pos))  # stays until action, click outside or Escape
+
+    def root_menu(self):
+        """The root's menu (what a right click on "/" opens), the root selected."""
+        if self.menu_provider is None:
+            return None
+        self.controller.select("", reveal=False)
+        return self.menu_provider("")
+
+    def _root_menu(self, pos) -> None:
+        menu = self.root_menu()
+        if menu is not None:
+            menu.exec(self.root_btn.mapToGlobal(pos))
 
     def collapse_all(self) -> None:
         self.view.collapseAll()

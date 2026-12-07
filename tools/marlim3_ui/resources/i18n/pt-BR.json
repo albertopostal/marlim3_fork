@@ -889,6 +889,7 @@
   "tree.pasteBetween": "Colar (copiado de outro .mr3)",
   "tree.pasteBetween.tip": "Insere ou substitui no destino escolhido, com confirmação antes de sobrescrever.",
   "tree.root": "Raiz /",
+  "tree.rootTip": "Raiz / (clique: selecionar; botão direito: adicionar na raiz pelo schema, colar)",
   "tree.schema.filter": "Filtrar por nome ou descrição…",
   "tree.schema.noInit": "O schema não define um valor inicial para {pointer}; crie-o em Texto.",
   "tree.schema.none": "Não há propriedades disponíveis neste caminho.",

@@ -889,6 +889,7 @@
   "tree.pasteBetween": "Paste (copied from another .mr3)",
   "tree.pasteBetween.tip": "Inserts or replaces at the chosen target, confirming before overwriting.",
   "tree.root": "Root /",
+  "tree.rootTip": "Root / (click: select; right-click: add at the root from the schema, paste)",
   "tree.schema.filter": "Filter by name or description…",
   "tree.schema.noInit": "The schema defines no initial value for {pointer}; create it in Text.",
   "tree.schema.none": "No properties available at this path.",
