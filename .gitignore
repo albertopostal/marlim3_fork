@@ -45,7 +45,6 @@ pip-delete-this-directory.txt
 *.manifest
 *.spec
 !tools/marlim3_desktop/packaging/*.spec
-!tools/marlim3_ui/packaging/*.spec
 
 # Conversor FLOWedit: planilhas e logs de conversão (podem conter dados confidenciais)
 *[Ff][Ll][Oo][Ww][Ee][Dd][Ii][Tt]*.[Xx][Ll][Ss][Mm]
@@ -159,7 +158,6 @@ saida_testes/
 regression_output/
 *marlim3_resultados*
 *resultados*
-!tools/marlim3_ui/resources/icons/ui/resultados.svg
 *RedeInterna*
 *marlim3_model.json*
 *marlim3_model.mr3*
@@ -177,8 +175,3 @@ actions-runner
 
 # Sessoes dos agentes de simulacao (.github/agents): ADRs, modelos, testes e relatorios gerados
 agent_sessions/
-
-# Marlim 3 UI run outputs (manifest with local paths, TPL/PPL conversions)
-.marlim3-manifest.json
-*.ppl
-*.tpl

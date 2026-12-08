@@ -23,6 +23,7 @@ from ..core import jobs as jobs_mod
 from ..core import settings as settings_mod
 from ..core.i18n import tr
 from ..core.settings import Engine, Settings
+from ..resources import engine_tree_dir
 from . import association, icons, tasks, theme
 from .components.icon_label import IconLabel
 from ..app.services import services
@@ -38,12 +39,12 @@ def bundled_engine() -> Path | None:
     if local is not None:
         return local
     name = "Marlim3.exe" if sys.platform.startswith("win") else "Marlim3"
-    roots = [Path(__file__).resolve().parents[2]]
+    dirs = [engine_tree_dir()]
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
-        roots.insert(0, Path(meipass))
-    for root in roots:
-        p = root / "marlim3" / name
+        dirs.insert(0, Path(meipass) / "marlim3")
+    for d in dirs:
+        p = d / name
         if p.is_file():
             return p
     return None

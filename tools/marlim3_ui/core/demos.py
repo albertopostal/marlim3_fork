@@ -19,8 +19,9 @@ def demos_folder() -> Path | None:
         return Path(env)
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent / DEMOS_DIR
-    repo = Path(__file__).resolve().parents[3]
-    return repo / DEMOS_DIR
+    from ..resources import repo_demos_dir
+
+    return repo_demos_dir()
 
 
 def list_demos(folder: Path | None = None) -> list[tuple[str, list[Path]]]:

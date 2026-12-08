@@ -1,6 +1,7 @@
 {
   "about.development": "development build",
   "about.text": "Prototyping graphical interface of the Marlim 3 multiphase flow simulator.",
+  "about.versions": "Interface {ui} · Marlim 3 tools {tools}",
   "activity.cancel": "Cancel",
   "activity.count": "{count} running",
   "activity.empty": "Nothing running",

@@ -38,7 +38,7 @@ the code, about 9 with two.
 | Revisioned document model: text splices keep formatting, undo, external-change detection | `core/jsondoc.py`, `ui/controller.py` |
 | Careful run pipeline: pre-checks, staging, backups, WSL, reconciliation of orphaned jobs | `core/jobs.py` |
 | Multi-window, tab detach with undo history, session restore, single instance | `ui/main_window.py`, `ui/single_instance.py` |
-| Tests named after the acceptance criteria, all green off-screen | `tools/tests/test_ui_*.py` |
+| Tests named after the acceptance criteria, all green off-screen | `tools/marlim3_ui/tests/test_ui_*.py` |
 
 ### 1.2 Visual problems
 
@@ -448,7 +448,7 @@ Quick fixes for phase 0 (each under a day):
 
 | Item | Where |
 |---|---|
-| Qt tests and ruff in CI | `.github/workflows/ui.yml`: ruff, then every `tools/tests/test_ui_*.py` off-screen on Linux for each pull request that touches the interface; Windows nightly. |
+| Qt tests and ruff in CI | `.github/workflows/ui.yml`: ruff, then every `tools/marlim3_ui/tests/test_ui_*.py` off-screen on Linux for each pull request that touches the interface; Windows nightly. |
 | Reference screenshots | `python -m marlim3_ui.devtools.screenshots`: 14 screens × 2 themes at 1480×900 with a `manifest.json` (versions, font, minimum window size); uploaded by CI as `ui-screenshots`. |
 | Logging and crash dialog | `diagnostics.py` (rotating log, `MARLIM3_UI_LOG`, never fatal: the temporary folder when the data folder cannot be written; hooks for the main thread, other threads and background tasks), `ui/errors.py` (*Erro inesperado* dialog, *Ajuda › Abrir pasta de logs* / *Copiar informações de diagnóstico*). |
 | Quick fix 1–2 (Simulação) | The batch message has its own row; Rodar needs a case; Interromper and Interromper lote are enabled only while their runs are active. |

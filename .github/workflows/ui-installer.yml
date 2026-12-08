@@ -5,6 +5,9 @@ name: Desktop UI portable
 # Ubuntu 22.04, so its glibc 2.35 or newer runs it). The executable is signed when a code-signing certificate is
 # configured (repository secrets WINDOWS_CERT_PFX, base64 of a .pfx, and WINDOWS_CERT_PASSWORD); without
 # them it is unsigned (Windows SmartScreen asks once: More info, Run anyway) and the run says so.
+# The interface is its own uv project (tools/marlim3_ui/pyproject.toml, which holds its version) and is
+# released under ui-v<version> tags; the engine files it ships are listed in tools/marlim3_ui/resources.py,
+# and a change to one of them also builds it.
 
 on:
   pull_request:
@@ -12,14 +15,30 @@ on:
       - main
     paths:
       - "tools/marlim3_ui/packaging/**"
+      - "tools/marlim3_ui/pyproject.toml"
+      - "tools/marlim3_ui/uv.lock"
+      - "tools/marlim3_ui/resources.py"
+      - "docs/schemas/**"
+      - "_version.py"
+      - "tools/marlim3/_output_headers.py"
+      - "tools/marlim3/_conversores/_conversor_marlim3_tplppl.py"
+      - "tools/marlim3/translations.json"
       - ".github/workflows/ui-installer.yml"
-  push:  # any branch that changes the packaging; every v* tag (GitHub does not path-filter tags)
+  push:  # any branch that changes the packaging; every ui-v* tag (GitHub does not path-filter tags)
     branches:
       - "**"
     tags:
-      - "v*"
+      - "ui-v*"
     paths:
       - "tools/marlim3_ui/packaging/**"
+      - "tools/marlim3_ui/pyproject.toml"
+      - "tools/marlim3_ui/uv.lock"
+      - "tools/marlim3_ui/resources.py"
+      - "docs/schemas/**"
+      - "_version.py"
+      - "tools/marlim3/_output_headers.py"
+      - "tools/marlim3/_conversores/_conversor_marlim3_tplppl.py"
+      - "tools/marlim3/translations.json"
       - ".github/workflows/ui-installer.yml"
   schedule:
     - cron: "41 4 * * 1"  # weekly
@@ -35,8 +54,6 @@ concurrency:
 env:
   UV_LOCKED: "1"
   UV_DEFAULT_INDEX: "https://pypi.org/simple"
-  MARLIM3_SKIP_BUILD: "1"
-  MARLIM3_SKIP_EXECUTABLE_RESOLUTION: "1"
 
 jobs:
   portable:
@@ -48,6 +65,7 @@ jobs:
     defaults:
       run:
         shell: pwsh
+        working-directory: tools/marlim3_ui
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -64,17 +82,18 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync --locked --group ui --group desktop
+        run: uv sync --locked --group build
 
       - name: Version
         id: version
         run: |
-          $v = uv run --no-sync python -c "import sys; sys.path.insert(0, 'tools'); from marlim3_ui.resources import marlim3_version; print(marlim3_version())"
+          $v = uv run --no-sync python -c "import sys; sys.path.insert(0, '..'); from marlim3_ui.resources import ui_version; print(ui_version())"
+          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne "ui-v$v") { throw "Tag ${{ github.ref_name }} does not match the interface version $v (tools/marlim3_ui/pyproject.toml)" }
           "value=$v" >> $env:GITHUB_OUTPUT
-          Write-Host "Marlim 3 $v"
+          Write-Host "Marlim 3 UI $v"
 
       - name: PyInstaller bundle
-        run: uv run --no-sync pyinstaller tools/marlim3_ui/packaging/marlim3-ui.spec --noconfirm
+        run: uv run --no-sync pyinstaller packaging/marlim3-ui.spec --noconfirm
 
       - name: Smoke start
         env:
@@ -118,7 +137,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: Marlim3-UI-windows-portable
-          path: dist/Marlim3-UI-*-windows-portable.zip
+          path: tools/marlim3_ui/dist/Marlim3-UI-*-windows-portable.zip
           retention-days: 30
           if-no-files-found: error
           compression-level: 0  # already a zip
@@ -127,6 +146,9 @@ jobs:
     name: Linux portable
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: tools/marlim3_ui
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -150,17 +172,20 @@ jobs:
             libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 fonts-dejavu-core
 
       - name: Install dependencies
-        run: uv sync --locked --group ui --group desktop
+        run: uv sync --locked --group build
 
       - name: Version
         id: version
         run: |
-          v=$(uv run --no-sync python -c "import sys; sys.path.insert(0, 'tools'); from marlim3_ui.resources import marlim3_version; print(marlim3_version())")
+          v=$(uv run --no-sync python -c "import sys; sys.path.insert(0, '..'); from marlim3_ui.resources import ui_version; print(ui_version())")
+          if [ "${{ github.ref_type }}" = tag ] && [ "${{ github.ref_name }}" != "ui-v$v" ]; then
+            echo "::error::Tag ${{ github.ref_name }} does not match the interface version $v (tools/marlim3_ui/pyproject.toml)"; exit 1
+          fi
           echo "value=$v" >> "$GITHUB_OUTPUT"
-          echo "Marlim 3 $v"
+          echo "Marlim 3 UI $v"
 
       - name: PyInstaller bundle
-        run: uv run --no-sync pyinstaller tools/marlim3_ui/packaging/marlim3-ui.spec --noconfirm
+        run: uv run --no-sync pyinstaller packaging/marlim3-ui.spec --noconfirm
 
       - name: Smoke start
         env:
@@ -190,7 +215,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: Marlim3-UI-linux-portable
-          path: dist/Marlim3-UI-*-linux-x86_64-portable.tar.gz
+          path: tools/marlim3_ui/dist/Marlim3-UI-*-linux-x86_64-portable.tar.gz
           retention-days: 30
           if-no-files-found: error
           compression-level: 0  # already compressed

@@ -4,7 +4,7 @@
 the gallery, these dev tools) still have errors, mostly mixins that reach into the widget they are mixed
 into: this check fails when their count grows, and asks for the baseline to be lowered when it shrinks.
 
-    python -m marlim3_ui.devtools.mypy_ratchet        (from the repository root, configuration in pyproject.toml)
+    PYTHONPATH=.. python -m marlim3_ui.devtools.mypy_ratchet   (from tools/marlim3_ui, configuration in its pyproject.toml)
 """
 
 from __future__ import annotations

@@ -1,8 +1,8 @@
 """Reference screenshots of the main screens, in both themes, at a fixed size.
 
-Run from the repository root (CI uploads the folder for review on every pull request)::
+Run from tools/ (CI uploads the folder for review on every pull request)::
 
-    QT_QPA_PLATFORM=offscreen uv run --group ui python -m marlim3_ui.devtools.screenshots shots/
+    QT_QPA_PLATFORM=offscreen uv run --project marlim3_ui python -m marlim3_ui.devtools.screenshots shots/
 
 Each image is ``<theme>-<screen>.png``; ``<theme>-gallery.png`` is the whole design-system gallery
 (``python -m marlim3_ui.gallery``). ``manifest.json`` records the versions, the font, the window
@@ -24,9 +24,11 @@ import time
 from pathlib import Path
 from collections.abc import Callable
 
+from ..resources import repo_demos_dir
+
 THEMES = ("dark", "light")
 DEFAULT_SIZE = (1480, 900)
-DEFAULT_MODEL = Path(__file__).resolve().parents[3] / "demos" / "MultiESP" / "MultiBCS.mr3"
+DEFAULT_MODEL = repo_demos_dir() / "MultiESP" / "MultiBCS.mr3"
 
 
 def _pump(app, seconds: float) -> None:

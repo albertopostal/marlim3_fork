@@ -5,12 +5,35 @@ functional specification `ESPECIFICACAO-FUNCIONAL-0.1.29.md` (VS Code
 extension 0.1.29) in Python/Qt. Follows the system's light or dark theme (dark when it has no
 preference), or a fixed theme chosen in *Exibir › Tema*; PT-BR/EN.
 
+The interface is its own uv project in this folder (`pyproject.toml`, `uv.lock`), apart from the
+engine's at the repository root. Run it from `tools/`, so `marlim3_ui` is importable:
+
 ```bash
-uv sync --group ui
-uv run --group ui python -m marlim3_ui [a.mr3 b.mr3 ...] [--theme system|dark|light] [--lang pt-BR|en]
-uv run --group ui python -m marlim3_ui --add-to-batch a.mr3 b.mr3
-uv run --group ui python -m marlim3_ui --smoke-test   # start, show the window, quit (checks a build)
+cd tools
+uv run --project marlim3_ui python -m marlim3_ui [a.mr3 b.mr3 ...] [--theme system|dark|light] [--lang pt-BR|en]
+uv run --project marlim3_ui python -m marlim3_ui --add-to-batch a.mr3 b.mr3
+uv run --project marlim3_ui python -m marlim3_ui --smoke-test   # start, show the window, quit (checks a build)
 ```
+
+## What the interface uses from the engine repository
+
+Only `resources.py` names paths outside this folder (`tests/test_ui_engine_contract.py` checks it, and
+fails when one of them is renamed upstream):
+
+| What | From the repository | Why |
+|---|---|---|
+| `ENGINE_FILES` | `docs/schemas/branch.{pt,en}.json`, `docs/schemas/leituraAP.pt.json` | the editor's forms and the parametric analysis editor |
+| | `_version.py` | the repository's version, written in TPL/PPL headers and shown in About |
+| | `tools/marlim3/_output_headers.py`, `tools/marlim3/_conversores/_conversor_marlim3_tplppl.py` | the TPL/PPL converter, loaded from source |
+| | `tools/marlim3/translations.json` | models written with English keys |
+| `ENGINE_DIRS` | `demos/` | *Arquivo › Demos*, shipped beside the executable |
+| `ENGINE_BUILD_ICONS` | `tools/marlim3_desktop/assets/icons` | the executable's icon (build only) |
+| `ENGINE_BINARY_DIR` | `tools/marlim3` | an engine built in the repository, offered in *Preferências › Motores* |
+
+The MR2 and FLOWedit imports run in a separately configured Python with the `marlim3` package installed
+(`resources/convert_adapter.py`), not in the interface. The CI workflows also run when one of these files
+changes. Everything else here (`pyproject.toml`, `uv.lock`, `.gitignore`, tests) belongs to the interface,
+so the repository root stays as upstream has it.
 
 | | |
 |---|---|
@@ -283,20 +306,16 @@ pasta de logs**. Errors that arrive while it is open are added to it.
 
 ## Tests
 
+From this folder (`tools/marlim3_ui`), with the configuration in its `pyproject.toml`:
+
 ```bash
-uv run --group ui --group dev pytest tools/tests/test_ui_core.py tools/tests/test_ui_full.py tools/tests/test_ui_diagnostics.py
-QT_QPA_PLATFORM=offscreen uv run --group ui --group dev pytest tools/tests/test_ui_qt.py tools/tests/test_ui_qt_full.py \
-    tools/tests/test_ui_shell.py tools/tests/test_ui_theme.py tools/tests/test_ui_screenshots.py \
-    tools/tests/test_ui_icons.py tools/tests/test_ui_charts.py tools/tests/test_ui_components.py \
-    tools/tests/test_ui_i18n.py tools/tests/test_ui_preferences.py tools/tests/test_ui_tasks.py \
-    tools/tests/test_ui_live.py tools/tests/test_ui_commands.py tools/tests/test_ui_app_state.py \
-    tools/tests/test_ui_layout.py tools/tests/test_ui_palette.py tools/tests/test_ui_viewmodels.py \
-    tools/tests/test_ui_text_editor.py tools/tests/test_ui_identity.py tools/tests/test_ui_accessibility.py
-uvx ruff@0.17.6 check   # lint; the configuration in pyproject.toml covers this package and its tests
-# Types and layers (from the repository root; configuration in pyproject.toml):
-PYTHONPATH=tools uv run --with mypy==2.4.1 mypy --strict -p marlim3_ui.core -p marlim3_ui.app
-PYTHONPATH=tools uv run --with mypy==2.4.1 python -m marlim3_ui.devtools.mypy_ratchet
-PYTHONPATH=tools uv run --with import-linter==2.17 lint-imports
+uv sync --group dev
+QT_QPA_PLATFORM=offscreen uv run pytest            # tests/ (about half an hour); or name files: tests/test_ui_core.py
+uvx ruff@0.17.6 check                              # lint
+# Types and layers:
+PYTHONPATH=.. uv run --with mypy==2.4.1 mypy --strict -p marlim3_ui.core -p marlim3_ui.app
+PYTHONPATH=.. uv run --with mypy==2.4.1 python -m marlim3_ui.devtools.mypy_ratchet
+PYTHONPATH=.. uv run --with import-linter==2.17 lint-imports
 ```
 
 Test names cite the acceptance IDs (A01…A48) of the specification. On Linux
@@ -336,7 +355,7 @@ interface, and on Windows every night. It also uploads reference screenshots
 eye. To take them locally:
 
 ```bash
-QT_QPA_PLATFORM=offscreen PYTHONPATH=tools uv run --group ui python -m marlim3_ui.devtools.screenshots shots/
+QT_QPA_PLATFORM=offscreen PYTHONPATH=.. uv run python -m marlim3_ui.devtools.screenshots shots/   # from tools/marlim3_ui
 ```
 
 That writes `<theme>-<screen>.png` for about 14 screens in both themes, plus
@@ -351,8 +370,9 @@ One-folder PyInstaller bundle (`Marlim3-UI\Marlim3-UI.exe`), built natively on
 Windows (PyInstaller does not cross-compile):
 
 ```bat
-uv sync --group ui --group desktop
-uv run --group ui --group desktop pyinstaller tools/marlim3_ui/packaging/marlim3-ui.spec --noconfirm
+cd tools\marlim3_ui
+uv sync --group build
+uv run --group build pyinstaller packaging/marlim3-ui.spec --noconfirm
 ```
 
 To ship an engine with the interface, put its executable in
@@ -367,17 +387,22 @@ bundled. The spec also collects the data file of `rfc3987_syntax` (imported by
 Linux bundle, handy as a quick check before building on Windows
 (`Marlim3-UI --smoke-test` starts it, shows the window and quits with code 0).
 
-**Version and identity.** The version is the product's, from `_version.py` at the
-repository root: the About box (which says *versão de desenvolvimento* when run
-from source), the diagnostics and the Windows version resource of the executable
-read it. The application is *Marlim 3* (organization *Marlim3*, desktop file
+**Version and identity.** The interface has its own version, `version` in this
+folder's `pyproject.toml` (26.1.0 first; raise it for each release), released
+under `ui-v<version>` tags: the About box (which says *versão de desenvolvimento*
+when run from source), the diagnostics, the update check (the newest `ui-v*`
+release; the engine's `v*` releases are skipped), the archive names and the
+Windows version resource read it. The About box and the diagnostics also show the
+repository's version (`_version.py`), which the TPL/PPL converter writes.
+The application is *Marlim 3* (organization *Marlim3*, desktop file
 `marlim3-ui`, `app/identity.py`); on the first start under this name the settings,
 `settings.json` and the data folder of the earlier name *Marlim3 UI* are copied once
 (the old copies stay, for an older version still installed).
 
 **Portable version.** The *Desktop UI portable* workflow
-(`.github/workflows/ui-installer.yml`; on version tags, weekly, by hand, and on
-pushes and pull requests that touch `packaging/` or the workflow) builds the
+(`.github/workflows/ui-installer.yml`; on `ui-v*` tags, weekly, by hand, and on
+pushes and pull requests that touch `packaging/`, this folder's `pyproject.toml`,
+`uv.lock` or `resources.py`, the engine files listed above, or the workflow) builds the
 bundle, smoke-starts it and uploads it as a zip (artifact
 `Marlim3-UI-windows-portable`, file `Marlim3-UI-<version>-windows-portable.zip`).
 Unzip anywhere and run `Marlim3-UI\Marlim3-UI.exe`; nothing is installed, and the

@@ -275,10 +275,13 @@ class AppTargets(_Window):
         self.notify(tr("notice.diagnosticsCopied"), "success")
 
     def about(self) -> None:
+        from ... import __version__
         from ...app.identity import is_development
+        from ...resources import marlim3_version
 
         dev = f" ({tr('about.development')})" if is_development() else ""
-        QMessageBox.about(self, tr("menu.about"), f"<b>Marlim 3</b>{dev}<br>{tr('about.text')}")  # no engine version
+        versions = tr("about.versions", ui=__version__, tools=marlim3_version())  # not the configured engine's
+        QMessageBox.about(self, tr("menu.about"), f"<b>Marlim 3</b>{dev}<br>{versions}<br>{tr('about.text')}")
 
 
 class CommandTargets(FileTargets, RunTargets, AppTargets):

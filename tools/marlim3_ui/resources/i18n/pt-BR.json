@@ -1,6 +1,7 @@
 {
   "about.development": "versão de desenvolvimento",
   "about.text": "Interface gráfica de prototipagem do simulador de escoamento multifásico Marlim 3.",
+  "about.versions": "Interface {ui} · ferramentas Marlim 3 {tools}",
   "activity.cancel": "Cancelar",
   "activity.count": "{count} em andamento",
   "activity.empty": "Nada em andamento",

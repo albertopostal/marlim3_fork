@@ -1,7 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller spec for the PySide6 Marlim 3 UI (one-folder build).
 
-    uv run --group ui --group desktop pyinstaller tools/marlim3_ui/packaging/marlim3-ui.spec --noconfirm
+    cd tools/marlim3_ui && uv run --group build pyinstaller packaging/marlim3-ui.spec --noconfirm
+
+What it takes from the engine repository is ``ENGINE_FILES`` and ``ENGINE_DIRS`` in ``resources.py``.
 
 The engine is not bundled by default. Put it in ``dist/Marlim3-UI/engine/``
 (or set ``MARLIM3_ENGINE=<path to the engine executable>`` when building and
@@ -14,22 +16,15 @@ import shutil
 import sys
 from pathlib import Path
 
-tools = Path(SPECPATH).resolve().parents[1]
-repo = tools.parent
-pkg = tools / "marlim3_ui"
-converter = tools / "marlim3"
+pkg = Path(SPECPATH).resolve().parent
+tools = pkg.parent
+sys.path.insert(0, str(tools))
+from marlim3_ui.resources import ENGINE_BUILD_ICONS, ENGINE_DIRS, ENGINE_FILES, REPO_ROOT, ui_version  # noqa: E402
 
 datas = [
     (str(pkg / "resources"), "marlim3_ui/resources"),
-    (str(repo / "docs" / "schemas" / "branch.pt.json"), "marlim3_ui/resources/schemas"),
-    (str(repo / "docs" / "schemas" / "branch.en.json"), "marlim3_ui/resources/schemas"),
-    (str(repo / "docs" / "schemas" / "leituraAP.pt.json"), "marlim3_ui/resources/schemas"),
-    (str(repo / "_version.py"), "."),
-    # TPL/PPL converter, loaded from source at runtime (see core/tplppl.py).
-    (str(converter / "_output_headers.py"), "marlim3"),
-    (str(converter / "_conversores" / "_conversor_marlim3_tplppl.py"), "marlim3/_conversores"),
-    # English-key models read with Portuguese keys, from the engine's own table (core/translation.py).
-    (str(converter / "translations.json"), "marlim3"),
+    (str(pkg / "pyproject.toml"), "marlim3_ui"),  # the interface's version (resources.ui_version)
+    *((str(REPO_ROOT / src), dest) for src, dest in ENGINE_FILES),
 ]
 missing = [src for src, _ in datas if not Path(src).exists()]
 if missing:
@@ -48,7 +43,7 @@ a = Analysis(
     # Imported only by the converter, which PyInstaller does not analyse.
     hiddenimports=["decimal", "glob", "functools", "PySide6.QtSvg", "PySide6.QtNetwork"],
     excludes=[
-        "tkinter", "_tkinter", "IPython", "pytest", "scipy", "matplotlib", "pandas",
+        "tkinter", "_tkinter", "IPython", "pytest", "marlim3_ui.tests", "scipy", "matplotlib", "pandas",
         "streamlit", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets",
         "PySide6.QtQml", "PySide6.QtQuick", "PySide6.Qt3DCore", "PySide6.QtMultimedia",
         "PySide6.QtPdf",
@@ -59,11 +54,8 @@ a = Analysis(
 
 pyz = PYZ(a.pure)
 
-# One version source (_version.py): the Windows version resource and the installer read it too.
-sys.path.insert(0, str(tools))
-from marlim3_ui.resources import marlim3_version  # noqa: E402
-
-version = marlim3_version()
+# One version source (the interface's pyproject.toml): the Windows version resource and the installer read it too.
+version = ui_version()
 numbers = tuple((list(int(p) for p in version.split("+")[0].split(".") if p.isdigit()) + [0, 0, 0, 0])[:4])
 version_file = Path(workpath) / "version_info.txt"
 version_file.parent.mkdir(parents=True, exist_ok=True)
@@ -72,7 +64,7 @@ version_file.write_text(f"""VSVersionInfo(
   kids=[
     StringFileInfo([StringTable("040904B0", [
       StringStruct("CompanyName", "Marlim 3"),
-      StringStruct("FileDescription", "Marlim 3"),
+      StringStruct("FileDescription", "Marlim 3 UI"),
       StringStruct("FileVersion", "{version}"),
       StringStruct("InternalName", "Marlim3-UI"),
       StringStruct("OriginalFilename", "Marlim3-UI.exe"),
@@ -82,7 +74,7 @@ version_file.write_text(f"""VSVersionInfo(
   ]
 )
 """, encoding="utf-8")
-icon = tools / "marlim3_desktop" / "assets" / "icons" / (
+icon = REPO_ROOT / ENGINE_BUILD_ICONS / (
     "app-icon.ico" if sys.platform.startswith("win") else "app-icon.icns")
 
 exe = EXE(
@@ -101,7 +93,7 @@ exe = EXE(
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="Marlim3-UI")
 
 # Demo models beside the executable (Arquivo › Demos): each demo folder's files, without results.
-demos_src = repo / "demos"
+demos_src = REPO_ROOT / ENGINE_DIRS[0]
 if demos_src.is_dir():
     demos_dest = Path(DISTPATH) / "Marlim3-UI" / "demos"
     if demos_dest.exists():

@@ -2,7 +2,9 @@ name: Desktop UI
 
 # Lint, type and layer checks and Qt tests of the desktop interface (tools/marlim3_ui), off-screen, on
 # every pull request that touches it; reference screenshots of the main screens are uploaded for review.
-# Windows runs nightly.
+# Windows runs nightly. The interface is its own uv project (tools/marlim3_ui/pyproject.toml, with its lock and
+# the ruff, mypy and import-linter configuration); a change to an engine file it reads (resources.py,
+# ENGINE_FILES) also runs it.
 
 on:
   pull_request:
@@ -10,18 +12,24 @@ on:
       - main
     paths:
       - "tools/marlim3_ui/**"
-      - "tools/tests/test_ui_*.py"
-      - "pyproject.toml"
-      - "uv.lock"
+      - "docs/schemas/**"
+      - "demos/**"
+      - "_version.py"
+      - "tools/marlim3/_output_headers.py"
+      - "tools/marlim3/_conversores/_conversor_marlim3_tplppl.py"
+      - "tools/marlim3/translations.json"
       - ".github/workflows/ui.yml"
   push:
     branches:
       - main
     paths:
       - "tools/marlim3_ui/**"
-      - "tools/tests/test_ui_*.py"
-      - "pyproject.toml"
-      - "uv.lock"
+      - "docs/schemas/**"
+      - "demos/**"
+      - "_version.py"
+      - "tools/marlim3/_output_headers.py"
+      - "tools/marlim3/_conversores/_conversor_marlim3_tplppl.py"
+      - "tools/marlim3/translations.json"
       - ".github/workflows/ui.yml"
   schedule:
     - cron: "17 3 * * *"  # nightly, with Windows
@@ -37,12 +45,14 @@ concurrency:
 env:
   UV_LOCKED: "1"
   UV_DEFAULT_INDEX: "https://pypi.org/simple"
-  MARLIM3_SKIP_BUILD: "1"
-  MARLIM3_SKIP_EXECUTABLE_RESOLUTION: "1"
   QT_QPA_PLATFORM: offscreen
   RUFF_VERSION: "0.17.6"
   MYPY_VERSION: "2.4.1"
   IMPORT_LINTER_VERSION: "2.17"
+
+defaults:
+  run:
+    working-directory: tools/marlim3_ui
 
 jobs:
   lint:
@@ -67,7 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      PYTHONPATH: tools
+      PYTHONPATH: ..
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -84,9 +94,9 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync --locked --group ui --group dev
+        run: uv sync --locked --group dev
 
-      # Configuration in pyproject.toml ([tool.mypy], [tool.importlinter]).
+      # Configuration in tools/marlim3_ui/pyproject.toml ([tool.mypy], [tool.importlinter]).
       - name: mypy --strict (core, app)
         run: uv run --no-sync --with "mypy==${MYPY_VERSION}" mypy --strict -p marlim3_ui.core -p marlim3_ui.app
 
@@ -124,15 +134,15 @@ jobs:
             libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-dejavu-core
 
       - name: Install dependencies
-        run: uv sync --locked --group ui --group dev
+        run: uv sync --locked --group dev
 
       - name: Tests
-        run: uv run --no-sync pytest tools/tests/test_ui_*.py -o addopts="" -q --tb=short --durations=15
+        run: uv run --no-sync pytest tests/test_ui_*.py -q --tb=short --durations=15
 
       - name: Reference screenshots
         if: success() || failure()
         env:
-          PYTHONPATH: tools
+          PYTHONPATH: ..
         run: uv run --no-sync python -m marlim3_ui.devtools.screenshots "${RUNNER_TEMP}/ui-screenshots"
 
       - name: Upload screenshots
@@ -165,8 +175,8 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync --locked --group ui --group dev
+        run: uv sync --locked --group dev
 
       - name: Tests
         shell: bash
-        run: uv run --no-sync pytest tools/tests/test_ui_*.py -o addopts="" -q --tb=short --durations=15
+        run: uv run --no-sync pytest tests/test_ui_*.py -q --tb=short --durations=15

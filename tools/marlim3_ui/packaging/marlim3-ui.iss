@@ -1,7 +1,7 @@
 ; Windows installer for the Marlim 3 desktop interface (Inno Setup 6), from the PyInstaller folder
 ; dist\Marlim3-UI (see marlim3-ui.spec). Built by .github/workflows/ui-installer.yml:
 ;
-;   iscc /DAppVersion=3.10.3 /DSourceDir=..\..\..\dist\Marlim3-UI tools\marlim3_ui\packaging\marlim3-ui.iss
+;   iscc /DAppVersion=26.1.0 /DSourceDir=..\dist\Marlim3-UI packaging\marlim3-ui.iss   (from tools\marlim3_ui)
 ;
 ; With /DSign (and an iscc /Ssigntool=... command) the uninstaller is signed as well; the executable is
 ; signed before this runs and the installer after.
@@ -11,7 +11,7 @@
 ; stays for portable copies.
 
 #ifndef AppVersion
-  #error Pass /DAppVersion=<version from _version.py>
+  #error Pass /DAppVersion=<version from tools/marlim3_ui/pyproject.toml>
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\..\dist\Marlim3-UI"

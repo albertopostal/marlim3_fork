@@ -1,10 +1,10 @@
 """Design-system gallery: every token, type role, icon and component in one window.
 
-Run::
+Run (from tools/)::
 
-    uv run --group ui python -m marlim3_ui.gallery            # follows the system theme
-    uv run --group ui python -m marlim3_ui.gallery --theme light --density compact
-    QT_QPA_PLATFORM=offscreen uv run --group ui python -m marlim3_ui.gallery --save shots/gallery.png
+    uv run --project marlim3_ui python -m marlim3_ui.gallery            # follows the system theme
+    uv run --project marlim3_ui python -m marlim3_ui.gallery --theme light --density compact
+    QT_QPA_PLATFORM=offscreen uv run --project marlim3_ui python -m marlim3_ui.gallery --save shots/gallery.png
 
 The bar at the top switches theme, density and font size live, so a change to the tokens or
 the stylesheet can be checked on every component at once. A developer tool: its labels are
