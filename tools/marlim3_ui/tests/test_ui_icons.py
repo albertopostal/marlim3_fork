@@ -104,6 +104,8 @@ def _string_literals(path: Path):
 def test_no_text_glyph_stands_in_for_an_icon():
     found = []
     for path in sorted(PACKAGE.rglob("*.py")):
+        if "tests" in path.relative_to(PACKAGE).parts:  # the package's own tests quote the glyphs
+            continue
         for line, text in _string_literals(path):
             if GLYPHS & set(text):
                 found.append(f"{path.relative_to(PACKAGE)}:{line}: {text[:60]}")
