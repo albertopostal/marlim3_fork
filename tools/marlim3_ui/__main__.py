@@ -39,9 +39,9 @@ def _smoke_tplppl() -> bool:
             case = Path(tmp) / "smoke"
             case.mkdir()
             rows = "".join(f"{t};0.0;0.0;100.0\n{t};10.0;-5.0;95.0\n" for t in (0, 60))
-            (case / "PERFISP-0.dat").write_text(
-                "PERFISP\nTempo (s);Comprimento (m) Fronteira F;Elevacao (m) F;Pressao (kgf/cm2) F\n" + rows,
-                encoding="utf-8")
+            (case / "PERFISP-0.dat").write_bytes((  # as the Windows engine writes it: ANSI accents
+                "PERFISP Simulação\nTempo (s);Comprimento (m) Fronteira F;Elevacao (m) F;Pressao (kgf/cm2) F\n"
+                + rows).encode("cp1252"))
             published = tplppl.publish(tplppl.convert(case))
         logging.getLogger(LOGGER).info("smoke test: TPL/PPL conversion gave %s", published)
         return published == ["smoke.ppl"]
