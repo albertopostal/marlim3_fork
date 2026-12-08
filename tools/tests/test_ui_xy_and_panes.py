@@ -285,3 +285,23 @@ def test_right_click_on_the_root_button_offers_to_add_from_the_schema(tab):
     texts = [a.text() for a in menu.actions()]
     assert texts[0] == i18n.tr("tree.addRoot") and menu.actions()[0].isEnabled()
     assert tab.docs.selection == ""  # the root, as a click selects it
+
+
+def test_qts_resting_pointer_tooltip_request_does_not_close_the_xy_tooltip(tab, qtbot):
+    """With the pointer at rest Qt asks the plot for a tooltip; the scene has none and closed ours (Windows:
+    after 2-3 s). The request is the XY's own business now: the tooltip stays."""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QHelpEvent
+
+    xy = tab.xy.xy
+    xy.fit()
+    QApplication.processEvents()
+    icon = next(i for i in xy.icons if i.accessory.key == "master1")
+    xy._on_mouse_moved(icon.scenePos())
+    assert QToolTip.isVisible()
+    vp = xy.plot.viewport()
+    local = xy.plot.mapFromScene(icon.scenePos())
+    QApplication.sendEvent(vp, QHelpEvent(QEvent.Type.ToolTip, local, vp.mapToGlobal(local)))
+    qtbot.wait(600)  # past QToolTip's 300 ms hide delay
+    assert QToolTip.isVisible()
+    xy.hover.hide()

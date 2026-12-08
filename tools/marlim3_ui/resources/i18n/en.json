@@ -902,6 +902,7 @@
   "tplppl.failed": "TPL/PPL conversion failed: {error}",
   "tplppl.folder": "DAT folder",
   "tplppl.multi": "Multiple cases",
+  "tplppl.noResults": "No model results (.dat) in {path}. Run the model, or convert the folder that holds the .dat files in Tools › Marlim3 → TPL/PPL.",
   "tplppl.nothing": "The conversion produced no files.",
   "tplppl.progress": "TPL/PPL: {path}",
   "tplppl.title": "Marlim3 → TPL/PPL",

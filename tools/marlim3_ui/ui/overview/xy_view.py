@@ -16,7 +16,7 @@ import math
 import pyqtgraph as pg
 from dataclasses import dataclass
 
-from PySide6.QtCore import QObject, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QGraphicsObject, QLabel, QToolTip, QVBoxLayout, QWidget
@@ -657,6 +657,12 @@ class HoverTips(QObject):
         self.target = None  # the symbol or duct whose tooltip is shown
         self.timer = QTimer(self, singleShot=True, interval=HIDE_MS)
         self.timer.timeout.connect(self.hide)
+        panel.plot.viewport().installEventFilter(self)
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802 - Qt API
+        # Qt's own tooltip request when the pointer rests: the scene finds no item tooltip and asks for an
+        # empty one, which closed ours a moment later (Windows: after 2-3 s). These tooltips are ours alone.
+        return e.type() == QEvent.Type.ToolTip
 
     def moved(self, scene_pos: QPointF) -> None:
         panel = self.panel

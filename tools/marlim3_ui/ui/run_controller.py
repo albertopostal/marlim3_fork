@@ -192,17 +192,26 @@ class RunController(QObject):
     def tplppl_busy(self) -> bool:
         return self.svc.tplppl_busy
 
-    def result_folder(self) -> Path | None:
+    def result_folder(self, inspection: FolderInspection | None = None) -> Path | None:
         """Folder converted by "Saída TPL/PPL": the case's detected output folder."""
-        if self.inspection and self.inspection.exists and self.inspection.dat_files:
-            folders = self.inspection.dat_folders
-            return self.folder if self.folder in folders else folders[0]
+        inspection = inspection or self.inspection
+        if inspection and inspection.exists and inspection.dat_files:
+            folders = inspection.dat_folders
+            return inspection.folder if inspection.folder in folders else folders[0]
         return None
 
     def export_tplppl(self, window: QWidget) -> None:
-        folder = self.result_folder()
-        if folder is not None and not self.tplppl_busy:
-            export_tplppl(window, [folder])
+        """Saída TPL/PPL: the results read now (not the last poll's, a run may have just written them); when
+        there are none, or a conversion is running, says so instead of doing nothing."""
+        if self.tplppl_busy:
+            self.svc.error.emit(tr("tools.busy"))
+            return
+        where = self.destination()
+        folder = self.result_folder(results_mod.inspect_folder(where)) if where is not None else None
+        if folder is None:
+            self.svc.error.emit(tr("tplppl.noResults", path=where or "—"))
+            return
+        export_tplppl(window, [folder])
 
     def cancel_tplppl(self) -> None:
         self.svc.cancel_tplppl()

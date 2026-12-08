@@ -355,3 +355,38 @@ def test_a_failed_run_leads_to_its_log(window, model, qtbot, monkeypatch):
     monkeypatch.setattr(command_bar, "show_run", lambda win, job_id: opened.append(job_id))
     window.command_bar.status_chip.clicked.emit()  # the status chip too
     assert opened == ["j1", "j1"]
+
+
+# ---------------------------------------------------------------- Saída TPL/PPL
+
+
+def _valid_perfis(out: Path) -> None:
+    rows = "".join(f"{t};0.0;0.0;100.0\n{t};10.0;-5.0;95.0\n" for t in (0, 60))
+    (out / "PERFISP-0.dat").write_text(
+        "PERFISP\nTempo (s);Comprimento (m) Fronteira F;Elevacao (m) F;Pressao (kgf/cm2) F\n" + rows)
+
+
+def test_saida_tplppl_converts_the_models_results_or_says_why_not(window, model, qtbot):
+    svc = services()
+    msgs: list[tuple[str, str]] = []
+    svc.error.connect(lambda m: msgs.append(("error", m)))
+    svc.notice.connect(lambda m: msgs.append(("notice", m)))
+    out = model.parent / model.stem
+    for f in out.glob("*.dat"):
+        f.unlink()
+    tab = window.open_path(model)
+    _settle(300)
+    tab.runs.export_tplppl(window)  # no results yet: it said nothing and did nothing
+    assert msgs and msgs[-1][0] == "error" and str(out) in msgs[-1][1]
+    _valid_perfis(out)  # a run wrote them a moment ago: read now, not at the next poll
+    tab.runs.export_tplppl(window)
+    qtbot.waitUntil(lambda: not svc.tplppl_busy and (out / f"{model.stem}.ppl").exists(), timeout=5000)
+    assert msgs[-1][0] == "notice"
+    (out / f"{model.stem}.ppl").unlink()
+    window.show_page("multi")  # Múltiplos resultados: the selected case
+    m = window.multi.ws
+    m.add_folders([out])
+    _settle(300)
+    m.cases_list.setCurrentRow(0)
+    m.tplppl_btn.click()
+    qtbot.waitUntil(lambda: not svc.tplppl_busy and (out / f"{model.stem}.ppl").exists(), timeout=5000)

@@ -1002,3 +1002,9 @@ def test_writes_go_through_symbolic_links(tmp_path):
     jobs.write_json_atomic(link, {"x": 1})
     assert link.is_symlink() and '"x": 1' in real.read_text()
 
+
+
+def test_the_build_smoke_test_converts_with_the_bundled_converter():
+    from marlim3_ui.__main__ import _smoke_tplppl
+
+    assert _smoke_tplppl()

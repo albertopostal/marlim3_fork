@@ -26,6 +26,30 @@ def _active_window(fallback):
     return windows()[-1] if windows() else fallback
 
 
+def _smoke_tplppl() -> bool:
+    """--smoke-test: the bundled TPL/PPL converter loads and converts a tiny result folder (a build that
+    left it out, or a module it needs, fails here rather than on the user's first conversion)."""
+    import tempfile
+    from pathlib import Path
+
+    from .core import tplppl
+
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / "smoke"
+            case.mkdir()
+            rows = "".join(f"{t};0.0;0.0;100.0\n{t};10.0;-5.0;95.0\n" for t in (0, 60))
+            (case / "PERFISP-0.dat").write_text(
+                "PERFISP\nTempo (s);Comprimento (m) Fronteira F;Elevacao (m) F;Pressao (kgf/cm2) F\n" + rows,
+                encoding="utf-8")
+            published = tplppl.publish(tplppl.convert(case))
+        logging.getLogger(LOGGER).info("smoke test: TPL/PPL conversion gave %s", published)
+        return published == ["smoke.ppl"]
+    except Exception:  # noqa: BLE001 - reported through the exit code
+        logging.getLogger(LOGGER).exception("smoke test: TPL/PPL conversion failed")
+        return False
+
+
 def open_request(window, models: list[str], batch: list[str]) -> None:
     """Open ``models`` as tabs and add ``batch`` to the batch (start-up or a later launch)."""
     for m in models:
@@ -109,6 +133,8 @@ def main(argv: list[str] | None = None) -> int:
 
         QTimer.singleShot(800, lambda: association.offer_once(_active_window(window), prefs) if windows() else None)
     code = app.exec()
+    if args.smoke_test and code == 0 and not _smoke_tplppl():
+        code = 3
     if server is not None:
         server.close()
     ctx.tasks.shutdown()

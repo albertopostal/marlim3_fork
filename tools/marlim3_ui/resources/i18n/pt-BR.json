@@ -902,6 +902,7 @@
   "tplppl.failed": "Falha na conversão TPL/PPL: {error}",
   "tplppl.folder": "Pasta dos DAT",
   "tplppl.multi": "Múltiplos casos",
+  "tplppl.noResults": "Nenhum resultado (.dat) do modelo em {path}. Rode o modelo, ou converta a pasta onde estão os .dat em Ferramentas › Marlim3 → TPL/PPL.",
   "tplppl.nothing": "A conversão não produziu arquivos.",
   "tplppl.progress": "TPL/PPL: {path}",
   "tplppl.title": "Marlim3 → TPL/PPL",
