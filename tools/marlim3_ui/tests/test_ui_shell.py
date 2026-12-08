@@ -1674,7 +1674,7 @@ def test_exception_in_a_slot_opens_one_error_dialog(window, reporter, qtbot):
     assert "first" in dialog.details.toPlainText() and "second" in dialog.details.toPlainText()
     dialog.copy_details()
     copied = QApplication.clipboard().text()
-    assert "Marlim 3:" in copied and "PySide6:" in copied and "ValueError: second" in copied
+    assert "Marlim 3 UI:" in copied and "PySide6:" in copied and "ValueError: second" in copied
     dialog.close()  # closing clears it: the next error starts a fresh list
     assert dialog.errors == [] and dialog.details.toPlainText() == ""
 
@@ -1742,7 +1742,7 @@ def test_help_menu_opens_logs_and_copies_diagnostics(window):
     assert main_window.tr("menu.openLogs") in texts and main_window.tr("menu.copyDiagnostics") in texts
     window.copy_diagnostics()
     text = QApplication.clipboard().text()
-    for name in ("Marlim 3:", "Python:", "PySide6:", "Qt:", "Engines:"):
+    for name in ("Marlim 3 UI:", "Marlim 3 tools:", "Python:", "PySide6:", "Qt:", "Engines:"):
         assert name in text
     toast = main_window.Toast.for_window(window)
     assert toast.isVisible() and toast.text() == main_window.tr("notice.diagnosticsCopied")
