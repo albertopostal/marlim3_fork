@@ -82,8 +82,11 @@ def apply_tabular_figures(widget) -> None:
 def refresh_tabular_figures() -> None:
     """After ``theme.apply``: the stylesheet style restores the font it saw first, so set the new one again."""
     for widget in QApplication.allWidgets():
-        if widget.property(TABULAR):
-            widget.setFont(tabular_font(QApplication.font(widget)))
+        try:
+            if widget.property(TABULAR):
+                widget.setFont(tabular_font(QApplication.font(widget)))
+        except RuntimeError:  # deleted (deleteLater) while listed: nothing to refresh
+            continue
 
 
 def indicator_colors(state) -> tuple[str, str, str | None]:
