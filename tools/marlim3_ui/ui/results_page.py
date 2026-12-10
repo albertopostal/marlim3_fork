@@ -16,7 +16,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea, QSlider, QStackedWidget,
-    QTableView, QTreeView, QVBoxLayout, QWidget,
+    QTabWidget, QTableView, QTreeView, QVBoxLayout, QWidget,
 )
 
 from .live import Retranslatable, Themed
@@ -69,12 +69,17 @@ class DatasetModel(QAbstractTableModel):
     def rowCount(self, parent=QModelIndex()) -> int:
         if parent.isValid() or self.ds is None:
             return 0
-        return len(self.ds.columns) if self.transposed else len(self.ds.rows)
+        return len(self.ds.columns) + len(self.ds.metrics) if self.transposed else len(self.ds.rows)
 
     def columnCount(self, parent=QModelIndex()) -> int:
         if parent.isValid() or self.ds is None:
             return 0
-        return len(self.ds.rows) + 2 if self.transposed else len(self.ds.columns)
+        return self._values() + 2 if self.transposed else len(self.ds.columns)
+
+    def _values(self) -> int:
+        """Value columns of the transposed table: one per data row (one for metrics alone)."""
+        assert self.ds is not None
+        return max(len(self.ds.rows), 1 if self.ds.metrics else 0)
 
     def headerData(self, section, orientation, role=Qt.DisplayRole):
         if role != Qt.DisplayRole or self.ds is None:
@@ -82,12 +87,12 @@ class DatasetModel(QAbstractTableModel):
         if self.transposed:
             if orientation == Qt.Vertical:
                 return str(section + 1)
-            last = len(self.ds.rows) + 1
+            last = self._values() + 1
             if section == 0:
                 return tr("results.col.variable")
             if section == last:
                 return tr("results.col.unit")
-            return tr("results.col.value") if len(self.ds.rows) == 1 else f"{tr('results.col.value')} {section}"
+            return tr("results.col.value") if self._values() == 1 else f"{tr('results.col.value')} {section}"
         if orientation == Qt.Horizontal:
             return self.ds.columns[section].name if section < len(self.ds.columns) else None
         return str(section + 1)
@@ -96,12 +101,19 @@ class DatasetModel(QAbstractTableModel):
         if self.ds is None or role not in (Qt.DisplayRole, Qt.ToolTipRole):
             return None
         if self.transposed:
+            if index.row() >= len(self.ds.columns):  # the lines "name = value unit" below the table
+                m = self.ds.metrics[index.row() - len(self.ds.columns)]
+                if role == Qt.ToolTipRole or index.column() == 0:
+                    return m.label
+                if index.column() == self._values() + 1:  # "(m3)" in the file, "m3" like the columns' units
+                    return m.unit[1:-1] if m.unit.startswith("(") and m.unit.endswith(")") else m.unit
+                return f"{m.value:.10g}" if index.column() == 1 else ""
             col = self.ds.columns[index.row()]
             if role == Qt.ToolTipRole:
                 return col.name
             if index.column() == 0:
                 return dat.variable_name(col)
-            if index.column() == len(self.ds.rows) + 1:
+            if index.column() == self._values() + 1:
                 return col.unit
             row = self.ds.rows[index.column() - 1]
             return f"{row[index.row()]:.10g}" if index.row() < len(row) else ""
@@ -237,6 +249,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         self.cache = rs.ProfileCache()
         self.ranges = rs.ProfileRanges()  # Perfis › escala fixa: each file's span over the whole run
         self._auto_added: set[str] = set()
+        self.defaulted_for: tuple = ()  # the cases the view was last chosen for (``_default_view``)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 4, 0, 0)
         lay.setSpacing(6)
@@ -340,9 +353,8 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         prefs = self.svc.prefs
         remember_panes(self.top, prefs, f"results.{self.mode}.top")
         saved = prefs.get(pref.PANE_COLLAPSED.of(f"results.{self.mode}"))
-        # linked: Pastas / casos starts hidden (the case is the open model's); folders: shown
-        hidden = saved if prefs.contains(pref.PANE_COLLAPSED.of(f"results.{self.mode}")) else (
-            ["cases"] if linked else [])
+        # Caso atual: Pastas / casos always starts hidden (the case is the open model's); folders: as left
+        hidden = ["cases"] if linked else saved if prefs.contains(pref.PANE_COLLAPSED.of(f"results.{self.mode}")) else []
         self.split.restore(prefs.get(pref.PANE_SIZES.of(f"results.{self.mode}")), hidden)
         self.split.splitterMoved.connect(lambda *_a: _save_state(self.split, f"results.{self.mode}"))
         self.split.collapsedChanged.connect(lambda *_a: _save_state(self.split, f"results.{self.mode}"))
@@ -367,6 +379,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
     def _view_changed(self, _i: int) -> None:
         if self.tabs.currentWidget() is not self.profiles:
             self.timeline.canvas.set_cursor(None)  # the instant mark belongs to Perfis
+        _timeline_in_view(self, self.tabs.currentWidget() is not self.summary)
         self.update_views()
         self.viewChanged.emit(self.current_view())
 
@@ -388,8 +401,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         self._render_cases()
 
     def show_folders(self, folders: list[Path]) -> None:
-        self.add_folders(folders)
-        self.tabs.setCurrentIndex(0)
+        self.add_folders(folders)  # the view fits the cases (``_default_view``)
 
     def _import_files(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(self, tr("results.importFiles"), self.folder_edit.text(),
@@ -463,7 +475,8 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
             self.cases_hint.setText(tr("results.empty"))
         if self.source is not None:
             self.source.update()
-        self.update_views()
+        if not _default_view(self):  # a view change reloads it already
+            self.update_views()
 
     def _remove_current(self) -> None:
         item = self.cases_list.currentItem()
@@ -572,6 +585,40 @@ def _selection_state(ws: ResultsWorkspace) -> None:
     ws.selected_title.setText(tr("results.selectedTitle") + (f": {name}" if name else ""))
 
 
+def steady_state(cases: list[rs.CaseFolder]) -> bool:
+    """Cases of steady-state runs: a summary (resumoPermanente) and no trend files."""
+    return bool(cases) and all(c.of("summary") and not c.of("trend") for c in cases)
+
+
+def _default_view(ws: ResultsWorkspace) -> bool:
+    """New cases open on the view that fits them: Resumo permanente for steady state, Tendências when a
+    transient case comes after a steady-state one. The view chosen by hand stays while the cases do.
+    True when the view changed (and was reloaded with it)."""
+    cases = ws.results.selected()
+    steady = steady_state(cases)
+    keys = (*(rs.case_key(c) for c in cases), steady)  # a run that starts writing trends changes it too
+    if not cases or keys == ws.defaulted_for:
+        return False
+    ws.defaulted_for = keys
+    view = "summary" if steady else "trends" if ws.current_view() == "summary" else None
+    if view is None or view == ws.current_view():
+        return False
+    ws.show_view(view)
+    return True
+
+
+def _timeline_in_view(ws: ResultsWorkspace, on: bool) -> None:
+    """Resumo permanente has no time: its timeline pane goes away (its state is kept for the other views)."""
+    panel = ws.top.panes["timeline"]
+    if on:
+        ws.top.out_of_view.discard("timeline")
+        panel.setVisible(not panel.collapsed)
+    else:
+        ws.top.out_of_view.add("timeline")
+        panel.hide()
+    ws.top.place_reveals()
+
+
 def _tool_state(ws: ResultsWorkspace) -> None:
     """Marlim3 → TPL/PPL runs one conversion at a time: the button waits, Cancelar shows."""
     busy = ws.svc.tplppl_busy
@@ -581,8 +628,10 @@ def _tool_state(ws: ResultsWorkspace) -> None:
 
 def workspace_panes(ws: ResultsWorkspace) -> list[PaneRef]:
     """What ▥ offers in a Resultados tab: the timeline, Pastas / casos and the panes of the view shown."""
-    out: list[PaneRef] = [(ws.top, "timeline"), (ws.split, "cases")]
     view = ws.tabs.currentWidget()
+    if isinstance(view, SummaryResultsView):  # steady state: no timeline, no chart
+        return [(ws.split, "cases")] + ([(view.stack, "details")] if ws.views.currentWidget() is ws.tabs else [])
+    out: list[PaneRef] = [(ws.top, "timeline"), (ws.split, "cases")]
     if isinstance(view, _ChartTab) and ws.views.currentWidget() is ws.tabs:
         out += [(view.stack, k) for k in view.stack.panes]
         side = view.panes if view.panes is not None else view.split
@@ -753,41 +802,61 @@ class LiveRefresh(QObject):
 
 
 class ResultsPage(Retranslatable, QWidget):
-    """A results page: **Resultados** (``linked``: the case of the model open in Modelos, Pastas / casos
-    hidden at first) or **Múltiplos resultados** (folders and files added to compare cases). Above the panes:
-    Tendências · Perfis · Resumo, Atualizar, Atualizar automaticamente (for a run still writing) and ▥."""
+    """Resultados: two tabs with the same panes. **Caso atual** follows the model open in Modelos
+    (Pastas / casos hidden at first); **Múltiplos resultados** takes folders and files to compare cases.
+    Beside the tabs: Tendências · Perfis · Resumo, Atualizar, Atualizar automaticamente (for a run still
+    writing) and ▥, for the tab shown."""
 
-    def __init__(self, docs, window, linked: bool = True, parent: QWidget | None = None):
+    def __init__(self, docs, window, parent: QWidget | None = None):
         super().__init__(parent)
-        self.linked = linked
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 8, 12, 12)
         lay.setSpacing(6)
-        self.ws = ResultsWorkspace(docs, window, linked=linked)
-        head = QHBoxLayout()
-        self.title = QLabel(objectName="sectionTitle")
-        head.addWidget(self.title)
-        head.addStretch(1)
+        self.current = ResultsWorkspace(docs, window, linked=True)
+        self.folders = ResultsWorkspace(docs, window, linked=False)
+        self.workspaces = QTabWidget()
+        self.workspaces.setDocumentMode(True)
+        self.workspaces.addTab(self.current, icons.icon("results"), tr("results.ws.current"))
+        self.workspaces.addTab(self.folders, icons.icon("multi"), tr("results.ws.folders"))
         self.view_switch = SegmentedControl([(k, tr(t)) for k, t in VIEW_KEYS], "trends",
                                             accessible=tr("results.views"))
         self.view_switch.changed.connect(lambda key: self.ws.show_view(key))
-        self.ws.viewChanged.connect(self.view_switch.set_value)
-        head.addWidget(self.view_switch)
-        head.addSpacing(8)
         self.refresh_btn = icon_button("refresh", tr("results.refresh"))
         self.live = LiveRefresh(self)
         self.refresh_btn.clicked.connect(self.live.refresh)
-        head.addWidget(self.refresh_btn)
         self.auto = QCheckBox()
         self.auto.setChecked(services().prefs.get(pref.RESULTS_AUTO_REFRESH))
         self.auto.toggled.connect(self._auto_toggled)
-        head.addWidget(self.auto)
         self.panels_btn = PanesButton(lambda: workspace_panes(self.ws))
-        head.addWidget(self.panels_btn)
-        lay.addLayout(head)
-        lay.addWidget(self.ws, 1)
+        corner = QWidget()
+        cl = QHBoxLayout(corner)
+        cl.setContentsMargins(0, 0, 0, 4)
+        cl.setSpacing(8)
+        for w in (self.view_switch, self.refresh_btn, self.auto, self.panels_btn):
+            cl.addWidget(w)
+        self.workspaces.setCornerWidget(corner, Qt.Corner.TopRightCorner)
+        self.workspaces.currentChanged.connect(self._tab_changed)
+        for ws in (self.current, self.folders):
+            ws.viewChanged.connect(self._view_shown)
+        lay.addWidget(self.workspaces, 1)
         self.live.set_enabled(self.auto.isChecked())
         self.retranslate()
+
+    @property
+    def ws(self) -> ResultsWorkspace:
+        """The tab shown."""
+        w = self.workspaces.currentWidget()
+        return w if isinstance(w, ResultsWorkspace) else self.current
+
+    def _tab_changed(self, _i: int) -> None:
+        self.view_switch.set_value(self.ws.current_view())
+        self.live.signature = None  # other folders: compared from now on
+        if self.auto.isChecked():
+            self.live.tick()
+
+    def _view_shown(self, key: str) -> None:
+        if self.sender() is self.ws:  # the tab shown changed its view: the switch follows
+            self.view_switch.set_value(key)
 
     def _auto_toggled(self, on: bool) -> None:
         services().prefs.set(pref.RESULTS_AUTO_REFRESH, on)
@@ -802,16 +871,17 @@ class ResultsPage(Retranslatable, QWidget):
         return self.ws
 
     def show_folders(self, folders: list[Path]) -> None:
-        """Folders dropped on the window or sent from elsewhere: added and shown."""
-        self.ws.show_folders(folders)
+        """Folders dropped on the window or sent from elsewhere: added to Múltiplos resultados, shown there."""
+        self.workspaces.setCurrentWidget(self.folders)
+        self.folders.show_folders(folders)
 
     def add_folders(self, folders: list[Path], quiet: bool = False) -> None:
-        self.ws.add_folders(folders, quiet)
+        self.folders.add_folders(folders, quiet)
 
     def retranslate(self) -> None:
-        key = "results.ws.current" if self.linked else "results.ws.folders"
-        self.title.setText(tr(key))
-        self.title.setToolTip(tr(key + "Tip"))
+        for i, key in enumerate(("results.ws.current", "results.ws.folders")):
+            self.workspaces.setTabText(i, tr(key))
+            self.workspaces.setTabToolTip(i, tr(key + "Tip"))
         for k, text in VIEW_KEYS:
             self.view_switch.set_text(k, tr(text))
         self.view_switch.setAccessibleName(tr("results.views"))
@@ -1598,24 +1668,42 @@ class ProfilesView(_ChartTab):
 # ---------------------------------------------------------------- Resumo permanente
 
 
-class SummaryResultsView(_ChartTab):
+class SummaryResultsView(Retranslatable, QWidget):
+    """Resumo permanente: one pane, Dados, with everything in the file: its header, the table (one
+    variable per row) and the "name = value unit" lines below it. No chart, so no chart options."""
+
     def __init__(self, page: ResultsWorkspace):
-        super().__init__(page, transposed=True)  # one variable per row
-        self.file = QComboBox()
-        box = QVBoxLayout()
-        box.setAlignment(Qt.AlignmentFlag.AlignTop)
-        box.addWidget(QLabel(tr("results.file"), objectName="muted"))
-        box.addWidget(self.file)
-        self.controls.addLayout(box)
-        self.metrics = QLabel()
-        self.metrics.setWordWrap(True)
-        self.metrics.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.controls.addWidget(self.metrics)
-        self.controls.addStretch(1)
-        self.controls.addWidget(self.image_btn)
+        super().__init__()
+        self.page = page
+        self._request = 0
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 8, 0, 0)
+        self.status = QLabel(objectName="muted")
+        self.status.setWordWrap(True)
+        lay.addWidget(self.status)
+        self.file_label = QLabel(tr("results.file"), objectName="muted")
+        self.file = ElidingComboBox(self)  # several summaries (cases compared, or files with suffixes)
         self.file.currentIndexChanged.connect(self.draw)
-        self.plot.hide()
-        self.image_btn.hide()
+        self.file_label.setBuddy(self.file)
+        row = QHBoxLayout()
+        row.addWidget(self.file_label)
+        row.addWidget(self.file, 1)
+        self.header = QLabel(objectName="muted")  # the file's header lines, all of them
+        self.header.setWordWrap(True)
+        self.header.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.details = DatasetDetails(transposed=True)
+        body = QWidget()
+        bl = QVBoxLayout(body)
+        bl.setContentsMargins(8, 8, 8, 8)
+        bl.addLayout(row)
+        bl.addWidget(self.header)
+        bl.addWidget(self.details, 1)
+        self.details_panel = Panel(tr("results.data"))
+        self.details_panel.body_layout.addWidget(body)
+        self.stack = PaneSplitter(Qt.Orientation.Vertical)
+        self.stack.add_pane("details", self.details_panel, 1, scroll=False)
+        lay.addWidget(self.stack, 1)
+        self.retranslate()
 
     def reload(self) -> None:
         current = self.file.currentData()
@@ -1627,26 +1715,35 @@ class SummaryResultsView(_ChartTab):
         i = self.file.findData(current)
         self.file.setCurrentIndex(i if i >= 0 else 0)
         self.file.blockSignals(False)
+        for w in (self.file_label, self.file):
+            w.setVisible(self.file.count() > 1)
         self.status.setText("" if self.file.count() else tr("results.noSummary"))
+        self.status.setVisible(not self.file.count())
         self.draw()
 
     def draw(self) -> None:
         path = self.file.currentData()
-        req = self.next_request()
+        self._request += 1
+        req = self._request
         if not path:
             self.details.set_dataset(None)
-            self.metrics.setText("")
+            self.header.setText("")
             return
 
         def done(ds: dat.Dataset) -> None:
             if req != self._request or not alive(self):
                 return
             self.details.set_dataset(ds, _job_note(Path(path).parent))
-            rows = "".join(f"<tr><td style='padding-right:12px;opacity:.7'>{m.label}</td>"
-                           f"<td>{m.value:.10g} {m.unit}</td></tr>" for m in ds.metrics)
-            self.metrics.setText(f"<table>{rows}</table>" if rows else "")
+            lines = [line.lstrip("#").strip() for line in ds.metadata.lines]
+            self.header.setText("\n".join(x for x in lines if x))
+            self.header.setVisible(bool(self.header.text()))
 
         tasks.run(lambda: dat.read(path), done, lambda e: self.status.setText(str(e)), owner=self)
+
+    def retranslate(self) -> None:
+        self.file_label.setText(tr("results.file"))
+        self.details_panel.set_title(tr("results.data"))
+        self.stack.refresh_labels()
 
 
 def case_model(folder: Path) -> Path | None:

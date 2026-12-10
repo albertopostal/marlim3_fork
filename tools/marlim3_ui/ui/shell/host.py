@@ -47,7 +47,6 @@ if TYPE_CHECKING:
         commands: Any
         engine_id: Any
         models: Any
-        multi: Any
         set_engine: Any
         state: Any
         status_items: Any

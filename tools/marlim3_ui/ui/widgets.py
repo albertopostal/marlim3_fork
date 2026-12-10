@@ -559,6 +559,7 @@ class PaneSplitter(QSplitter):
         super().__init__(orientation, parent)
         self.setChildrenCollapsible(False)
         self.setHandleWidth(6)
+        self.out_of_view: set[str] = set()  # panes the page does not use now: no reveal button either
         self.panes: dict[str, Panel] = {}
         self._saved: dict[str, int] = {}
         self._detached: dict[str, tuple[int, list[int], bool]] = {}  # key -> index, sizes, collapsed
@@ -728,7 +729,7 @@ class PaneSplitter(QSplitter):
         groups: dict[tuple[int, str, bool], tuple[QWidget, list[QToolButton]]] = {}
         for key, p in self.panes.items():
             reveal = p.rail
-            if not p.collapsed or key in self._detached:
+            if not p.collapsed or key in self._detached or key in self.out_of_view:
                 reveal.hide()
                 continue
             splitter: QSplitter = self

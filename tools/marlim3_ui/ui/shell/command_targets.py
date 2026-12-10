@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox
 
 from ...app import preferences as pref
@@ -104,6 +105,12 @@ class FileTargets(_Window):
         if self.current_tab() is not None:
             self.current_tab().files.reveal()
 
+    def open_model_folder(self) -> None:
+        """The folder of the open model (.mr3), in the system's file manager."""
+        path = self.docs.doc.path if self.docs.doc is not None else None
+        if path is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
+
     def reload_current(self) -> None:
         self.docs.reload()
 
@@ -163,9 +170,9 @@ class RunTargets(_Window):
             self.show_page("results")
 
     def show_results(self, folders: list[Path]) -> None:
-        """Folders of results (a run's, dropped ones…): added to Múltiplos resultados and shown there."""
-        self.show_page("multi")
-        self.multi.show_folders(folders)
+        """Folders of results (a run's, dropped ones…): added to Resultados › Múltiplos resultados, shown there."""
+        self.show_page("results")
+        self.results.show_folders(folders)
 
     def add_results_dialog(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, tr("start.addResults"), str(Path.home()))

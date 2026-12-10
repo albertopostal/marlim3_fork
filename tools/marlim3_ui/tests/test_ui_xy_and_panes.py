@@ -257,7 +257,7 @@ def test_every_page_with_panes_has_the_panes_button(tab, window):
     assert {ws.trends.chart_panel.raw_title, ws.trends.details_panel.raw_title, ws.trends.options_panel.raw_title,
             i18n.tr("panel.showAll")} <= set(titles)
     _menu(results.panels_btn)[i18n.tr("timeline.title")].trigger()
-    assert ws.top.is_collapsed("timeline") and not window.multi.ws.top.is_collapsed("timeline")  # its own page
+    assert ws.top.is_collapsed("timeline") and not window.results.folders.top.is_collapsed("timeline")  # its own page
     _menu(results.panels_btn)[i18n.tr("panel.showAll")].trigger()
     assert not ws.top.is_collapsed("timeline") and not ws.split.is_collapsed("cases")
 

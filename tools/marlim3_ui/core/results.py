@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .dat import read_header
+
 MANIFEST_FILE = ".marlim3-manifest.json"
 LOG_FILES = ("simulacao.log", "stdout.log", "stderr.log")
 LOG_TAIL_BYTES = 256 * 1024
@@ -211,3 +213,25 @@ def manifest_template(job: dict[str, Any]) -> dict[str, Any]:
         else:
             out[k] = v
     return out
+
+
+def input_model(folder: Path) -> Path | None:
+    """The model (.mr3/.json) whose run wrote ``folder``: the run's manifest, else ``<folder>.mr3`` beside
+    it, else the input file named in a DAT header. None when none of them exists."""
+    folder = Path(folder)
+    try:
+        manifest = json.loads((folder / MANIFEST_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        manifest = None
+    source = manifest.get("input") if isinstance(manifest, dict) else None
+    if isinstance(source, str) and Path(source).is_file():
+        return Path(source)
+    for suffix in (".mr3", ".json"):
+        beside = folder.parent / (folder.name + suffix)
+        if beside.is_file():
+            return beside
+    for f in sorted(folder.glob("*.dat"))[:20]:
+        named = read_header(f).metadata.input_path if classify_dat(f.name) else None
+        if named and Path(named).is_file():
+            return Path(named)
+    return None

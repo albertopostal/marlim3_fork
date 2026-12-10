@@ -41,9 +41,10 @@ DEMO = REPO / "demos" / "simplifiedProduction" / "producaoSimplificado.mr3"
 
 
 def _folders(window):
-    """Múltiplos casos (folders added by hand), shown."""
-    window.show_page("multi")
-    return window.multi.ws
+    """Resultados › Múltiplos resultados (folders added by hand), shown."""
+    window.show_page("results")
+    window.results.workspaces.setCurrentWidget(window.results.folders)
+    return window.results.folders
 
 
 @pytest.fixture
@@ -96,9 +97,8 @@ def model(tmp_path):
 def test_center_starts_in_simulation_and_document_opens_in_edit(window, model):  # A01
     assert window.current_page() == "simulation"
     assert [window.activity.buttons[n].toolTip()
-            for n in ("models", "simulation", "results", "generator", "multi", "tools", "settings")
-            ] == ["Modelos", "Simulação", "Resultados", "Parametrização/VFP", "Múltiplos resultados", "Ferramentas",
-                  "Preferências"]
+            for n in ("models", "simulation", "results", "generator", "tools", "settings")
+            ] == ["Modelos", "Simulação", "Resultados", "Parametrização/VFP", "Ferramentas", "Preferências"]
     window.open_path(model)
     assert window.current_page() == "models" and window.current_tab().current_view() == "overview"
     assert window.current_tab().tree.proxy.rowCount() > 5  # Árvore and Edição sit beside the XY
@@ -113,7 +113,7 @@ def test_language_switch_retranslates_every_tab(window, model):
     assert window.activity.buttons["simulation"].toolTip() == "Simulation"
     en = i18n.catalogue("en")  # widgets that used to be reached by hand-written chains hear the event too
     assert tab.inspector.title.text() == en["inspector.title"] and tab.table.title.text() == en["table.title"]
-    assert window.multi.ws.cases_panel.title.text() == en["results.cases"]
+    assert window.results.folders.cases_panel.title.text() == en["results.cases"]
     window.set_language("pt-BR")
     assert window.activity.buttons["simulation"].toolTip() == "Simulação"
 
@@ -450,10 +450,11 @@ def test_summary_metrics(window, tmp_path, qtbot):
     page.add_folders([a])
     page.tabs.setCurrentWidget(page.summary)
     page.update_views()
-    qtbot.waitUntil(lambda: "RGO" in page.summary.metrics.text(), timeout=5000)
-    model = page.summary.details.model  # vertical: one variable per row
-    assert model.rowCount() == 2 and model.columnCount() == 3
+    model = page.summary.details.model  # vertical: one variable per row, then the "name = value" lines
+    qtbot.waitUntil(lambda: model.rowCount() == 3, timeout=5000)
+    assert model.columnCount() == 3
     assert [model.data(model.index(0, c)) for c in range(3)] == ["Q", "1", "m3/d"]
+    assert model.data(model.index(2, 0)) == "RGO" and model.data(model.index(2, 1)) == "150"
     assert model.headerData(1, Qt.Horizontal) == "Valor"
 
 
@@ -533,11 +534,12 @@ def test_tplppl_batch_continues_after_a_failure(window, tmp_path, qtbot, monkeyp
     class Conv:
         def __init__(self, source):
             self.source, self.files, self.conflicts = source, ["x.tpl"], []
+            self.target = source
 
         def discard(self):
             pass
 
-    def convert(folder, cancel=None):
+    def convert(folder, cancel=None, destination=None):
         if folder.name == "bad":
             raise RuntimeError("boom")
         return Conv(folder)
@@ -556,7 +558,7 @@ def test_tplppl_cancel_skips_remaining(window, tmp_path, qtbot, monkeypatch):  #
     for f in folders:
         f.mkdir()
 
-    def convert(folder, cancel=None):
+    def convert(folder, cancel=None, destination=None):
         services().cancel_tplppl()  # user cancels during the first conversion
         raise tplppl.Cancelled()
 

@@ -270,7 +270,7 @@ def export_tplppl(window: QWidget, folders: list[Path], on_done=None) -> bool:
                 listing = "\n".join("• " + n for n in conv.conflicts[:20])
                 answer = QMessageBox.warning(
                     window, tr("bar.tplppl"),
-                    tr("tplppl.confirm", count=len(conv.conflicts), path=folder, files=listing),
+                    tr("tplppl.confirm", count=len(conv.conflicts), path=conv.target, files=listing),
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
                 if answer != QMessageBox.StandardButton.Yes:
                     conv.discard()
@@ -284,7 +284,7 @@ def export_tplppl(window: QWidget, folders: list[Path], on_done=None) -> bool:
             except OSError as e:
                 summary.append((folder, "failed", str(e)))
                 return next_folder()
-            summary.append((folder, "converted", ", ".join(published)))
+            summary.append((conv.target, "converted", ", ".join(published)))  # named where they went
             next_folder()
 
         def failed(e: BaseException) -> None:
@@ -297,7 +297,11 @@ def export_tplppl(window: QWidget, folders: list[Path], on_done=None) -> bool:
                 summary.append((folder, "failed", f"{e} {getattr(e, 'suggestion', '')}".strip()))
             next_folder()
 
-        tasks.run(lambda: tplppl.convert(folder, cancel), converted, failed)
+        def work() -> tplppl.Conversion:  # TPL/PPL go beside the model (.mr3) that wrote the results
+            model = results_mod.input_model(folder)
+            return tplppl.convert(folder, cancel, destination=model.parent if model is not None else None)
+
+        tasks.run(work, converted, failed)
 
     next_folder()
     return True

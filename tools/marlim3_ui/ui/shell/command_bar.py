@@ -112,9 +112,11 @@ class CommandBar(Retranslatable, Themed, QToolBar):
         self.chip_action = self.addWidget(chip)
         self.addSeparator()
         self.addAction(window.commands.action("go.anything"))  # the palette, icon only
-        search = self.widgetForAction(window.commands.action("go.anything"))
-        if search is not None:
-            search.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        self.addAction(window.commands.action("model.openFolder"))  # the open model's folder, icon only
+        for command_id in ("go.anything", "model.openFolder"):
+            button = self.widgetForAction(window.commands.action(command_id))
+            if button is not None:
+                button.setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.retranslate()
 
     # ---- state

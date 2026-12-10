@@ -20,7 +20,7 @@ pytest.importorskip("pyqtgraph")
 shiboken6 = pytest.importorskip("shiboken6")
 
 from PySide6.QtCore import QEvent, QSettings, QStandardPaths, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QCheckBox, QMessageBox  # noqa: E402
 
 from marlim3_ui.app import preferences as pref  # noqa: E402
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
@@ -34,9 +34,10 @@ DEMO = REPO / "demos" / "simplifiedProduction" / "producaoSimplificado.mr3"
 
 
 def _folders(window):
-    """Múltiplos casos (folders added by hand), shown."""
-    window.show_page("multi")
-    return window.multi.ws
+    """Resultados › Múltiplos resultados (folders added by hand), shown."""
+    window.show_page("results")
+    window.results.workspaces.setCurrentWidget(window.results.folders)
+    return window.results.folders
 
 
 @pytest.fixture
@@ -784,7 +785,8 @@ def test_results_controls_sit_beside_the_chart(window):
     page = _folders(window)
     assert page.split.widget(0) is page.cases_panel  # cases (and import) on the left
     assert page.cases_panel.isAncestorOf(page.import_files_btn) and page.cases_panel.isAncestorOf(page.folder_edit)
-    assert page.summary.split.widget(1) is page.summary.controls_panel
+    assert list(page.summary.stack.panes) == ["details"]  # Resumo permanente: Dados only, no chart options
+    assert not page.summary.findChildren(QCheckBox)  # no "Mostrar marcadores" left over
     for view in (page.trends, page.profiles):
         # Produção, Serviço and Opções: three resizable panes beside the chart
         assert view.split.widget(1) is view.panes and list(view.panes.panes) == ["production", "service", "options"]
@@ -857,7 +859,7 @@ def test_results_empty_state_recent_folders_and_swatches(window, tmp_path, prefs
 def test_results_line_hint_is_short_and_explained(window, qtbot):
     window.show_page("results")
     qtbot.wait(20)
-    for box in window.multi.ws.trends.boxes.values():
+    for box in window.results.folders.trends.boxes.values():
         label = box.count_label
         assert label.text() == main_window.tr("results.noneChosen")
         assert label.toolTip() == main_window.tr("results.noneChosen.tip")

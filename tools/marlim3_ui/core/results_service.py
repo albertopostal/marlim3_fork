@@ -35,6 +35,10 @@ class CaseFolder:
     checked: bool = True
     source: Path | None = None  # imported root that led to this case
     picked: bool = False  # made of files chosen one by one: refresh keeps to those files
+    key: str = field(default="", compare=False)  # ``_key(path)``, worked out once (a realpath is slow on Windows)
+
+    def __post_init__(self) -> None:
+        self.key = self.key or _key(self.path)
 
     def of(self, kind: str, line: str | None = None) -> list[Path]:
         out = []
@@ -55,7 +59,7 @@ class ResultSet:
 
     def _find(self, path: Path) -> CaseFolder | None:
         k = _key(path)
-        return next((c for c in self.cases if _key(c.path) == k), None)
+        return next((c for c in self.cases if c.key == k), None)
 
     def add_folder(self, root: Path, refreshing: bool = False) -> list[CaseFolder]:
         """Discover cases under ``root`` (recursively); already known cases are re-indexed in place.
@@ -70,25 +74,34 @@ class ResultSet:
         self.errors.extend(errors)
         by_dir: dict[str, list[Path]] = {}
         dirs: dict[str, Path] = {}
+        dir_keys: dict[Path, str] = {}  # one realpath per folder, never one per file pair (slow on Windows)
+        seen: set[tuple[str, str]] = set()
         for f in files:
-            k = _key(f.parent)
+            k = dir_keys.get(f.parent)
+            if k is None:
+                k = dir_keys[f.parent] = _key(f.parent)
+            name = (k, os.path.normcase(f.name))
+            if name in seen:
+                continue
+            seen.add(name)
             dirs.setdefault(k, f.parent)
-            if all(_key(x) != _key(f) for x in by_dir.get(k, [])):
-                by_dir.setdefault(k, []).append(f)
+            by_dir.setdefault(k, []).append(f)
         touched = []
+        known = {c.key: c for c in self.cases}
         for k in sorted(by_dir, key=lambda k: dat.natural_key(str(dirs[k]))):
             if k in self.removed:
                 if refreshing:
                     continue
                 self.removed.discard(k)
             found = sorted(by_dir[k], key=lambda p: dat.natural_key(p.name))
-            case = self._find(dirs[k])
+            case = known.get(k)
             if case:
                 case.files = found
                 case.picked = False  # the whole folder was imported now
             else:
-                case = CaseFolder(dirs[k], found, True, root)
+                case = CaseFolder(dirs[k], found, True, root, key=k)
                 self.cases.append(case)
+                known[k] = case
             touched.append(case)
         return touched
 
@@ -104,7 +117,7 @@ class ResultSet:
             if case is None:
                 case = CaseFolder(f.parent, [], True, f.parent, picked=True)
                 self.cases.append(case)
-            if all(_key(x) != _key(f) for x in case.files):
+            if all(os.path.normcase(x.name) != os.path.normcase(f.name) for x in case.files):  # same folder
                 case.files.append(f)
                 case.files.sort(key=lambda p: dat.natural_key(p.name))
             if case not in touched:
@@ -135,7 +148,7 @@ class ResultSet:
 
     def remove(self, case: CaseFolder) -> None:
         self.cases = [c for c in self.cases if c is not case]
-        self.removed.add(_key(case.path))
+        self.removed.add(case.key)
 
     def selected(self) -> list[CaseFolder]:
         return [c for c in self.cases if c.checked]
@@ -145,18 +158,18 @@ def case_names(cases: list[CaseFolder]) -> dict[str, str]:
     """Short distinguishing name per case folder (folder name, parent added on clashes)."""
     names = {}
     for c in cases:
-        names[_key(c.path)] = c.path.name
+        names[c.key] = c.path.name
     counts: dict[str, int] = {}
     for n in names.values():
         counts[n] = counts.get(n, 0) + 1
     for c in cases:
         if counts[c.path.name] > 1:
-            names[_key(c.path)] = f"{c.path.parent.name}/{c.path.name}"
+            names[c.key] = f"{c.path.parent.name}/{c.path.name}"
     return names
 
 
 def case_key(case: CaseFolder) -> str:
-    return _key(case.path)
+    return case.key
 
 
 # ---------------------------------------------------------------- trends

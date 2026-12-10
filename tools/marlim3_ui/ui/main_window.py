@@ -133,15 +133,14 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, Q
         self.models.addWidget(self.start)
         self.models.addWidget(self.documents)
         self.simulation = SimulationPage(self.docs, self)
-        self.results = ResultsPage(self.docs, self, linked=True)  # the case of the model open in Modelos
-        self.multi = ResultsPage(self.docs, self, linked=False)  # Múltiplos resultados: folders to compare
+        self.results = ResultsPage(self.docs, self)  # Caso atual (the open model) and Múltiplos resultados
         self.generator = GeneratorWindow(self.docs, self)  # Casos and AP / VFP
         self.tools = ToolsPage(self.docs, self)
         self.preferences = PreferencesDialog(self.docs, self)
         self.settings_page = self.preferences.page
         self.pages = QStackedWidget()
         self._page_widgets = {"models": self.models, "simulation": self.simulation, "results": self.results,
-                              "multi": self.multi, "generator": self.generator, "tools": self.tools}
+                              "generator": self.generator, "tools": self.tools}
         for w in self._page_widgets.values():
             self.pages.addWidget(w)
         self.bottom = BottomPanel(self)

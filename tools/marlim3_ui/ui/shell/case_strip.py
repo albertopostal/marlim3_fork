@@ -8,7 +8,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QTabBar, QWidget
 
-PAGES = ("simulation", "results", "generator", "multi")  # where the strip is shown
+PAGES = ("simulation", "results", "generator")  # where the strip is shown
 
 
 class CaseStrip(QTabBar):

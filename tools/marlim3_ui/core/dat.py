@@ -345,17 +345,39 @@ def read(path: str | Path) -> Dataset:
 
 
 def read_header(path: str | Path, limit: int = 64 * 1024) -> Dataset:
-    """Metadata, columns and at most the first data row (cheap listing of trend positions)."""
+    """Metadata, columns and at most the first data row (cheap listing of trend positions).
+
+    Reads a few kB first and more (up to ``limit``) only when no data row came in them.
+    """
     path = Path(path)
+    data = b""
     try:
         with open(path, "rb") as fh:
-            data = fh.read(limit)
+            for size in (8 * 1024, limit):
+                more = fh.read(max(0, size - len(data)))
+                data += more
+                head, enc, done = _decode_head(data)
+                if done or not more:
+                    break
     except OSError as e:
         return Dataset(str(path), path.name, "trend", "unknown", partial=True, error=str(e))
+    return parse(head, str(path), encoding=enc)
+
+
+def _decode_head(data: bytes) -> tuple[str, str, bool]:
+    """The complete lines of ``data`` up to the first data row after the column header, and whether that
+    row was found (parsing the rest is wasted on a listing)."""
     cut = data.rfind(b"\n")  # cut the bytes first: the chunk may end inside a multi-byte character
-    head, enc = decode(data[: cut + 1] if cut >= 0 else data)
-    ds = parse(head, str(path), encoding=enc)
-    return ds
+    text, enc = decode(data[: cut + 1] if cut >= 0 else data)
+    header = False
+    for raw, _s, nxt in _lines(text):
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if header:
+            return text[:nxt], enc, True
+        header = ";" in stripped and _pre_header_kind(stripped) == "header"
+    return text, enc, False
 
 
 # ---------------------------------------------------------------- profile index
