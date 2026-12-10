@@ -421,10 +421,9 @@ def test_steady_state_cases_open_on_resumo_permanente_with_dados_only(window, tm
     model = ws.summary.details.model
     qtbot.waitUntil(lambda: model.rowCount() == 3, timeout=5000)  # two columns and the volume line
     assert model.data(model.index(2, 0)).startswith("Volume de liquido") and model.data(model.index(2, 2)) == "m3"
-    assert [k for _sp, k in workspace_panes(ws)] == ["cases", "details"]  # no timeline, no chart, no options
-    assert ws.top.panes["timeline"].isHidden() and not ws.top.panes["timeline"].rail.isVisible()
-    ws.show_view("trends")  # the timeline comes back with the views that have time
-    assert not ws.top.panes["timeline"].isHidden()
+    assert [k for _sp, k in workspace_panes(ws)] == ["timeline", "cases", "details"]  # no chart, no options
+    assert not ws.top.panes["timeline"].isHidden()  # the timeline stays
+    ws.show_view("trends")
     ws.add_folders([_write_results(tmp_path / "transiente")])
     assert ws.current_view() == "trends"  # chosen by hand: kept while a transient case joins
     ws.show_view("summary")

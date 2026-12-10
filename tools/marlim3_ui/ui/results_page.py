@@ -379,7 +379,6 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
     def _view_changed(self, _i: int) -> None:
         if self.tabs.currentWidget() is not self.profiles:
             self.timeline.canvas.set_cursor(None)  # the instant mark belongs to Perfis
-        _timeline_in_view(self, self.tabs.currentWidget() is not self.summary)
         self.update_views()
         self.viewChanged.emit(self.current_view())
 
@@ -607,18 +606,6 @@ def _default_view(ws: ResultsWorkspace) -> bool:
     return True
 
 
-def _timeline_in_view(ws: ResultsWorkspace, on: bool) -> None:
-    """Resumo permanente has no time: its timeline pane goes away (its state is kept for the other views)."""
-    panel = ws.top.panes["timeline"]
-    if on:
-        ws.top.out_of_view.discard("timeline")
-        panel.setVisible(not panel.collapsed)
-    else:
-        ws.top.out_of_view.add("timeline")
-        panel.hide()
-    ws.top.place_reveals()
-
-
 def _tool_state(ws: ResultsWorkspace) -> None:
     """Marlim3 → TPL/PPL runs one conversion at a time: the button waits, Cancelar shows."""
     busy = ws.svc.tplppl_busy
@@ -629,8 +616,9 @@ def _tool_state(ws: ResultsWorkspace) -> None:
 def workspace_panes(ws: ResultsWorkspace) -> list[PaneRef]:
     """What ▥ offers in a Resultados tab: the timeline, Pastas / casos and the panes of the view shown."""
     view = ws.tabs.currentWidget()
-    if isinstance(view, SummaryResultsView):  # steady state: no timeline, no chart
-        return [(ws.split, "cases")] + ([(view.stack, "details")] if ws.views.currentWidget() is ws.tabs else [])
+    if isinstance(view, SummaryResultsView):  # steady state: no chart, no chart options
+        return [(ws.top, "timeline"), (ws.split, "cases")] + (
+            [(view.stack, "details")] if ws.views.currentWidget() is ws.tabs else [])
     out: list[PaneRef] = [(ws.top, "timeline"), (ws.split, "cases")]
     if isinstance(view, _ChartTab) and ws.views.currentWidget() is ws.tabs:
         out += [(view.stack, k) for k in view.stack.panes]
@@ -1669,8 +1657,9 @@ class ProfilesView(_ChartTab):
 
 
 class SummaryResultsView(Retranslatable, QWidget):
-    """Resumo permanente: one pane, Dados, with everything in the file: its header, the table (one
-    variable per row) and the "name = value unit" lines below it. No chart, so no chart options."""
+    """Resumo permanente: one pane, Dados (beside Pastas and under the timeline), with everything in the
+    file: its header, the table (one variable per row) and the "name = value unit" lines below it. No
+    chart, so no chart options."""
 
     def __init__(self, page: ResultsWorkspace):
         super().__init__()
