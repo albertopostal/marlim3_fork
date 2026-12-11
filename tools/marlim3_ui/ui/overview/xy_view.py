@@ -17,12 +17,12 @@ import pyqtgraph as pg
 from dataclasses import dataclass
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QGraphicsObject, QLabel, QToolTip, QVBoxLayout, QWidget
 
 from ..live import Retranslatable, Themed
-from ...core import ambient, equipment, geometry
+from ...core import ambient, equipment, geometry, output
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
 from ...core.icon_layout import ICON_SIZE, layout
@@ -154,6 +154,60 @@ class AccessoryIcon(QGraphicsObject):
             self._on_click(self.accessory.pointer, ev.double())
 
 
+class TrendMark(AccessoryIcon):
+    """A trend point (``tendP``/``tendS``): a small chart card in the line's colour, production solid,
+    service dashed, so it reads apart from the equipment symbols."""
+
+    def paint(self, painter: QPainter, _option, _widget=None) -> None:
+        t = tokens()
+        production = self.accessory.line == geometry.PRODUCTION
+        h = ICON_SIZE / 2 - 3
+        rect = QRectF(-h, -h, 2 * h, 2 * h)
+        paint_trend_card(painter, rect, QColor(t.production if production else t.service), not production)
+        if self.selected:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(t.accent), 2.2))
+            painter.drawRoundedRect(rect.adjusted(-3, -3, 3, 3), 6, 6)
+
+
+def paint_trend_card(painter: QPainter, rect: QRectF, color: QColor, dashed: bool, width: float = 2.0) -> None:
+    """The trend-point card: a rounded square with a small trend line, in ``color``."""
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(color, width)
+    if dashed:
+        pen.setStyle(Qt.PenStyle.DashLine)
+    painter.setPen(pen)
+    painter.setBrush(QColor(255, 255, 255, 240))
+    painter.drawRoundedRect(rect, rect.width() * 0.22, rect.width() * 0.22)
+    pulse = QPainterPath()  # flat, a peak, a dip, flat
+    w = rect.width()
+    pts = [(0.12, 0.6), (0.34, 0.6), (0.46, 0.22), (0.6, 0.8), (0.7, 0.5), (0.88, 0.5)]
+    pulse.moveTo(rect.left() + pts[0][0] * w, rect.top() + pts[0][1] * w)
+    for fx, fy in pts[1:]:
+        pulse.lineTo(rect.left() + fx * w, rect.top() + fy * w)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(QPen(color, width * 0.9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                        Qt.PenJoinStyle.RoundJoin))
+    painter.drawPath(pulse)
+
+
+def trend_marks_icon() -> QIcon:
+    """The XY toggle's icon: a production card (solid) over a service card (dashed), in the line colours."""
+    t = tokens()
+    ico = QIcon()
+    for size in (16, 20, 24, 32, 48):
+        pm = QPixmap(size, size)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        s = size * 0.62
+        w = max(1.2, size / 14)
+        paint_trend_card(p, QRectF(size - s - w / 2, size - s - w / 2, s, s), QColor(t.service), True, w)
+        paint_trend_card(p, QRectF(w / 2, w / 2, s, s), QColor(t.production), False, w)
+        p.end()
+        ico.addPixmap(pm)
+    return ico
+
+
 @dataclass
 class XYOptions:
     """Full XY controls (spec §6.2); the Overview uses the defaults."""
@@ -167,6 +221,7 @@ class XYOptions:
     cell_bounds: bool = False
     equal_scale: bool = False
     color: str = "line"  # line | section | temperature | roughness | diameter
+    trends: bool = False  # the trend points (tendP, tendS) as marks on their lines
 
 
 MAX_CELL_MARKS = 20_000
@@ -458,8 +513,10 @@ class XYPanel(Retranslatable, Themed, Panel):
             self.issues.show()
         if not self._curves:
             self._show_message(tr("xy.unavailable"))
-        for a in accessories:
-            icon = AccessoryIcon(a, self._icon_clicked)
+        marks = output.trend_marks(value, prod if o.show_production else None,
+                                   serv if o.show_service else None) if o.trends else []
+        for a in accessories + marks:
+            icon = (TrendMark if a.key in output.TRENDS.values() else AccessoryIcon)(a, self._icon_clicked)
             self.plot.addItem(icon, ignoreBounds=True)
             self.icons.append(icon)
         if self._needs_autorange and self._curves:

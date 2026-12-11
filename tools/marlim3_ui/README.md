@@ -92,7 +92,8 @@ Other behaviour:
 
 Each model opens in its own tab on **Flowline** (*Tramo*). The views sit in the tab strip: **Flowline**,
 **Steady state** (*Permanente*), **Table** (*Tabela*), **Summary** (*Resumo*), **Text** (*Texto*),
-**Cross-sections** (*Seções transversais*) and **Fluids** (*Fluidos*), then ▥ and ⋯ (sort by the schema,
+**Cross-sections** (*Seções transversais*), **Fluids** (*Fluidos*), **Output** (*Saída*) and
+**Transients** (*Transientes*), then ▥ and ⋯ (sort by the schema,
 open in an external editor, show in folder, copy path).
 
 The **Timeline** (*Linha do tempo*) runs along the top of every view: each change of the model over
@@ -110,12 +111,17 @@ reached; afterwards it reads *Last run completed in …* with the run's duration
 | *Table: the editing table at full size.* | *Text: the JSON with its own tree, folding and find/replace.* |
 | ![Cross-sections view](docs/screenshots/light-sections.png) | ![Summary view](docs/screenshots/light-summary.png) |
 | *Cross-sections: layers drawn to scale, U and TEC.* | *Summary: cards per line, equipment by position, elevation sparkline.* |
+| ![Output view](docs/screenshots/light-output.png) | ![Transients view](docs/screenshots/light-transients.png) |
+| *Output: profile instants from a sampling plan, profile and trend variables, trend points.* | *Transients: every input that changes over time, one chart per unit.* |
 
 - **Flowline**: on the left the **XY** chart (projections, colouring, cell boundaries, PNG/SVG export) over
   the **Environmental conditions and walls** chart; on the right the **Tree** (*Árvore*) and **Editing**
   (*Edição*) side by side, with the **Contextual help** (*Ajuda Contextual*) below. A click on an XY symbol
   selects it in Tree and Editing; a double click opens it in Editing. Below 1200 px the two columns become
   tabs.
+- The XY toolbar's **trend points** toggle (two small chart cards, production blue and solid, service
+  amber and dashed) draws each active `tendP` / `tendS` point on its line, at the cell the engine
+  records; hovering shows its label, measured length, dt and variables, a click selects it.
 - **Editing** shows units beside names, a warning icon on values the schema rejects, the label of the item
   an id refers to (`3 · Cement`), and **values equal to the schema default in italic** (the tooltip says
   so). Right-click › *Restore default value* writes the default.
@@ -128,6 +134,19 @@ reached; afterwards it reads *Last run completed in …* with the run's duration
   **Boundary conditions**: every pressure, temperature and flow rate of the separator, IPRs, gas
   injection, sources and injector in one table, filtered by kind, edited in place or several at once
   (= value, + value, × factor). Every change is one undo step. Rules in `core/steady.py`.
+- **Output**: two panes. **Profiles**: the instants of `perfilProducao.tempo` and `perfilServico.tempo`
+  from a sampling plan, rows of *From (s)* and *Every (s)*, so the rate can change over time (read back
+  from the model, or 600 s proposed for a transient model without one); a preview of the instants and
+  *Generate tempo* writes them to one or both; below, the variables of each profile as check lists with
+  a filter and *All* / *None*. **Trends**: the `tendP` or `tendS` points in a table (active, label,
+  measured length, dt, edited in place), *Add point*, *Spread points…* (N points evenly along the line,
+  with the selected point's variables and dt) and *Remove*; the check list beside it sets the variables of
+  every selected point at once. Rules in `core/output.py`.
+- **Transients**: a tree of only what changes over simulated time (object › variable, with its unit;
+  check boxes choose what is drawn, a double click opens the object in Table) beside stacked charts, one
+  per unit, the series of that unit together, time axes linked, each carried at its last value to
+  `tempoFinal`. Schedules with a `tempo` list and paired keys (`tempoPressaoEstatica` with
+  `pressaoEstatica`) are read. Rules in `core/transients.py`.
 - **Fluids**: one row per fluid object, edited in place; the fluid options of `configuracaoInicial` (PVT
   file first); where each fluid is used, as the engine reads it. Rules in `core/fluids.py`.
 - **Table**, **Text**, **Summary**, **Cross-sections**: Editing at full size (paging, block copy/paste

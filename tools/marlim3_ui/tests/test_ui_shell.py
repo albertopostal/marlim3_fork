@@ -328,7 +328,7 @@ def test_document_layout_explorer_views_inspector(window, models):
     tab = window.open_path(models[0])
     assert tab.current_view() == "overview"
     assert tab.panel_visible("explorer") and tab.panel_visible("inspector")
-    assert list(tab.view_buttons) == ["overview", "steady", "table", "summary", "text", "sections", "fluids"]
+    assert list(tab.view_buttons) == ["overview", "steady", "table", "summary", "text", "sections", "fluids", "output", "transients"]
     for name in tab.view_buttons:
         tab.show_view(name)
         assert tab.views.currentWidget() is tab.view(name) and tab.view_buttons[name].isChecked()

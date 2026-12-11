@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
@@ -14,11 +14,11 @@ from ..live import Retranslatable, Themed
 from ...core import ambient, geometry
 from ...core.i18n import tr
 from ..charts import MultiAxisPlot, series_color
-from ..overview.xy_view import XYOptions, XYPanel
+from ..overview.xy_view import XYOptions, XYPanel, trend_marks_icon
 from ..plotting import save_image_dialog, submenu
 from ..components.icon_label import IconLabel
 from ..components.multi_select import MultiSelect
-from ..widgets import FlowLayout, LazyRefresh, Panel, PaneSplitter, icon_button
+from ..widgets import FlowLayout, LazyRefresh, Panel, PaneSplitter, ghost_button, icon_button
 
 
 
@@ -143,11 +143,15 @@ class FullXYView(Retranslatable, Themed, QWidget):
         self.more_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.more_btn.setMenu(self.more_menu)
         self.export_btn = icon_button("image", tr("export.image"))
+        self.trends_btn = ghost_button("", tr("xy.trends"))  # the trend points (tendP, tendS) on the lines
+        self.trends_btn.setCheckable(True)
+        self.trends_btn.setIcon(trend_marks_icon())
+        self.trends_btn.setIconSize(QSize(18, 18))
         tools = QWidget()
         tl = QHBoxLayout(tools)
         tl.setContentsMargins(0, 0, 0, 0)
         tl.setSpacing(2)
-        for w in (self.fit_btn, self.more_btn, self.export_btn):
+        for w in (self.trends_btn, self.fit_btn, self.more_btn, self.export_btn):
             tl.addWidget(w)
         self.projection_label, self.color_label = QLabel(tr("xy.projection")), QLabel(tr("xy.colorBy"))
         for w in (self.prod_cb, self.serv_cb, _pair(self.projection_label, self.projection), self.xref,
@@ -163,7 +167,7 @@ class FullXYView(Retranslatable, Themed, QWidget):
         self.split.add_pane("xy", self.xy, 3)
         self.split.add_pane("ambient", self.ambient, 2)
         lay.addWidget(self.split, 1)
-        for w in (self.prod_cb, self.serv_cb, self.mirror_cb, self.cells_cb, self.equal_cb):
+        for w in (self.prod_cb, self.serv_cb, self.mirror_cb, self.cells_cb, self.equal_cb, self.trends_btn):
             w.toggled.connect(self._changed)  # check boxes and the ⋯ menu's checkable actions alike
         for w in (self.projection, self.color):
             w.currentIndexChanged.connect(self._changed)
@@ -195,12 +199,13 @@ class FullXYView(Retranslatable, Themed, QWidget):
                 combo.setItemText(i, tr(prefix + combo.itemData(i)))
         for action, key in ((self.mirror_cb, "xy.mirror"), (self.cells_cb, "xy.cells"), (self.equal_cb, "xy.equal")):
             action.setText(tr(key))
-        for button, key in ((self.fit_btn, "xy.menu.fit"), (self.more_btn, "xy.more"),
+        for button, key in ((self.trends_btn, "xy.trends"), (self.fit_btn, "xy.menu.fit"), (self.more_btn, "xy.more"),
                             (self.export_btn, "export.image")):
             button.setToolTip(tr(key))
             button.setAccessibleName(tr(key))
 
     def apply_theme(self) -> None:
+        self.trends_btn.setIcon(trend_marks_icon())  # the line colours of the new theme
         self.ambient.rebuild()  # the charts restyle themselves; the curves follow the new colours
 
     def _changed(self, *_a) -> None:
@@ -211,7 +216,8 @@ class FullXYView(Retranslatable, Themed, QWidget):
             self.options, show_production=self.prod_cb.isChecked(), show_service=self.serv_cb.isChecked(),
             projection=self.projection.currentData(), xref=self.xref.value(), yref=self.yref.value(),
             mirror_service=self.mirror_cb.isChecked(), cell_bounds=self.cells_cb.isChecked(),
-            equal_scale=self.equal_cb.isChecked(), color=self.color.currentData())
+            equal_scale=self.equal_cb.isChecked(), color=self.color.currentData(),
+            trends=self.trends_btn.isChecked())
         self.xy.color_note = ""
         self.xy.set_options(self.options)
         self.ambient.rebuild()

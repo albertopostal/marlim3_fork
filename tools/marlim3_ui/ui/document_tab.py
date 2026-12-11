@@ -46,7 +46,9 @@ from .document_parts import (  # noqa: F401 - VIEW_KEYS, DEFAULT_SIZES and revea
 from .edit.text_view import TextView
 from .edit.fluids_view import FluidsView
 from .edit.timeline import TimelineBar, with_timeline
+from .edit.output_view import OutputView
 from .edit.steady_view import SteadyView
+from .edit.transients_view import TransientsView
 from .edit.views import SectionsView, SummaryView
 from .edit.xy_full import FullXYView
 from .inspector import InspectorPanel
@@ -189,6 +191,9 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.table_view = _Slot()
         self.steady = SteadyView(self.docs)  # Tramo's XY moves into it while it is shown
         self.overview_sizes: list[int] = []
+        self.output = OutputView(self.docs)  # Saída: profiles and trends
+        self.transients = TransientsView(self.docs, self.open_table)  # Transientes: inputs over time
+        self.output_split, self.transients_split = self.output.split, self.transients.split
         self.summary = SummaryView(self.docs, self.open_table)
         self.text = TextView(self.docs)
         self.sections = SectionsView(self.docs, self.open_table)
@@ -218,7 +223,8 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.xy_split = self.xy.split
         self.memory = LayoutMemory(self, {"top": self.top, "overview": self.overview.split, "xy": self.xy.split,
                                           "work": self.work, "work_top": self.work_top, "text": self.text_split,
-                                          "steady": self.steady.split,
+                                          "steady": self.steady.split, "output": self.output_split,
+                                          "transients": self.transients_split,
                                           "fluids_main": self.fluids_main, "fluids_split": self.fluids_split})
         self.memory.restore()
         self.overview.retranslate()

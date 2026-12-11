@@ -79,6 +79,10 @@ def _screens(window, model: Path, results: Path | None = None) -> list[tuple[str
         open_model()
         view("overview")()
 
+    def xy_trends():
+        view("overview")()
+        window.current_tab().xy.trends_btn.setChecked(True)
+
     def library():
         window.set_bottom_visible(False)
         window.show_page("library")
@@ -116,6 +120,9 @@ def _screens(window, model: Path, results: Path | None = None) -> list[tuple[str
         ("sections", view("sections")),
         ("steady", view("steady")),
         ("fluids", view("fluids")),
+        ("output", view("output")),
+        ("transients", view("transients")),
+        ("xy-trends", xy_trends),
         ("problems", problems),
         ("simulation-model", page("simulation")),
         ("results-model", page("results")),

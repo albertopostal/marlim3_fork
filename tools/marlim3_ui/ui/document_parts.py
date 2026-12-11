@@ -21,13 +21,13 @@ from ..core.i18n import tr
 from .overview.responsive import NARROW
 from .widgets import PaneSplitter, PanesButton, icon_button
 
-VIEWS = ("overview", "steady", "table", "summary", "text", "sections", "fluids")
+VIEWS = ("overview", "steady", "table", "summary", "text", "sections", "fluids", "output", "transients")
 VIEW_KEYS = {"overview": "app.tab.overview", "steady": "edit.tab.steady", "table": "edit.tab.table",
              "summary": "edit.tab.summary", "text": "edit.tab.text", "sections": "edit.tab.sections",
-             "fluids": "edit.tab.fluids"}
+             "fluids": "edit.tab.fluids", "output": "edit.tab.output", "transients": "edit.tab.transients"}
 PANEL_KEYS = {"explorer": ("work_top", "tree"), "inspector": ("work", "help")}  # toggle name -> splitter, pane
 DEFAULT_SIZES = {"top": [36, 900], "overview": [620, 820], "xy": [520, 320], "work": [560, 260], "work_top": [300, 480],
-                 "steady": [620, 820], "text": [280, 900],
+                 "steady": [620, 820], "text": [280, 900], "output": [600, 700], "transients": [300, 900],
                  "fluids_main": [420, 260], "fluids_split": [900, 380]}
 # Panes the ▥ button offers per view: (splitter attribute, pane key); the timeline is above every view
 TIMELINE = ("top", "timeline")
@@ -40,6 +40,8 @@ VIEW_PANES = {
     "text": (TIMELINE, ("text_split", "tree")),
     "sections": (TIMELINE,),
     "fluids": (TIMELINE, ("fluids_main", "fluids"), ("fluids_split", "options"), ("fluids_main", "usage")),
+    "output": (TIMELINE, ("output_split", "profiles"), ("output_split", "trends")),
+    "transients": (TIMELINE, ("transients_split", "nav"), ("transients_split", "charts")),
 }
 
 
