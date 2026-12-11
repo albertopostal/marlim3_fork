@@ -82,6 +82,8 @@ RESULTS_RECENT = Key("results/recentFolders", list, (),
 RESULTS_DISPLAY = Key("results/display", str, "same", RESULT_DISPLAYS)
 ASSOCIATION_OFFERED = Key("association/offered", bool, False, doc="the .mr3 association was offered once")
 HIGH_CONTRAST = Key("ui/highContrast", bool, False, doc="high-contrast colours even when the system does not ask")
+LIBRARY_FOLDER = Key("library/folder", str, "", doc="Biblioteca folder; empty: Documents/Marlim3/Biblioteca")
+LIBRARY_MODELS = Key("library/modelsFolder", str, "", doc="where Biblioteca last looked for models to apply to")
 UPDATE_CHECK = Key("updates/check", bool, False, doc="look for a newer release on GitHub at startup (off by default)")
 
 PANEL_VISIBLE = Family("layout/{}", bool, True, "a document panel shown (View menu)")

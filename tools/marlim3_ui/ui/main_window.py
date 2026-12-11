@@ -58,6 +58,7 @@ from .shell.tab_host import TabHost
 from .shell.window_rules import WindowRules
 from .simulation_page import SimulationPage
 from .generator_window import GeneratorWindow
+from .library_page import LibraryPage
 from .shell.case_strip import CaseStrip
 from .tools_page import ToolsPage
 from .widgets import Banner, BannerSlot
@@ -135,12 +136,13 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, Q
         self.simulation = SimulationPage(self.docs, self)
         self.results = ResultsPage(self.docs, self)  # Caso atual (the open model) and Múltiplos resultados
         self.generator = GeneratorWindow(self.docs, self)  # Casos and AP / VFP
+        self.library = LibraryPage(self.docs, self)  # profiles applied to models (Temperatura, Velocidade)
         self.tools = ToolsPage(self.docs, self)
         self.preferences = PreferencesDialog(self.docs, self)
         self.settings_page = self.preferences.page
         self.pages = QStackedWidget()
         self._page_widgets = {"models": self.models, "simulation": self.simulation, "results": self.results,
-                              "generator": self.generator, "tools": self.tools}
+                              "generator": self.generator, "library": self.library, "tools": self.tools}
         for w in self._page_widgets.values():
             self.pages.addWidget(w)
         self.bottom = BottomPanel(self)

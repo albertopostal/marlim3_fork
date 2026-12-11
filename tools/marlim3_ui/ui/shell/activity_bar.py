@@ -15,6 +15,7 @@ PAGES = (
     ("simulation", "simulation", "app.tab.simulation"),
     ("results", "results", "app.tab.results"),
     ("generator", "generator", "app.tab.generator"),
+    ("library", "library", "app.tab.library"),
     ("tools", "tools", "app.tab.tools"),
 )
 SETTINGS_PAGE = ("settings", "preferences", "prefs.title")  # opens the Preferências dialog
