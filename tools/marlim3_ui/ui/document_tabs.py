@@ -120,7 +120,20 @@ class DocumentTabWidget(QTabWidget):
         if tab is not None:
             self._corner_lay.addWidget(tab.view_bar)
             tab.view_bar.show()
+        self.fit_view_bar()
+
+    TABS_ROOM = 240  # px kept for the tabs beside the view switcher
+
+    def fit_view_bar(self) -> None:
+        """The view switcher takes what the tabs leave: views that do not fit fold into its menu."""
+        tab = self._shown
+        if tab is not None and isValid(tab) and isValid(tab.view_bar):
+            tab.view_bar.fit(max(0, self.width() - self.TABS_ROOM))
         self.corner.adjustSize()
+
+    def resizeEvent(self, e) -> None:  # noqa: N802 - Qt API
+        super().resizeEvent(e)
+        self.fit_view_bar()
 
     def tabInserted(self, index: int) -> None:  # noqa: N802 - Qt API
         super().tabInserted(index)

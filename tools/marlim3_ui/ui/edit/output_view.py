@@ -475,6 +475,8 @@ class OutputView(Retranslatable, LazyRefresh, QWidget):
         self.split = PaneSplitter(Qt.Orientation.Horizontal)
         self.split.add_pane("profiles", self.profiles, 1)
         self.split.add_pane("trends", self.trends, 1)
+        for pane in (self.profiles, self.trends):  # a small window scrolls the panes instead of growing
+            pane.make_scrollable()
         self.empty = QLabel(objectName="muted", alignment=Qt.AlignmentFlag.AlignCenter, wordWrap=True)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 8, 0, 0)

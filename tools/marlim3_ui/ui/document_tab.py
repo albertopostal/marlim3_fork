@@ -276,6 +276,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         place_xy(self, name)
         self.views.setCurrentIndex(index)
         self.view_buttons[name].setChecked(True)
+        self.view_bar.refit()
         if name == "text":
             self.text.reveal(self.docs.selection)
         if hasattr(self, "tramo"):

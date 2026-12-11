@@ -68,6 +68,16 @@ class ViewBar(QWidget):
             self.group.addButton(b, i)
             self.buttons[name] = b
             bl.addWidget(b)
+        # views that do not fit beside the tabs fold into this menu (the window still fits 1280 px)
+        self.overflow_btn = icon_button("menu", tr("doc.moreViews"))
+        self.overflow_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.overflow_menu = QMenu(self.overflow_btn)
+        self.overflow_menu.aboutToShow.connect(self.fill_overflow)
+        self.overflow_btn.setMenu(self.overflow_menu)
+        self.overflow_btn.hide()
+        bl.addWidget(self.overflow_btn)
+        self.folded: list[str] = []
+        self.fit_width = 0  # the width last given by the tab strip (0: everything shown)
         bl.addSpacing(8)
         self.panels_btn = PanesButton(self.panes, before_hide=lambda: self.tab.docs.flush())  # drafts first
         self.panels_menu = self.panels_btn.menu_
@@ -79,6 +89,47 @@ class ViewBar(QWidget):
         self.more_menu.aboutToShow.connect(self.fill_more)
         self.more_btn.setMenu(self.more_menu)
         bl.addWidget(self.more_btn)
+
+    def fit(self, width: int) -> None:
+        """Show the views from the first while the bar stays within ``width``; the rest go to the menu.
+        The current view is always shown."""
+        self.fit_width = width
+        current = self.tab.current_view() if hasattr(self.tab, "views") else None
+        widths = {n: b.sizeHint().width() for n, b in self.buttons.items()}
+        fixed = sum(w.sizeHint().width() for w in (self.panels_btn, self.more_btn)) + 40
+        room = width - fixed - self.overflow_btn.sizeHint().width()
+        folded: list[str] = []
+        used = widths.get(current, 0) if current else 0
+        for name in VIEWS:
+            if name == current:
+                continue
+            if used + widths[name] <= room:
+                used += widths[name]
+            else:
+                folded.append(name)
+        if sum(widths.values()) + fixed <= width:
+            folded = []
+        self.folded = folded
+        for name, b in self.buttons.items():
+            b.setVisible(name not in folded)
+        self.overflow_btn.setVisible(bool(folded))
+
+    def refit(self) -> None:
+        """After a view change: the current view must be among the buttons shown."""
+        if self.fit_width:
+            self.fit(self.fit_width)
+
+    def fill_overflow(self) -> None:
+        self.overflow_menu.clear()
+        for name in self.folded:
+            self.overflow_menu.addAction(tr(VIEW_KEYS[name]), lambda n=name: self.tab.show_view(n))
+
+    def minimumSizeHint(self):  # noqa: N802 - Qt API
+        hint = super().minimumSizeHint()
+        first = self.buttons[VIEWS[0]].sizeHint().width()
+        small = first + sum(w.sizeHint().width() for w in (self.overflow_btn, self.panels_btn, self.more_btn)) + 40
+        hint.setWidth(min(hint.width(), small))
+        return hint
 
     def panes(self, view: str | None = None) -> list[tuple[PaneSplitter, str]]:
         """The (splitter, pane key) pairs ▥ offers in ``view`` (the current one by default)."""
@@ -103,6 +154,8 @@ class ViewBar(QWidget):
         for name, b in self.buttons.items():
             b.setText(tr(VIEW_KEYS[name]))
         self.panels_btn.retranslate()
+        self.overflow_btn.setToolTip(tr("doc.moreViews"))
+        self.overflow_btn.setAccessibleName(tr("doc.moreViews"))
         self.more_btn.setToolTip(tr("doc.more"))
         self.more_btn.setAccessibleName(tr("doc.more"))
 

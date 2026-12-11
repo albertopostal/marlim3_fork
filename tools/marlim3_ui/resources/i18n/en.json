@@ -181,6 +181,7 @@
   "doc.copyPath": "Copy path",
   "doc.gotoText": "Go to Text",
   "doc.more": "More actions",
+  "doc.moreViews": "More views",
   "doc.nullsRemoved": "{count} key(s) with a null value removed on opening: {keys}. Save to keep it (Ctrl+Z undoes it).",
   "doc.openExternal": "Open in external editor",
   "doc.openExternal.unsaved": "The external editor shows the saved file; there are unsaved changes here.",

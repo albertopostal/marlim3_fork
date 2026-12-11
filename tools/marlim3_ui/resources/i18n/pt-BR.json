@@ -181,6 +181,7 @@
   "doc.copyPath": "Copiar caminho",
   "doc.gotoText": "Ir para o Texto",
   "doc.more": "Mais ações",
+  "doc.moreViews": "Mais vistas",
   "doc.nullsRemoved": "{count} chave(s) com valor null removida(s) ao abrir: {keys}. Salve para gravar (Ctrl+Z desfaz).",
   "doc.openExternal": "Abrir no editor externo",
   "doc.openExternal.unsaved": "O editor externo mostra o arquivo salvo; há alterações não salvas aqui.",
