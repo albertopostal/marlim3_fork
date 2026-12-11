@@ -1,4 +1,4 @@
-"""Case generator (spec §10): planning, names, sequences, key/value matching, generation.
+"""Case generator: planning, names, sequences, key/value matching, generation.
 
 The preview and the generation share :func:`plan`, so names and combinations
 shown are exactly those generated. The base model is never modified or run.

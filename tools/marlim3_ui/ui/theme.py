@@ -48,7 +48,6 @@ from .design.tokens import (  # noqa: F401 - re-exported: the rest of the UI imp
 log = logging.getLogger(__name__)
 
 
-
 class ThemeState(QObject):
     """The theme in force: one per application (``context().theme``), since it mirrors the
     application's stylesheet. ``changed`` fires after the theme was re-applied because the

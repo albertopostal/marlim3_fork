@@ -1,4 +1,4 @@
-"""Result folders: destination rule, DAT discovery and status (spec §4.3, §7.1, §8.1).
+"""Result folders: destination rule, DAT discovery and status.
 
 Partial results are never mistaken for success: without a manifest that
 confirms completion, DAT files only mean "results exist, completion not
@@ -38,6 +38,8 @@ def event_duration(folder: Path | str) -> float | None:
         return float(m.group(1).replace(",", "."))
     except ValueError:
         return None
+
+
 _MAX_SCAN_ENTRIES = 20_000
 
 JOB_STATES = ("queued", "preparing", "running", "stopping", "completed", "failed", "cancelled")

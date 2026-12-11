@@ -1,4 +1,4 @@
-"""JSON tree (spec §4.4, §5.2): filter, root, collapse all, reveal by pointer."""
+"""JSON tree: filter, root, collapse all, reveal by pointer."""
 
 from __future__ import annotations
 

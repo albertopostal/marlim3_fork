@@ -1,4 +1,4 @@
-"""Table of the selected node (spec §5.3, Overview variant §4.4)."""
+"""Table of the selected node."""
 
 from __future__ import annotations
 
@@ -491,7 +491,7 @@ class TablePanel(Retranslatable, Panel):
         pager.addWidget(self.next_btn)
         lay.addLayout(pager)
 
-        # The help card stays outside the table scroll area (spec §5.5).
+        # The help card stays outside the table scroll area.
         self.help = HelpCard()
         self.help.setVisible(compact_help)  # Edição shows the full help table instead
         lay.addWidget(self.help)

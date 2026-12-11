@@ -1,4 +1,4 @@
-"""Ajuda Contextual: the help for the selected property and the schema property list (spec §5.5).
+"""Ajuda Contextual: the help for the selected property and the schema property list.
 
 Sits under Árvore and Edição (Tramo and Tabela): the card of the selected
 property on the left, the property table (with descriptions) on the right.

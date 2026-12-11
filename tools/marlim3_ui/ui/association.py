@@ -1,4 +1,4 @@
-"""Optional ``.mr3`` file association (spec §2.2, A02).
+"""Optional ``.mr3`` file association.
 
 Offered once; applied only with consent; other associations (``.json``
 included) are never touched. Declining is remembered and never asked again.

@@ -1,4 +1,4 @@
-"""Cell presentation: values shown without their outer brackets (spec §3.3).
+"""Cell presentation: values shown without their outer brackets.
 
 What is shown is never what is stored: ``[100]`` shows as ``100`` but stays a
 list on disk. Only the outermost brackets are removed; inner structure,

@@ -95,7 +95,7 @@ def test_the_app_layer_imports_no_widgets():
     assert not found, "\n".join(found)
 
 
-MAX_METHODS = 25  # MODERNIZATION_PLAN.md, Phase 4: a class that needs more is doing two jobs
+MAX_METHODS = 25  # a class that needs more is doing two jobs
 
 
 def test_no_ui_class_has_more_than_25_methods():

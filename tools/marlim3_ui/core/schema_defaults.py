@@ -1,4 +1,4 @@
-"""Initial values from the schema for "Adicionar chave/objeto" (spec §5.2).
+"""Initial values from the schema for "Adicionar chave/objeto".
 
 Priority: ``default``, then ``const``, then the first ``enum``. Otherwise
 objects get their required and defaulted properties (recursively), lists get

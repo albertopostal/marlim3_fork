@@ -1,6 +1,6 @@
 """Core of the PySide6 interface (``marlim3_ui.core``): no Qt, no engine needed.
 
-Test names cite the acceptance IDs of ESPECIFICACAO-FUNCIONAL-0.1.29 §15.
+Test names carry the acceptance IDs (A01…A48) of the interface's original functional specification.
 """
 
 from __future__ import annotations
@@ -1001,7 +1001,6 @@ def test_writes_go_through_symbolic_links(tmp_path):
     link.symlink_to(real)
     jobs.write_json_atomic(link, {"x": 1})
     assert link.is_symlink() and '"x": 1' in real.read_text()
-
 
 
 def test_the_build_smoke_test_converts_with_the_bundled_converter():

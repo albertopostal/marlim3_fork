@@ -259,7 +259,7 @@ class ProfilesPane(Retranslatable, Panel):
             self.preview.setText(tr("out.profiles.noFinal"))
         else:
             shown = ", ".join(format_cell(t) for t in times[:8]) + (" … " + format_cell(times[-1]) if len(times) > 8
-                                                                     else "")
+                                                                    else "")
             self.preview.setText(tr("out.profiles.preview", count=len(times), times=shown))
         self.generate_btn.setEnabled(bool(times))
 
@@ -443,7 +443,7 @@ class TrendsPane(Retranslatable, Panel):
         if not ok:
             return False
         return write(self.docs, out.new_points(model, self.which(), out.distribute(length, count),
-                                              self._template(model)))
+                                               self._template(model)))
 
     def remove(self) -> bool:
         model = model_of(self.docs)

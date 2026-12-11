@@ -1,4 +1,4 @@
-"""Simulation runs (spec §7): single case or batch, one or more engines.
+"""Simulation runs: single case or batch, one or more engines.
 
 Pipeline: plan (pre-checks, no side effects) → user confirms replacement →
 start (queued; one slot per case × engine, bounded by the configured

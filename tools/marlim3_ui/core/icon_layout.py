@@ -1,4 +1,4 @@
-"""De-overlapping of fixed-size icons in screen space (spec §6.4).
+"""De-overlapping of fixed-size icons in screen space.
 
 An icon is drawn where its object is unless it would overlap an icon already placed by more
 than ``MAX_OVERLAP`` of a square's area. Only then is it pushed diagonally at 45° (right and up

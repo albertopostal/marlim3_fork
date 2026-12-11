@@ -390,9 +390,8 @@ class BannerSlot(QWidget):
         return False
 
 
-
 class HelpCard(Retranslatable, QFrame):
-    """Compact help for the selected object/cell (spec §5.5, Overview)."""
+    """Compact help for the selected object/cell."""
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)

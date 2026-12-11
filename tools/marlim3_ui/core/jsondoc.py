@@ -280,7 +280,7 @@ def apply_edits(text: str, edits: list[TextEdit]) -> str:
             raise EditError("Overlapping edits")
     out = text
     for e in reversed(ordered):
-        out = out[: e.start] + e.text + out[e.end :]
+        out = out[:e.start] + e.text + out[e.end:]
     return out
 
 
@@ -293,7 +293,7 @@ def _line_indent(text: str, pos: int) -> str:
 def _separator(text: str, container: Node, first_start: int | None) -> str:
     """Whitespace style used between elements of ``container``."""
     if first_start is not None:
-        between = text[container.start + 1 : first_start]
+        between = text[container.start + 1:first_start]
         if "\n" in between:
             return "\n" + between.rsplit("\n", 1)[1]
         return " "

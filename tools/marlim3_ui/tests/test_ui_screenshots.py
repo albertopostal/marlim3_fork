@@ -38,7 +38,7 @@ def test_screens_are_saved_with_a_manifest(app, tmp_path):
     manifest = screenshots.capture(out, themes=["light"], size=(1280, 800),
                                    only={"start", "tramo", "error-dialog"}, settle=0.2)
     assert sorted(p.name for p in out.glob("*.png")) == ["light-error-dialog.png", "light-start.png",
-                                                          "light-tramo.png"]
+                                                         "light-tramo.png"]
     start = QImage(str(out / "light-start.png"))
     assert (start.width(), start.height()) == (1280, 800)
     saved = json.loads((out / "manifest.json").read_text(encoding="utf-8"))

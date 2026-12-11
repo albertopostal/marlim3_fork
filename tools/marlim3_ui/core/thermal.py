@@ -1,4 +1,4 @@
-"""Steady radial wall conduction of a cross-section (spec §5.4).
+"""Steady radial wall conduction of a cross-section.
 
     S   = Σ ln(ro/ri) / k
     U   = 1 / (r_inner · S)

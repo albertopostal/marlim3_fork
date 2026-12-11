@@ -1,4 +1,4 @@
-"""Gerador de casos (spec §10), laid out as input → options → output → run.
+"""Gerador de casos, laid out as input → options → output → run.
 
 ::
 

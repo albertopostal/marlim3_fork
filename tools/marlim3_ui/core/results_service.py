@@ -1,4 +1,4 @@
-"""Results area services (spec §8): case folders, trend positions, profile instants, cache.
+"""Results area services: case folders, trend positions, profile instants, cache.
 
 A *case* is a real folder that directly contains recognized DAT files.
 Adding folders keeps previous sets; refreshing a folder replaces its
@@ -50,7 +50,7 @@ class CaseFolder:
 
 
 class ResultSet:
-    """Ordered, de-duplicated set of case folders (spec §8, A29)."""
+    """Ordered, de-duplicated set of case folders."""
 
     def __init__(self) -> None:
         self.cases: list[CaseFolder] = []

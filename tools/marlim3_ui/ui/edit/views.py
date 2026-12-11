@@ -1,4 +1,4 @@
-"""Edição › Resumo, Seções transversais and Problemas (spec §5.4)."""
+"""Edição › Resumo, Seções transversais and Problemas."""
 
 from __future__ import annotations
 

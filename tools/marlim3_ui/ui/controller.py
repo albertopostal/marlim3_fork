@@ -1,7 +1,7 @@
 """Bridges the core document to the widgets.
 
 * ``flush()`` applies pending cell drafts; it runs before save, run, undo,
-  selection changes and row operations (spec §3.2).
+  selection changes and row operations.
 * Edits go through ``Editor`` with the current revision; rejections are
   reported, never silently dropped.
 * A file watcher reloads clean documents changed elsewhere and asks when

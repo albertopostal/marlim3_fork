@@ -1,4 +1,4 @@
-"""Simulação (spec §7): the engines to run with, Lote, Status das execuções and Logs.
+"""Simulação: the engines to run with, Lote, Status das execuções and Logs.
 
 ::
 

@@ -1,4 +1,4 @@
-"""Model summary for Edição › Resumo (spec §5.4) and the combined problem list."""
+"""Model summary for Edição › Resumo and the combined problem list."""
 
 from __future__ import annotations
 

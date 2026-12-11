@@ -112,7 +112,7 @@ LIGHT_TOKENS = Tokens(
     grid=_L["170"],
 )
 
-# High contrast (plan §2.9), when the operating system asks for it: text reaches 7:1 (WCAG AAA) and edges
+# High contrast, when the operating system asks for it: text reaches 7:1 (WCAG AAA) and edges
 # 4.5:1 on every background; the same names, so everything that reads the tokens follows.
 HIGH_CONTRAST = {  # primitives of the high-contrast sets, named by their hex value
     "000000": "#000000", "003c88": "#003c88", "0040a8": "#0040a8", "0a5a1c": "#0a5a1c", "121212": "#121212",

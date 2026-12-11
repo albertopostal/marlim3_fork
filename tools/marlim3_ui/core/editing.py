@@ -1,6 +1,6 @@
 """Structural edits on a ``Document`` (cells, blocks, rows).
 
-Rules (spec §3.2/§3.3/§5.3):
+Rules:
 
 * every write declares the expected revision;
 * a block either applies completely or not at all;
@@ -162,7 +162,7 @@ class Editor:
             raise EditRejected(tr("edit.missingNode", pointer=jp.display(array_pointer)))
         if arr.items:
             first = arr.items[0]
-            source = self.doc.text[first.start : first.end]
+            source = self.doc.text[first.start:first.end]
             last = arr.items[-1]
             source = reindent(source, self.doc.indent_of(first), self.doc.indent_of(last))
         elif array_pointer in self._row_templates:
@@ -183,7 +183,7 @@ class Editor:
             raise EditRejected(tr("edit.missingNode", pointer=jp.display(jp.child(array_pointer, index))))
         if len(items) == 1:
             item = items[0]
-            self._row_templates[array_pointer] = self.doc.text[item.start : item.end]
+            self._row_templates[array_pointer] = self.doc.text[item.start:item.end]
         return self.doc.apply([remove_item(self.doc.text, arr, index)], expected_revision)
 
     def _schema_item(self, array_pointer: str, arr: Node) -> str | None:
@@ -311,7 +311,7 @@ class Editor:
         chunks = [text[m.key_start:m.value.start] + self._sorted(text, m.value, props.get(m.key)) for m in members]
         seps = [text[members[i].value.end:members[i + 1].key_start] for i in range(len(members) - 1)]
         ranked = sorted(range(len(members)), key=lambda i: (members[i].key not in order,
-                                                          order.get(members[i].key, 0), i))
+                                                            order.get(members[i].key, 0), i))
         out = [text[node.start:members[0].key_start]]
         for pos, i in enumerate(ranked):
             out.append(chunks[i])

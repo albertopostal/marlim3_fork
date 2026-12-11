@@ -1,4 +1,4 @@
-"""Tramo › XY (spec §6.2, §6.4, §6.5): controls, projections, colouring, ambient chart, PNG/SVG."""
+"""Tramo › XY: controls, projections, colouring, ambient chart, PNG/SVG."""
 
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from ..plotting import save_image_dialog, submenu
 from ..components.icon_label import IconLabel
 from ..components.multi_select import MultiSelect
 from ..widgets import FlowLayout, LazyRefresh, Panel, PaneSplitter, ghost_button, icon_button
-
 
 
 def _pair(label: QLabel, field: QWidget) -> QWidget:

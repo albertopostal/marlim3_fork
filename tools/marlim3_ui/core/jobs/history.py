@@ -38,7 +38,6 @@ class Job:
         return cls(**known)
 
 
-
 class _Tail:
     """Bounded in-memory tail of a process stream (files keep everything)."""
 

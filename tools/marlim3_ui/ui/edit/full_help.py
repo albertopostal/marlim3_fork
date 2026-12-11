@@ -1,4 +1,4 @@
-"""Edição › full contextual help (spec §5.5).
+"""Edição › full contextual help.
 
 A documentation table generated from the local canonical schema (property,
 type, required, options, default, description, unit). The selected property

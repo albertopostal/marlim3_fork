@@ -69,7 +69,7 @@ class ViewBar(QWidget):
             self.buttons[name] = b
             bl.addWidget(b)
         bl.addSpacing(8)
-        self.panels_btn = PanesButton(self.panes, before_hide=lambda: self.tab.docs.flush())  # drafts first (§4.1)
+        self.panels_btn = PanesButton(self.panes, before_hide=lambda: self.tab.docs.flush())  # drafts first
         self.panels_menu = self.panels_btn.menu_
         bl.addWidget(self.panels_btn)
         bl.addSpacing(4)

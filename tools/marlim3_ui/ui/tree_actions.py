@@ -1,4 +1,4 @@
-"""Tree context menu (spec §5.2): schema additions, activate, copy/cut/paste, go to object."""
+"""Tree context menu: schema additions, activate, copy/cut/paste, go to object."""
 
 from __future__ import annotations
 

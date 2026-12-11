@@ -1,4 +1,4 @@
-"""Optional update check against the interface's GitHub releases (off by default, plan §3.11).
+"""Optional update check against the interface's GitHub releases (off by default).
 
 One HTTPS GET of the repository's recent releases, made only when the user turned the check on; nothing is
 downloaded or installed, and nothing is sent but the request itself. The interface is released under its own
@@ -12,7 +12,7 @@ import re
 import urllib.request
 from dataclasses import dataclass
 
-RELEASES_API = "https://api.github.com/repos/albertopostal/marlim3_fork/releases?per_page=30"
+RELEASES_API = "https://api.github.com/repos/petrobras/marlim3/releases?per_page=30"
 TAG_PREFIX = "ui-v"
 TIMEOUT_SECONDS = 10
 

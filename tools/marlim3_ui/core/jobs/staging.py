@@ -19,7 +19,8 @@ if TYPE_CHECKING:
     from .plan import RunPlan
 
 RESULT_RE = re.compile(
-    r"^(?:.*\.(?:dat|ppl|tpl|snp)|simulacao\.log|resultado\.log|execution_log(?:\.txt)?|stdout\.log|stderr\.log|.*(?:event|evento).*\.log)$",
+    r"^(?:.*\.(?:dat|ppl|tpl|snp)|simulacao\.log|resultado\.log|execution_log(?:\.txt)?|stdout\.log|stderr\.log"
+    r"|.*(?:event|evento).*\.log)$",
     re.IGNORECASE,
 )
 

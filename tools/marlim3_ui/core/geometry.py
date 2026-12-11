@@ -1,4 +1,4 @@
-"""Reconstruction of the production and service lines (spec §6.1).
+"""Reconstruction of the production and service lines.
 
 Coordinates keep the input reference while ``s`` (measured length) and the
 cell order always follow the flow. ``screen_geometry`` then moves both lines

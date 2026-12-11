@@ -27,7 +27,7 @@ MODEL = {
     "fluidoGas": {"densidadeGas": 0.6},
     "ipr": [{"indiFluidoPro": 3}, {"indFluidoPro": 5, "ativo": False}],
     "fonteGas": [{"seco": True, "indiFluidoPro": 3}, {"seco": False, "indiFluidoPro": 5,
-                                                       "vazaoFluidoComplementar": [0, 0.1]}],
+                                                      "vazaoFluidoComplementar": [0, 0.1]}],
     "fonteLiquido": [{"indiFluidoPro": 3, "beta": [0, 0]}],
     "fontePressao": [{"tipoFluido": 1, "indiFluidoPro": 3, "beta": 0.2}],
     "fonteLiquido_reserva": [{"indiFluidoPro": 9}],
@@ -143,7 +143,7 @@ def test_fluidos_is_a_view_with_three_panes(tab):
     assert titles == [tr("timeline.title"), tr("fluids.title"), tr("fluids.options"), tr("fluids.usage")]
     table = view.table
     assert [table.item(r, 1).text() for r in range(3)] == [tr("fluids.kind.production"),
-                                                            tr("fluids.kind.complementary"), tr("fluids.kind.gas")]
+                                                           tr("fluids.kind.complementary"), tr("fluids.kind.gas")]
     assert table.item(0, 2).text() == "2" and table.item(2, 2).text() == "1"  # iniFluidoP and ipr; linhaGas
     assert view.usage.rowCount() == 3
     form = view.form

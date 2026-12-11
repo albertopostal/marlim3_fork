@@ -370,4 +370,3 @@ class PlotView(pg.PlotWidget):
             self.copy_image()
             return
         super().keyPressEvent(e)
-

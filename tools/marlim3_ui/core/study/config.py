@@ -15,7 +15,6 @@ from .. import jsonpointer as jp
 from ..presentation import CellError, parse_cell
 
 
-
 MODES = ("combination", "grouped", "mixed")
 RELATIONS = ("combination", "grouped")
 SEQUENCE_LIMIT = 100_000

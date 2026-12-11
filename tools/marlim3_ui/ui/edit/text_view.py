@@ -1,4 +1,4 @@
-"""Edição › Texto (spec §5.4): JSON editor with highlighting, validation, schema hover, go-to-object.
+"""Edição › Texto: JSON editor with highlighting, validation, schema hover, go-to-object.
 
 Typing is consolidated into the document about 350 ms after the last key and
 immediately before any explicit operation (``flush``). External changes
@@ -337,5 +337,3 @@ class TextView(Themed, QWidget):
         self.edit.setTextCursor(c)
         self.edit.centerCursor()
         self.edit.setFocus()
-
-

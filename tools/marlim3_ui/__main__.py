@@ -174,8 +174,8 @@ def _start_diagnostics(app) -> None:
     reporter = errors.ErrorReporter(app)  # kept alive by the app and by the hooks
     diagnostics.install_hooks(reporter.report)
     logging.getLogger(LOGGER).info("Marlim 3 UI %s starting (Python %s, PySide6 %s, Qt %s, %s); log: %s",
-                                     __version__, sys.version.split()[0], PySide6.__version__, qVersion(),
-                                     platform.platform(), path or "the console only")
+                                   __version__, sys.version.split()[0], PySide6.__version__, qVersion(),
+                                   platform.platform(), path or "the console only")
 
 
 if __name__ == "__main__":

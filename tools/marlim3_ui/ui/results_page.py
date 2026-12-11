@@ -1,4 +1,4 @@
-"""Resultados (spec §8): case folders, Tendências, Perfis, Resumo permanente, CSV and images.
+"""Resultados: case folders, Tendências, Perfis, Resumo permanente, CSV and images.
 
 Loading runs in the background; every request carries an id and a response
 older than the current selection is dropped (A32).
@@ -430,7 +430,6 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
             self.folder_edit.setText(folder)
             self.add_folders([Path(folder)])
 
-
     def refresh(self) -> None:
         self.results.refresh()
         self.cache.clear()  # "Atualizar" invalidates loaded profiles
@@ -444,7 +443,6 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
             self.svc.error.emit(tr("results.missingFolder", path=text))
             return
         export_tplppl(self.window_, [Path(text)], on_done=lambda _rows: self.refresh())
-
 
     def _render_cases(self) -> None:
         self.cases_list.blockSignals(True)

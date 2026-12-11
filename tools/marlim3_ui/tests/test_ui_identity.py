@@ -1,4 +1,4 @@
-"""Single version source and the one-time migration of an earlier application name (plan §3.11)."""
+"""Single version source and the one-time migration of an earlier application name."""
 
 import os
 import re

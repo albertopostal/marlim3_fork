@@ -58,7 +58,7 @@ class RunRow(Retranslatable, QWidget):
         self.progress.setText(tr("gen.progress", i=i, n=n, name=name))
 
     def generate(self) -> None:
-        """No generic confirmation before generating (spec §10.5)."""
+        """No generic confirmation before generating."""
         page = self.page
         page.docs.flush()
         doc = page.docs.doc

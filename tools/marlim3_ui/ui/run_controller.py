@@ -218,7 +218,7 @@ class RunController(QObject):
 
 
 def export_tplppl(window: QWidget, folders: list[Path], on_done=None) -> bool:
-    """Convert folders in sequence (spec §9.3/§9.4); one conversion per application.
+    """Convert folders in sequence; one conversion per application.
 
     Each folder keeps its own overwrite confirmation; a failure is reported and
     the next folder continues; cancelling stops the current one and skips the rest.

@@ -373,6 +373,7 @@ class JobService:
                 backed_up = True
             if engine.kind == "wsl":
                 dist, linux_exe = wsl_target(engine.executable, engine.distribution)
+
                 def conv(p: Path) -> str:
                     return host_to_wsl(str(p), dist)
                 engine_args = [linux_exe, "-i", conv(staged), "-d", conv(output) + "/",

@@ -1,4 +1,4 @@
-"""Marlim2 → Marlim3 and FLOWedit → Marlim3 (spec §9.1, §9.2).
+"""Marlim2 → Marlim3 and FLOWedit → Marlim3.
 
 The conversion runs in the configured Python (>= 3.12, with the ``marlim3``
 package installed separately) through the packaged adapter, in an owned

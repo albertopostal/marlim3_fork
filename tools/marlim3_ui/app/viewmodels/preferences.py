@@ -1,4 +1,4 @@
-"""Preferências: the rules of the settings form, apart from its widgets (spec §11).
+"""Preferências: the rules of the settings form, apart from its widgets.
 
 * ``normalized``: without an explicit default engine, the first enabled one is the default.
 * ``with_ids``: engines never saved get an id from their name; saved ids stay stable.

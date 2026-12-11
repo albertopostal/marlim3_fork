@@ -1,4 +1,4 @@
-"""Gerador de casos: the columns of a study and the rules between them (spec §10).
+"""Gerador de casos: the columns of a study and the rules between them.
 
 A column is a plain dict (``new_column``): its path, its relation to the column
 before it (mixed mode), and the key/value matching (the paths it found, those

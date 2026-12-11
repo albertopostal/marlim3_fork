@@ -1,4 +1,4 @@
-"""Accessory placement on the reconstructed lines (spec §6.3).
+"""Accessory placement on the reconstructed lines.
 
 Only active objects on enabled lines with a finite position inside the line
 are placed. Tooltips keep the *requested* configuration; the drawn point is

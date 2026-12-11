@@ -28,7 +28,7 @@ class TabHost(Window):
 
     def _current_changed(self, _index: int) -> None:
         if self._last_tab is not None and self._last_tab in self._connections:
-            self._last_tab.docs.flush()  # drafts of the tab being left (spec §3.2)
+            self._last_tab.docs.flush()  # drafts of the tab being left
         tab = self.current_tab()
         self._last_tab = tab
         self.docs.set_controller(tab.docs if tab else None)

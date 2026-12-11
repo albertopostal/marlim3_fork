@@ -1,4 +1,4 @@
-"""Marlim3 → TPL/PPL export for one result folder (spec §4.2, §9.3).
+"""Marlim3 → TPL/PPL export for one result folder.
 
 The converter writes into a private temporary folder first. Publication to
 the result folder happens only afterwards, with the list of files it would

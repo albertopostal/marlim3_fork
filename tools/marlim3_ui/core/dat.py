@@ -1,4 +1,4 @@
-"""Marlim3 DAT outputs (spec §8.1): identity, decoding, parsing, profile index, CSV.
+"""Marlim3 DAT outputs: identity, decoding, parsing, profile index, CSV.
 
 Parsing never raises for data problems: a dataset carries ``partial``,
 ``incomplete_rows`` and ``error`` instead, so partial results are shown as

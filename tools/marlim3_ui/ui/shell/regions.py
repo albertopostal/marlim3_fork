@@ -1,4 +1,4 @@
-"""F6 / Shift+F6: move the keyboard focus between the window's regions (plan §2.9).
+"""F6 / Shift+F6: move the keyboard focus between the window's regions.
 
 The regions, in order: the activity bar, the command bar, the page (for a model: its tree, its view
 and the inspector), the bottom panel and the status bar; hidden ones are skipped.

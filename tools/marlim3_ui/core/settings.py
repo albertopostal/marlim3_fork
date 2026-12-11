@@ -1,4 +1,4 @@
-"""Exchangeable settings JSON (spec §12.2, ``version: 1``).
+"""Exchangeable settings JSON.
 
 Interface preferences (theme, recent files, window state) are not part of
 this file; they live in the host's per-user preferences (QSettings).
@@ -97,7 +97,7 @@ def make_engine_id(name: str, taken: Iterable[str] = ()) -> str:
 
 
 def wsl_target(executable: str, distribution: str | None) -> tuple[str | None, str]:
-    """(distribution, Linux path) of a WSL engine (spec §11).
+    """(distribution, Linux path) of a WSL engine.
 
     Accepts an absolute Linux path or a ``\\\\wsl.localhost\\<distro>\\...`` /
     ``\\\\wsl$\\<distro>\\...`` UNC path. A distribution given explicitly

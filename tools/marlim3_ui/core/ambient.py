@@ -1,4 +1,4 @@
-"""Environmental conditions and wall properties along the measured length (spec §6.5).
+"""Environmental conditions and wall properties along the measured length.
 
 Values come from ``condicoesIniciais`` of each duct with ``compInter``
 fractions (0..1, strictly increasing, same size as the values) and are

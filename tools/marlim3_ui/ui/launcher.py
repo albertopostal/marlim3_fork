@@ -1,4 +1,4 @@
-"""Start simulations for one or more cases × engines (spec §7.1, §7.2).
+"""Start simulations for one or more cases × engines.
 
 1. Unsaved open models among the inputs: ask to save; refusing cancels.
 2. Plan every case × engine in the background (engine checked once).
@@ -22,7 +22,6 @@ from ..core.settings import Engine
 from ..app.context import context
 from . import tasks
 from ..app.services import services
-
 
 
 def _same(a: Path, b: Path) -> bool:

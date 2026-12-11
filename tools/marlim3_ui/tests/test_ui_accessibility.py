@@ -1,4 +1,4 @@
-"""Accessibility audit (plan §2.9): named icon-only buttons, F6 between regions, Esc, focus rings.
+"""Accessibility audit: named icon-only buttons, F6 between regions, Esc, focus rings.
 
 Run: ``QT_QPA_PLATFORM=offscreen uv run pytest tests/test_ui_accessibility.py``
 """
@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
 
 from marlim3_ui.ui import theme  # noqa: E402
 from marlim3_ui.ui.shell import regions  # noqa: E402
-from marlim3_ui.tests.test_ui_shell import DEMO, prefs, window  # noqa: F401 - fixtures
+from marlim3_ui.tests.test_ui_shell import DEMO, prefs, window  # noqa: E402,F401 - fixtures
 
 PAGES = ("models", "simulation", "results", "generator", "tools")
 
@@ -35,7 +35,7 @@ def _unnamed_icon_buttons(root) -> list[str]:
     return bad
 
 
-def test_every_icon_only_button_has_an_accessible_name_and_a_tooltip(window, qtbot):
+def test_every_icon_only_button_has_an_accessible_name_and_a_tooltip(window, qtbot):  # noqa: F811 - pytest fixture
     window.open_path(DEMO)
     bad = set()
     for page in PAGES:
@@ -51,7 +51,7 @@ def test_every_icon_only_button_has_an_accessible_name_and_a_tooltip(window, qtb
     assert not bad, "icon-only buttons without a name:\n" + "\n".join(sorted(bad))
 
 
-def test_f6_moves_the_focus_through_the_regions_and_shift_f6_back(window, qtbot):
+def test_f6_moves_the_focus_through_the_regions_and_shift_f6_back(window, qtbot):  # noqa: F811 - pytest fixture
     window.open_path(DEMO)
     window.show_page("models")
     found = regions.regions(window)
@@ -71,12 +71,12 @@ def test_f6_moves_the_focus_through_the_regions_and_shift_f6_back(window, qtbot)
     assert regions.current(found, QApplication.focusWidget()) == len(found) - 1
 
 
-def test_f6_and_shift_f6_are_the_region_shortcuts(window):
+def test_f6_and_shift_f6_are_the_region_shortcuts(window):  # noqa: F811 - pytest fixture
     assert window.commands.action("view.nextRegion").shortcut().toString() == "F6"
     assert window.commands.action("view.previousRegion").shortcut().toString() == "Shift+F6"
 
 
-def test_escape_closes_the_command_palette(window, qtbot):
+def test_escape_closes_the_command_palette(window, qtbot):  # noqa: F811 - pytest fixture
     window.show_palette(">")
     palette = window.command_palette
     qtbot.waitUntil(palette.isVisible, timeout=2000)
@@ -84,7 +84,7 @@ def test_escape_closes_the_command_palette(window, qtbot):
     qtbot.waitUntil(lambda: not palette.isVisible(), timeout=2000)
 
 
-def test_every_focusable_control_class_has_a_focus_ring_in_the_stylesheet(window):
+def test_every_focusable_control_class_has_a_focus_ring_in_the_stylesheet(window):  # noqa: F811 - pytest fixture
     sheet = QApplication.instance().styleSheet()
     for selector in ("QPushButton:focus", "QToolButton:focus", "QLineEdit:focus", "QComboBox:focus",
                      "QAbstractSpinBox:focus", "QTreeView:focus", "QTableView:focus", "QListView:focus",
@@ -93,7 +93,7 @@ def test_every_focusable_control_class_has_a_focus_ring_in_the_stylesheet(window
     assert theme.tokens().accent in sheet
 
 
-def test_view_high_contrast_switch_applies_and_remembers_the_choice(window, prefs):
+def test_view_high_contrast_switch_applies_and_remembers_the_choice(window, prefs):  # noqa: F811 - pytest fixture
     from marlim3_ui.app import preferences as pref
     from marlim3_ui.ui.design import tokens as design
 
@@ -108,7 +108,7 @@ def test_view_high_contrast_switch_applies_and_remembers_the_choice(window, pref
     assert not theme.tokens().high_contrast
 
 
-def test_a_drawer_takes_the_focus_and_closes_on_escape(qtbot, prefs):
+def test_a_drawer_takes_the_focus_and_closes_on_escape(qtbot, prefs):  # noqa: F811 - pytest fixture
     from PySide6.QtWidgets import QLineEdit, QPushButton, QVBoxLayout, QWidget
 
     from marlim3_ui.ui.overview.responsive import Drawer

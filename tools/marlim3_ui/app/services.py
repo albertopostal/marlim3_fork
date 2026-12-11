@@ -1,4 +1,4 @@
-"""Application-wide services shared by every window (spec §2.3, §12.4).
+"""Application-wide services shared by every window.
 
 Settings and their draft, job history and execution, the batch list, the tree
 clipboard metadata and the long tools' locks (one TPL/PPL conversion, one study, one
@@ -189,7 +189,7 @@ class Services(QObject):
     def _batch_path(self) -> Path:
         return self.storage / pref.BATCH_FILE
 
-    # ---- batch (spec §7.1)
+    # ---- batch
 
     def batch(self) -> list[str]:
         value = pref.read_json(self._batch_path, [])

@@ -91,7 +91,7 @@ def model(tmp_path):
     return dst
 
 
-# ---------------------------------------------------------------- navigation (§2.1)
+# ---------------------------------------------------------------- navigation
 
 
 def test_center_starts_in_simulation_and_document_opens_in_edit(window, model):  # A01
@@ -118,7 +118,7 @@ def test_language_switch_retranslates_every_tab(window, model):
     assert window.activity.buttons["simulation"].toolTip() == "Simulação"
 
 
-# ---------------------------------------------------------------- Edição (§5)
+# ---------------------------------------------------------------- Edição
 
 
 def test_text_view_consolidates_before_save(window, model):
@@ -324,7 +324,7 @@ def test_paste_into_root_without_key_asks_name(window, model, monkeypatch):
     assert window.docs.doc.value["novaChave"] == {"k": 1}
 
 
-# ---------------------------------------------------------------- Simulação (§7)
+# ---------------------------------------------------------------- Simulação
 
 
 FAKE = """#!{python}
@@ -388,7 +388,7 @@ def test_logs_tab_reads_job_logs(window, model, tmp_path, qtbot):
     assert "ok" in window.simulation.log_view.toPlainText()
 
 
-# ---------------------------------------------------------------- Resultados (§8)
+# ---------------------------------------------------------------- Resultados
 
 
 def _write_case(root: Path, name: str, time_values=(1.5, 3.25)) -> Path:
@@ -523,7 +523,7 @@ def test_profiles_both_lines_share_the_time_slider(window, tmp_path, qtbot):
     assert not any("t=" in n for n in names() if n.startswith("Produção"))
 
 
-# ---------------------------------------------------------------- TPL/PPL batch (§9.4)
+# ---------------------------------------------------------------- TPL/PPL batch
 
 
 def test_tplppl_batch_continues_after_a_failure(window, tmp_path, qtbot, monkeypatch):  # A34
@@ -577,7 +577,7 @@ def test_only_one_tplppl_conversion(window, tmp_path):
         services().end_tplppl()
 
 
-# ---------------------------------------------------------------- generator (§10)
+# ---------------------------------------------------------------- generator
 
 
 def test_generator_preview_matches_plan_and_generation_adds_batch(window, model, qtbot):  # A37
@@ -614,7 +614,7 @@ def test_generator_sequence_and_match(window, model):
     assert len(gen.columns[0]["found"]) == 5 and gen.columns[0]["selected"] == set(gen.columns[0]["found"])
 
 
-# ---------------------------------------------------------------- Configurações (§11)
+# ---------------------------------------------------------------- Configurações
 
 
 def test_settings_draft_shared_and_invalid_import_not_applied(window, prefs, tmp_path, qtbot):  # A46

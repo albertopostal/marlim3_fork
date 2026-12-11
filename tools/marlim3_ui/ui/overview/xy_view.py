@@ -1,4 +1,4 @@
-"""Simplified XY view of production and service (spec §4.5, §6).
+"""Simplified XY view of production and service.
 
 Lines are drawn one polyline per line (vertices only at duct joints), so even
 1,000,000 cells cost nothing to draw. Accessory symbols are 30×30 px items
@@ -132,7 +132,7 @@ class AccessoryIcon(QGraphicsObject):
             painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 5, 5)
             renderer.render(painter, rect.adjusted(1.5, 1.5, -1.5, -1.5))
         else:
-            # Keys without a dedicated symbol use a diamond (spec §6.3).
+            # Keys without a dedicated symbol use a diamond.
             path = QPainterPath()
             path.moveTo(0, -h + 3)
             path.lineTo(h - 3, 0)
@@ -210,7 +210,7 @@ def trend_marks_icon() -> QIcon:
 
 @dataclass
 class XYOptions:
-    """Full XY controls (spec §6.2); the Overview uses the defaults."""
+    """Full XY controls; the Overview uses the defaults."""
 
     show_production: bool = True
     show_service: bool = True
@@ -633,7 +633,6 @@ class XYPanel(Retranslatable, Themed, Panel):
         self.vb.autoRange(padding=0.08)
         fit_icons(self)
 
-
     def pointer_at(self, scene_pos: QPointF) -> str | None:
         """The equipment or duct under the pointer, if any."""
         for item in self.plot.scene().items(scene_pos):
@@ -782,4 +781,4 @@ def fit_icons(panel: XYPanel) -> None:
         if panel.vb.state["yInverted"]:
             top, bottom = bottom, top
         panel.vb.setRange(xRange=(x0 - left * sx, x1 + right * sx), yRange=(y0 - bottom * sy, y1 + top * sy),
-                         padding=0)
+                          padding=0)

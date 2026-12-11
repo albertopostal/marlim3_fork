@@ -1,4 +1,4 @@
-"""Ferramentas (spec §9): converters (Marlim2, FLOWedit, TPL/PPL single and multiple); Gerador de casos has its own page.
+"""Ferramentas: converters (Marlim2, FLOWedit, TPL/PPL single and multiple); Gerador de casos has its own page.
 
 The page opens on a landing with one card per tool; the list on the left
 switches between them. A converter reads top to bottom: input → options →

@@ -1,6 +1,6 @@
 """Full-specification core of the PySide6 interface: results, study, structure, settings, batch.
 
-Test names cite the acceptance IDs of ESPECIFICACAO-FUNCIONAL-0.1.29 §15.
+Test names carry the acceptance IDs (A01…A48) of the interface's original functional specification.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from marlim3_ui.tests.test_ui_core import FAKE_ENGINE, _wait, case, fake_engine,
 HAS_JSONSCHEMA = SchemaIndex({}).can_validate
 
 
-# ---------------------------------------------------------------- DAT (§8.1)
+# ---------------------------------------------------------------- DAT
 
 
 TREND = (
@@ -150,7 +150,7 @@ def test_trend_positions_match_by_length_then_label(tmp_path):
     assert [p.case for p in results_service.match_positions([p1, p2, p3], p1[0])] == [c1, c2]
 
 
-# ---------------------------------------------------------------- study (§10)
+# ---------------------------------------------------------------- study
 
 
 BASE = {"a": 1, "b": 2, "c": 3, "d": 4, "s": "x",
@@ -169,7 +169,7 @@ def test_study_mixed_blocks_and_validation():  # A37
             st.StudyColumn("/c", [7, 8, 9]), st.StudyColumn("/d", [0, 1, 2], "grouped")]
     p = st.plan(st.StudyConfig(mode="mixed", columns=cols), BASE, "b.mr3")
     assert [c.indices for c in p.page(0)] == [[0, 0, 0, 0], [0, 0, 1, 1], [0, 0, 2, 2],
-                                             [1, 1, 0, 0], [1, 1, 1, 1], [1, 1, 2, 2]]
+                                              [1, 1, 0, 0], [1, 1, 1, 1], [1, 1, 2, 2]]
     cols[1].values = [5]
     with pytest.raises(st.StudyError):
         st.plan(st.StudyConfig(mode="mixed", columns=cols), BASE, "b.mr3")
@@ -311,7 +311,7 @@ def test_study_column_values_from_grid():
         st.column_values(["1", "", "3"], 1)
 
 
-# ---------------------------------------------------------------- schema initial values (§5.2)
+# ---------------------------------------------------------------- schema initial values
 
 
 def test_schema_initial_values():  # A14
@@ -340,7 +340,7 @@ def test_root_add_lists_only_objects():
     assert [o.key for o in schema_defaults.missing_properties(sch, {}, root_objects_only=True)] == ["a", "b"]
 
 
-# ---------------------------------------------------------------- structure, copy/paste (§5.2)
+# ---------------------------------------------------------------- structure, copy/paste
 
 
 def _doc(value) -> tuple[Document, Editor]:
@@ -406,7 +406,7 @@ def test_add_row_from_schema_when_list_empty():
     assert d.value == {"l": [{"id": 0}]}
 
 
-# ---------------------------------------------------------------- settings (§11)
+# ---------------------------------------------------------------- settings
 
 
 def test_engine_ids_and_validation():
@@ -434,7 +434,7 @@ def test_wsl_paths_and_distribution_conflict():  # A47
     assert settings.host_to_wsl("C:\\Users\\a b\\c.mr3") == "/mnt/c/Users/a b/c.mr3"
 
 
-# ---------------------------------------------------------------- batch, engines, parallelism (§7.1)
+# ---------------------------------------------------------------- batch, engines, parallelism
 
 
 def test_two_engine_destinations_are_sibling_folders(tmp_path):  # A25
@@ -445,7 +445,7 @@ def test_two_engine_destinations_are_sibling_folders(tmp_path):  # A25
     assert jobs.destination(inp, "m2", 2, str(tmp_path / "abs")) == tmp_path / "abs_m2"
 
 
-def test_batch_respects_parallelism(fake_engine, tmp_path, monkeypatch):  # A26
+def test_batch_respects_parallelism(fake_engine, tmp_path, monkeypatch):  # A26  # noqa: F811 - pytest fixture
     monkeypatch.setenv("FAKE_MODE", "sleep")
     svc = jobs.JobService(tmp_path / "storage")
     svc.parallelism = 2
@@ -470,7 +470,7 @@ def test_batch_respects_parallelism(fake_engine, tmp_path, monkeypatch):  # A26
         assert _wait(svc, j).state == "cancelled"
 
 
-def test_clear_list_hides_only_finished_jobs(fake_engine, case, tmp_path):
+def test_clear_list_hides_only_finished_jobs(fake_engine, case, tmp_path):  # noqa: F811 - pytest fixture
     svc = jobs.JobService(tmp_path / "storage")
     job = svc.start(svc.plan(case, fake_engine, ""), False)
     _wait(svc, job)
@@ -486,7 +486,7 @@ def test_wsl_engine_is_refused_off_windows():
     assert not check.ok
 
 
-# ---------------------------------------------------------------- summary, ambient (§5.4, §6.5)
+# ---------------------------------------------------------------- summary, ambient
 
 
 def test_summary_and_fluid_type():

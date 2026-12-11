@@ -227,7 +227,7 @@ MENUS: tuple[Any, ...] = (
     ("menu.view", None, (
         "go.anything", "view.palette", SEPARATOR,
         ("menu.theme", "theme-system", ("view.theme.system", "view.theme.dark", "view.theme.light", SEPARATOR,
-                                             "view.highContrast")),
+                                        "view.highContrast")),
         ("menu.language", "language", ("view.language.pt-BR", "view.language.en")), SEPARATOR,
         "view.explorer", "view.inspector", "view.bottom", SEPARATOR,
         "page.models", "page.simulation", "page.results", "page.generator", "page.library", "page.tools",

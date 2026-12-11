@@ -266,7 +266,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.show_view_index(VIEWS.index(name))
 
     def show_view_index(self, index: int) -> None:
-        self.docs.flush()  # drafts of the view being left are consolidated first (spec §3.2)
+        self.docs.flush()  # drafts of the view being left are consolidated first
         name = VIEWS[index]
         if name in WORKBENCH_VIEWS:
             slot = self.overview.slot if name == "overview" else self.table_view
@@ -293,7 +293,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         """Expand or collapse Árvore ("explorer") or Ajuda Contextual ("inspector")."""
         splitter, key = PANEL_KEYS[name]
         if not visible:
-            self.docs.flush()  # apply drafts before hiding (spec §4.1)
+            self.docs.flush()  # apply drafts before hiding
         getattr(self, splitter).set_collapsed(key, not visible)
 
     def showEvent(self, e) -> None:  # noqa: N802 - Qt API

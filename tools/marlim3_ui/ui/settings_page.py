@@ -1,4 +1,4 @@
-"""Preferências (spec §11): the settings form in sections of cards, with a shared, persisted draft.
+"""Preferências: the settings form in sections of cards, with a shared, persisted draft.
 
 The rules (default engine, ids, the executable check) are in ``app/viewmodels/preferences.py``.
 """
