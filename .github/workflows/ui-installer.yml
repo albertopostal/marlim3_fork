@@ -43,6 +43,12 @@ on:
   schedule:
     - cron: "41 4 * * 1"  # weekly
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: "Platforms to build"
+        type: choice
+        options: [both, windows, linux]
+        default: both
 
 permissions:
   contents: read
@@ -58,6 +64,7 @@ env:
 jobs:
   portable:
     name: Windows portable
+    if: github.event_name != 'workflow_dispatch' || inputs.platforms != 'linux'
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -144,6 +151,7 @@ jobs:
 
   linux:
     name: Linux portable
+    if: github.event_name != 'workflow_dispatch' || inputs.platforms != 'windows'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     defaults:
