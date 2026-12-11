@@ -111,4 +111,4 @@ def test_null_keys_are_removed_on_opening(window, tmp_path):
 
 def test_interface_preferences_warn_about_the_delay(window):
     page = window.preferences.page
-    assert page.interface_note.text()
+    assert page.interface_note.text() and "\u26a0" not in page.interface_note.text()

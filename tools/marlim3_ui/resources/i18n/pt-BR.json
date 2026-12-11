@@ -563,7 +563,7 @@
   "prefs.data.runs.done": "{count} execução(ões) removida(s) do histórico.",
   "prefs.data.runs.tip": "Apaga o histórico de execuções terminadas (lista da Simulação). Os resultados nas pastas de saída não são tocados.",
   "prefs.data.where": "Preferências: {prefs}\nExecuções e rascunhos: {data}\nFicam fora da pasta do programa, por isso uma nova versão portátil encontra o mesmo estado.",
-  "prefs.interface.note": "⚠ Mudanças de idioma, tema, tamanho da fonte e densidade podem levar alguns segundos para aparecer em todas as janelas.",
+  "prefs.interface.note": "Mudanças de idioma, tema, tamanho da fonte e densidade podem levar alguns segundos para aparecer em todas as janelas.",
   "prefs.menu": "Preferências…",
   "prefs.section.data": "Dados salvos",
   "prefs.section.engines": "Motores",

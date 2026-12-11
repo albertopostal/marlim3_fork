@@ -563,7 +563,7 @@
   "prefs.data.runs.done": "{count} run(s) removed from the history.",
   "prefs.data.runs.tip": "Erases the history of finished runs (the Simulation list). Results in the output folders are not touched.",
   "prefs.data.where": "Preferences: {prefs}\nRuns and drafts: {data}\nThey are outside the program folder, so a new portable version finds the same state.",
-  "prefs.interface.note": "⚠ Changes to the language, theme, font size and density may take a few seconds to show in every window.",
+  "prefs.interface.note": "Changes to the language, theme, font size and density may take a few seconds to show in every window.",
   "prefs.menu": "Preferences…",
   "prefs.section.data": "Saved data",
   "prefs.section.engines": "Engines",
