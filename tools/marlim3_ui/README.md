@@ -89,7 +89,7 @@ and accents.
     "% da simulacao alcancado" lines when the model has no screen output), with the time and
     percentage at the right; after the run the mark stays where it stopped, coloured by the
     outcome. Models with Portuguese keys only, as for the XY. The views
-  (**Tramo**, **Tabela**, **Resumo**, **Texto**, **Seções transversais**, **Fluidos**, then
+  (**Tramo**, **Permanente**, **Tabela**, **Resumo**, **Texto**, **Seções transversais**, **Fluidos**, then
   **▥** and **⋯**) sit in the tab strip beside the tabs, so they take no row of
   their own.
   - **Fluidos**: three panes. **Fluidos** (the main one) has a row per fluid object (each
@@ -107,6 +107,23 @@ and accents.
     the **Árvore** (JSON tree) and the **Edição** (table) side by side, with
     the **Ajuda Contextual** (card of the selected property and the schema
     property list with descriptions) below them.
+  - **Permanente**: Tramo's XY and Ambiente (they move between the two views) beside a short
+    form of what a steady-state run uses, in place of Árvore and Edição. **Configurações**:
+    service line, XY mode and the line origins (shown when they apply), the annulus–tubing
+    coupling steps (`acopColAnulPermForte`) and the production time; empty fields show the
+    schema default. **Fluidos**: the fluid model (as in the command bar), the PVT file with a
+    picker, the fluid type and the production fluids (API, RGO, gas density, BSW) edited in
+    place. **Modelo de escoamento**: *Usar modelo de deslizamento* (`tipoModeloDrift`); on, one
+    slip correlation for every flow pattern (`correlacoesPorArranjo`; only the options the three
+    patterns share); off, a vertical and a horizontal black-box model and the transition angle
+    (inclination from the horizontal, as the XY draws it): *Aplicar* asks with the number of
+    production ducts whose `correlacaoMR2` changes. **Condições de contorno**: every pressure,
+    temperature and flow rate of the separator, IPRs, gas injection, sources and injector in one
+    table (Ativo, Objeto, Grandeza, Valor, Unidade), filtered by Pressões / Temperaturas /
+    Vazões; double click edits a value, and *Definir como / Somar / Multiplicar por* applies to the
+    selected rows (or to every row shown), after a confirmation with the count. A series is
+    edited at its first value, the one a steady-state run reads. Every change is one undo step.
+    A transient model shows a note with *Mudar para permanente*. Rules in `core/steady.py`.
   - Tramo follows the window's width: from 1200 px the two columns, with Ajuda
     Contextual always below Árvore and Edição; below 1200 px the two columns become
     tabs, **Gráfico** and **Modelo**. The split between the columns is remembered.
@@ -117,7 +134,7 @@ and accents.
     that took its place (click to show it again); when every pane of a column is
     hidden, the column goes and the other one takes the width. The
     **▥** button at the top right lists the panes of the current view (every view: Linha do
-    tempo; Tramo: XY, Ambiente, Árvore, Edição, Ajuda Contextual; Tabela: Árvore, Edição,
+    tempo; Tramo: XY, Ambiente, Árvore, Edição, Ajuda Contextual; Permanente: XY, Ambiente; Tabela: Árvore, Edição,
     Ajuda Contextual; Texto: Árvore) to show or hide them, plus *Mostrar todos
     os painéis*. Every page with panes has the same button: Resultados (beside
     Tendências · Perfis · Resumo: Linha do tempo, Pastas / casos and the panes of the view),
@@ -205,6 +222,7 @@ high-contrast set of the theme is used (text at least 7:1, edges 4.5:1).
 | Page or view | What it does |
 |---|---|
 | Tramo | XY with a compact toolbar (Produção, Serviço, Projeção, Cor; ⋯ for mirrored service, cell boundaries and equal scale; fit and export as icons; the same choices in the chart's right-click menu) over the ambient/wall chart, beside Árvore, Edição and Ajuda Contextual. |
+| Permanente | Tramo's XY and Ambiente beside Configurações, Fluidos, Modelo de escoamento (drift correlation for every pattern, or vertical/horizontal black-box models by inclination) and Condições de contorno (pressures, temperatures and flow rates in one table, edited one by one or several at once). |
 | Árvore | JSON tree with context menu: add object/key from the schema, activate, copy/cut/paste between files, go to object or to the Text. |
 | Tabela · Resumo · Texto · Seções | Edição at full size (paging, copy/paste blocks; the unit shows beside the name, `angulo (rad)`, in the header of a list of objects and beside each key of a single object; a value the schema rejects has a warning icon and the message in its tooltip). Resumo: cards for the model and for each line (length, cells, smallest and largest cell as links, the equipment by position, each a link to its input, an elevation sparkline). Texto: JSON editor with line numbers, folding, bracket matching, current-line highlight, find/replace (Ctrl+F, Ctrl+H, F3; replace all is one undo step), go to line (Ctrl+G), schema hover and 350 ms consolidation. Seções: a click draws the section with a legend of its layers (label, material, thickness); the table button opens it in Tabela; U/TEC. |
 | Ajuda Contextual | Path, unit, default and description of the selected property (`-` when the schema has none); schema property list (property, type, unit, default, description; required and options in the tooltip). |

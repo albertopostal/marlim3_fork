@@ -10,7 +10,7 @@ Layout (Tramo)::
     │                      ││ Ajuda Contextual  │
     └──────────────────────┘└───────────────────┘
 
-The view switcher (Tramo · Tabela · Resumo · Texto · Seções, ▥ and ⋯) is ``view_bar``: the
+The view switcher (Tramo · Permanente · Tabela · Resumo · Texto · Seções, ▥ and ⋯) is ``view_bar``: the
 window's tab strip shows the current tab's bar beside the tabs (``DocumentTabWidget``), so it
 takes no row of its own, and it moves with the tab to another window. Running, the run state
 and the results live in the window's command bar.
@@ -46,6 +46,7 @@ from .document_parts import (  # noqa: F401 - VIEW_KEYS, DEFAULT_SIZES and revea
 from .edit.text_view import TextView
 from .edit.fluids_view import FluidsView
 from .edit.timeline import TimelineBar, with_timeline
+from .edit.steady_view import SteadyView
 from .edit.views import SectionsView, SummaryView
 from .edit.xy_full import FullXYView
 from .inspector import InspectorPanel
@@ -104,6 +105,19 @@ class _Slot(QWidget):
         super().__init__(parent)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+
+
+def place_xy(tab, name: str) -> None:
+    """Tramo's XY and Ambiente go with the view: beside the form in Permanente, else in Tramo."""
+    split = tab.overview.split
+    if name == "steady" and tab.xy.parent() is split:
+        tab.overview_sizes = split.sizes()
+        tab.steady.slot_layout.addWidget(tab.xy)
+        tab.xy.show()
+    elif name != "steady" and tab.xy.parent() is not split:
+        split.insertWidget(0, tab.xy)
+        if len(tab.overview_sizes) == split.count() and sum(tab.overview_sizes) > 0:
+            split.setSizes(tab.overview_sizes)
 
 
 def _tree(tab) -> TreePanel:
@@ -167,10 +181,14 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         # Views
         self.overview = OverviewView(self.docs, self.runs, self)
         self.xy = self.overview.full
-        self.overview.xy.open_table = self.focus_edit  # double click: edit beside the plot
+        # double click: edit beside the plot (in Permanente, which has no Edição: in Tabela)
+        self.overview.xy.open_table = lambda p: (self.focus_edit(p) if self.current_view() == "overview"
+                                                 else self.open_table(p))
         self.overview.xy.menu_open_table = self.open_table
         self.overview.xy.menu_goto_text = self.goto_text
         self.table_view = _Slot()
+        self.steady = SteadyView(self.docs)  # Tramo's XY moves into it while it is shown
+        self.overview_sizes: list[int] = []
         self.summary = SummaryView(self.docs, self.open_table)
         self.text = TextView(self.docs)
         self.sections = SectionsView(self.docs, self.open_table)
@@ -200,6 +218,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.xy_split = self.xy.split
         self.memory = LayoutMemory(self, {"top": self.top, "overview": self.overview.split, "xy": self.xy.split,
                                           "work": self.work, "work_top": self.work_top, "text": self.text_split,
+                                          "steady": self.steady.split,
                                           "fluids_main": self.fluids_main, "fluids_split": self.fluids_split})
         self.memory.restore()
         self.overview.retranslate()
@@ -248,6 +267,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
             if self.workbench.parent() is not slot:
                 slot.layout().addWidget(self.workbench)
                 self.workbench.show()
+        place_xy(self, name)
         self.views.setCurrentIndex(index)
         self.view_buttons[name].setChecked(True)
         if name == "text":

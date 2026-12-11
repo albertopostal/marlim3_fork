@@ -21,18 +21,20 @@ from ..core.i18n import tr
 from .overview.responsive import NARROW
 from .widgets import PaneSplitter, PanesButton, icon_button
 
-VIEWS = ("overview", "table", "summary", "text", "sections", "fluids")
-VIEW_KEYS = {"overview": "app.tab.overview", "table": "edit.tab.table", "summary": "edit.tab.summary",
-             "text": "edit.tab.text", "sections": "edit.tab.sections", "fluids": "edit.tab.fluids"}
+VIEWS = ("overview", "steady", "table", "summary", "text", "sections", "fluids")
+VIEW_KEYS = {"overview": "app.tab.overview", "steady": "edit.tab.steady", "table": "edit.tab.table",
+             "summary": "edit.tab.summary", "text": "edit.tab.text", "sections": "edit.tab.sections",
+             "fluids": "edit.tab.fluids"}
 PANEL_KEYS = {"explorer": ("work_top", "tree"), "inspector": ("work", "help")}  # toggle name -> splitter, pane
 DEFAULT_SIZES = {"top": [36, 900], "overview": [620, 820], "xy": [520, 320], "work": [560, 260], "work_top": [300, 480],
-                 "text": [280, 900],
+                 "steady": [620, 820], "text": [280, 900],
                  "fluids_main": [420, 260], "fluids_split": [900, 380]}
 # Panes the ▥ button offers per view: (splitter attribute, pane key); the timeline is above every view
 TIMELINE = ("top", "timeline")
 VIEW_PANES = {
     "overview": (TIMELINE, ("xy_split", "xy"), ("xy_split", "ambient"), ("work_top", "tree"), ("work_top", "table"),
                  ("work", "help")),
+    "steady": (TIMELINE, ("xy_split", "xy"), ("xy_split", "ambient")),
     "table": (TIMELINE, ("work_top", "tree"), ("work_top", "table"), ("work", "help")),
     "summary": (TIMELINE,),
     "text": (TIMELINE, ("text_split", "tree")),
@@ -47,7 +49,7 @@ def reveal_in_folder(path: Path) -> None:
 
 
 class ViewBar(QWidget):
-    """Tramo · Tabela · Resumo · Texto · Seções, ▥ and ⋯; shown in the window's tab strip."""
+    """Tramo · Permanente · Tabela · Resumo · Texto · Seções, ▥ and ⋯; shown in the window's tab strip."""
 
     def __init__(self, tab):
         super().__init__(tab, objectName="viewBar")
