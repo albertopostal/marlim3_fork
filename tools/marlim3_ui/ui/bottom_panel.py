@@ -31,6 +31,7 @@ from .widgets import icon_button
 
 LOG_TAIL = 64 * 1024
 LOG_SUFFIXES = (".log", ".txt")
+EVENT_LOGS = ("LogEvento.dat", "EventosExternos.dat")  # core.results.EVENT_LOGS
 JOB_ROLE = Qt.ItemDataRole.UserRole
 
 
@@ -38,7 +39,7 @@ def log_files(job: Job) -> list[Path]:
     folder = Path(job.logDirectory or job.output)
     try:
         return sorted((Path(e.path) for e in os.scandir(folder)
-                       if e.is_file() and e.name.lower().endswith(LOG_SUFFIXES)),
+                       if e.is_file() and (e.name.lower().endswith(LOG_SUFFIXES) or e.name in EVENT_LOGS)),
                       key=lambda p: p.stat().st_mtime, reverse=True)
     except OSError:
         return []

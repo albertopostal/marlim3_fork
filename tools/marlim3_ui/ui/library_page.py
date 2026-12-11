@@ -144,13 +144,14 @@ class ProfileTable(QTableWidget):
 
 
 class ProfileEditor(Retranslatable, Panel):
-    """Perfil: saved profiles, name, table, Salvar / Excluir."""
+    """Perfil (the middle pane): name, table, Salvar and, below, the apply buttons (``apply_box``).
+    ``list_panel`` is the left pane: the profiles saved in the library, Novo / Excluir."""
 
     def __init__(self, kind: str, page, parent: QWidget | None = None):
         super().__init__(tr("lib.profile"), parent)
         self.kind, self.page = kind, page
+        self.list_panel = Panel(tr("lib.saved.list"))
         self.saved = QListWidget()
-        self.saved.setMaximumHeight(150)
         self.saved.itemClicked.connect(self._open)
         self.name = QLineEdit()
         self.table = ProfileTable()
@@ -162,11 +163,20 @@ class ProfileEditor(Retranslatable, Panel):
         self.paste_btn.clicked.connect(self.table.paste)
         self.remove_btn.clicked.connect(self.table.remove_selected)
         self.saved_label, self.name_label = QLabel(objectName="muted"), QLabel()
+        left = QVBoxLayout()
+        left.setContentsMargins(12, 4, 12, 12)
+        left.setSpacing(6)
+        left.addWidget(self.saved_label)
+        left.addWidget(self.saved, 1)
+        files = QHBoxLayout()
+        files.addWidget(self.new_btn)
+        files.addWidget(self.delete_btn)
+        files.addStretch(1)
+        left.addLayout(files)
+        self.list_panel.body_layout.addLayout(left)
         lay = QVBoxLayout()
         lay.setContentsMargins(12, 4, 12, 12)
         lay.setSpacing(6)
-        lay.addWidget(self.saved_label)
-        lay.addWidget(self.saved)
         row = QHBoxLayout()
         row.addWidget(self.name_label)
         row.addWidget(self.name, 1)
@@ -176,13 +186,12 @@ class ProfileEditor(Retranslatable, Panel):
         edit.addWidget(self.paste_btn)
         edit.addWidget(self.remove_btn)
         edit.addStretch(1)
+        edit.addWidget(self.save_btn)
         lay.addLayout(edit)
-        files = QHBoxLayout()
-        files.addWidget(self.new_btn)
-        files.addWidget(self.save_btn)
-        files.addWidget(self.delete_btn)
-        files.addStretch(1)
-        lay.addLayout(files)
+        self.apply_box = QVBoxLayout()  # the apply buttons (ProfileTab)
+        self.apply_box.setContentsMargins(0, 8, 0, 0)
+        self.apply_box.setSpacing(6)
+        lay.addLayout(self.apply_box)
         self.body_layout.addLayout(lay)
         self.retranslate()
 
@@ -258,6 +267,7 @@ class ProfileEditor(Retranslatable, Panel):
 
     def retranslate(self) -> None:
         self.title.setText(tr("lib.profile"))
+        self.list_panel.title.setText(tr("lib.library"))
         self.saved_label.setText(tr("lib.saved.list"))
         self.name_label.setText(tr("lib.name"))
         self.name.setPlaceholderText(tr("lib.name.placeholder"))
@@ -271,7 +281,7 @@ class ProfileEditor(Retranslatable, Panel):
 
 
 class ProfileTab(Retranslatable, QWidget):
-    """One kind of profile: Perfil │ Gráfico, and the actions."""
+    """One kind of profile: Biblioteca │ Perfil (with the apply buttons) │ Gráfico."""
 
     def __init__(self, kind: str, page, parent: QWidget | None = None):
         super().__init__(parent)
@@ -295,26 +305,25 @@ class ProfileTab(Retranslatable, QWidget):
         sl.addWidget(self.status)
         self.chart.body_layout.addLayout(sl)
         self.split = PaneSplitter(Qt.Orientation.Horizontal)
+        self.split.add_pane("library", self.editor.list_panel, 0)
         self.split.add_pane("profile", self.editor, 0)
         self.split.add_pane("chart", self.chart, 1)
-        self.editor.setMinimumWidth(340)
-        self.split.setSizes([420, 900])
+        self.editor.list_panel.setMinimumWidth(180)
+        self.editor.setMinimumWidth(320)
+        self.split.setSizes([240, 380, 800])
         self.apply_btn, self.many_btn = QPushButton(), QPushButton()
         self.initial_btn = QPushButton() if len(self.spec.fields) > 1 else None
         self.apply_btn.clicked.connect(lambda: self.apply_current(self.spec.fields[0]))
         self.many_btn.clicked.connect(self.apply_many)
-        actions = QHBoxLayout()
-        actions.setContentsMargins(0, 8, 0, 0)
+        actions = self.editor.apply_box
         actions.addWidget(self.apply_btn)
         actions.addWidget(self.many_btn)
         if self.initial_btn is not None:
             self.initial_btn.clicked.connect(lambda: self.apply_current(self.spec.fields[1]))
             actions.addWidget(self.initial_btn)
-        actions.addStretch(1)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 8, 0, 0)
         lay.addWidget(self.split, 1)
-        lay.addLayout(actions)
         self.editor.table.itemChanged.connect(lambda _i: self.redraw())
         self.model_ref: str | None = None  # the reference chosen for the open model
         self.retranslate()

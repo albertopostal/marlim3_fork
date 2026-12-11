@@ -18,7 +18,26 @@ from .dat import read_header
 
 MANIFEST_FILE = ".marlim3-manifest.json"
 LOG_FILES = ("simulacao.log", "stdout.log", "stderr.log")
+EVENT_LOGS = ("LogEvento.dat", "EventosExternos.dat")  # the engine's event logs, offered with the .log files
+EVENT_LOG = "LogEvento.dat"
+_DURATION = re.compile(r"DURACAO\s+([-+]?\d+(?:[.,]\d*)?(?:[eE][-+]?\d+)?)\s*segundos", re.IGNORECASE)
 LOG_TAIL_BYTES = 256 * 1024
+
+
+def event_duration(folder: Path | str) -> float | None:
+    """The run's duration in seconds as the engine wrote it in ``LogEvento.dat`` (``DURACAO  12 segundos``)."""
+    try:
+        with open(Path(folder) / EVENT_LOG, "rb") as f:
+            head = f.read(8192).decode("latin-1")
+    except OSError:
+        return None
+    m = _DURATION.search(head)
+    if m is None:
+        return None
+    try:
+        return float(m.group(1).replace(",", "."))
+    except ValueError:
+        return None
 _MAX_SCAN_ENTRIES = 20_000
 
 JOB_STATES = ("queued", "preparing", "running", "stopping", "completed", "failed", "cancelled")

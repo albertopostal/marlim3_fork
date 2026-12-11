@@ -108,6 +108,7 @@ class TableModel(QAbstractTableModel):
         self.page = 0
         self._problems: dict[str, list[str]] = {}
         self._problems_of: tuple | None = None  # (document, revision) the problems were found for
+        self._defaults: dict[str, bool] = {}  # pointer -> the value equals the schema default (per layout)
 
     # ---- layout
 
@@ -116,6 +117,7 @@ class TableModel(QAbstractTableModel):
         if not keep_page or layout.base != self.layout.base:
             self.page = 0
         self.layout = layout
+        self._defaults = {}
         self.page = min(self.page, max(0, self.pages - 1))
         self.endResetModel()
 
@@ -253,10 +255,18 @@ class TableModel(QAbstractTableModel):
             ref = self.reference_at(r, c)
             if ref is not None:
                 tip += "<br><br>" + html.escape(reference_note(ref))
+            if self.is_default(r, c):
+                tip += "<br><br><i>" + html.escape(tr("table.isDefault")) + "</i>"
             for message in self.problems(ptr)[:MAX_CELL_PROBLEMS]:
                 short = message if len(message) <= MAX_PROBLEM_CHARS else message[:MAX_PROBLEM_CHARS - 1] + "…"
                 tip += f"<br><br><b>{html.escape(tr('table.problem'))}</b> {html.escape(short)}"
             return tip
+        if role == Qt.ItemDataRole.FontRole and self.is_default(r, c):
+            from PySide6.QtGui import QFont
+
+            font = QFont()
+            font.setItalic(True)  # the value the engine would use anyway (the schema default)
+            return font
         if role == Qt.ItemDataRole.ForegroundRole:
             ref = self.reference_at(r, c) if not (self.layout.mode == "object" and c == 0) else None
             if ref is not None and ref.target is None:
@@ -270,6 +280,22 @@ class TableModel(QAbstractTableModel):
             from ..theme import tokens
             return QColor(tokens().muted)
         return None
+
+    def is_default(self, row: int, col: int) -> bool:
+        """The cell holds a scalar equal to its schema default."""
+        if self.layout.mode == "object" and col == 0:
+            return False
+        ptr = self.pointer_at(row, col)
+        if ptr is None:
+            return False
+        known = self._defaults.get(ptr)
+        if known is None:
+            node = self.node_at(row, col)
+            help_ = self.controller.help_for(ptr) if node is not None and node.kind not in ("object", "array") else None
+            known = bool(help_ is not None and help_.has_default and node is not None
+                         and same_value(node.to_python(), help_.default))
+            self._defaults[ptr] = known
+        return known
 
     def reference_at(self, row: int, col: int):
         node = self.node_at(row, col)
@@ -294,6 +320,13 @@ class TableModel(QAbstractTableModel):
             return False
         ptr = self.pointer_at(index.row(), index.column())
         return self.controller.edit_text(ptr, str(value))
+
+
+def same_value(value, default) -> bool:
+    """``value`` equals the schema ``default`` (true is not 1; 1 and 1.0 are the same number)."""
+    if isinstance(value, bool) or isinstance(default, bool):
+        return isinstance(value, bool) and isinstance(default, bool) and value is default
+    return bool(value == default)
 
 
 def reference_note(ref) -> str:

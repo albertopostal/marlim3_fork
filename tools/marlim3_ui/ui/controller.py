@@ -23,7 +23,7 @@ from ..core import schema as schema_mod
 from ..core import translation
 from ..core.editing import Editor
 from ..core.i18n import tr
-from ..core.jsondoc import Document, EditError
+from ..core.jsondoc import Document, EditError, strip_null_members
 from ..core.schema import PropertyHelp, SchemaIndex
 
 Confirm = Callable[[str, str], bool]
@@ -210,7 +210,13 @@ class DocumentController(QObject):
             log.warning("could not open %s: %s", path, e)
             self.error.emit(tr("run.err.inputUnreadable", path=path, error=e))
             return False
+        text, removed = strip_null_members(doc.text)  # keys some tools write as null: removed (one undo step)
+        if removed:
+            doc.set_text(text, doc.revision)
         self._set_document(doc)
+        if removed:
+            shown = ", ".join(jp.display(p) for p in removed[:5]) + ("…" if len(removed) > 5 else "")
+            self.notice.emit(tr("doc.nullsRemoved", count=len(removed), keys=shown))
         return True
 
     def _set_document(self, doc: Document) -> None:

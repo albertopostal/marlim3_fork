@@ -665,7 +665,7 @@ Known gaps:
 | Update check | *Ajuda › Procurar atualizações ao iniciar*, off by default; `core/updates.py` (one request to the GitHub releases API, version comparison), a notice when newer. |
 | `--smoke-test` | Starts, shows the window, quits with 0; CI runs it on the bundle. |
 | Accessibility | `test_ui_accessibility.py`: no visible icon-only button without a name and tooltip on any page or model view (it found the search fields' clear and search-icon buttons, now named); F6 / Shift+F6 regions (`ui/shell/regions.py`, registered commands); Esc closes the palette; focus-ring rules. High-contrast token sets (`design/tokens.py`, AAA text) chosen when the OS asks (`QStyleHints.accessibility().contrastPreference()`, Qt 6.10+), followed live. |
-| README screenshots | `docs/screenshots/` (start page and Tramo dark, Simulação and Resultados light), from the screenshot tool. |
+| README screenshots | `docs/screenshots/` (English interface, both themes), from the screenshot tool (`--lang en`, `--results`). |
 
 The "done when" criteria:
 

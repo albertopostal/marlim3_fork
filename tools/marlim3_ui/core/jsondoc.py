@@ -587,3 +587,32 @@ class Document:
 
     def indent_of(self, node: Node) -> str:
         return _line_indent(self._text, node.start)
+
+
+MAX_NULL_PASSES = 100_000
+
+
+def _first_null_member(root: Node) -> tuple[Node, int] | None:
+    for node in root.walk():
+        for i, m in enumerate(node.members or []):
+            if m.value.kind == "null":
+                return node, i
+    return None
+
+
+def strip_null_members(text: str) -> tuple[str, list[str]]:
+    """``text`` without the object members whose value is ``null`` (``"CondicaoContPocInjec": null,``):
+    each goes with its line and the comma that joined it. Returns the new text and the removed pointers.
+    Some tools write such keys; the engine and the schema expect them absent. Invalid JSON is left alone."""
+    removed: list[str] = []
+    for _ in range(MAX_NULL_PASSES):
+        parsed = parse(text)
+        if not parsed.ok or parsed.root is None:
+            break
+        found = _first_null_member(parsed.root)
+        if found is None:
+            break
+        obj, index = found
+        removed.append(jp.child(obj.pointer, (obj.members or [])[index].key))
+        text = apply_edits(text, [remove_member(text, obj, index)])
+    return text, removed

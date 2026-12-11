@@ -334,6 +334,8 @@ class SettingsPage(Retranslatable, QWidget):
         self.font_size, self.theme_mode, self.density = (self.appearance.font_size, self.appearance.theme_mode,
                                                          self.appearance.density)
         general.addLayout(form)
+        self.interface_note = QLabel(objectName="muted", wordWrap=True)  # language, theme, size: a few seconds
+        general.addWidget(self.interface_note)
         frame, assoc, self.cards["general.files"] = card(lay["general"])
         self.assoc_btn = QPushButton(clicked=lambda: association.apply(self))
         self.assoc_note = QLabel(objectName="muted", wordWrap=True)
@@ -539,6 +541,7 @@ class SettingsPage(Retranslatable, QWidget):
         return SECTIONS[self.sections.currentRow()]
 
     def retranslate(self) -> None:
+        self.interface_note.setText(tr("prefs.interface.note"))
         self.title.setText(tr("settings.title"))
         for i, name in enumerate(SECTIONS):
             self.sections.item(i).setText(tr("prefs.section." + name))

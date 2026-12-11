@@ -39,7 +39,7 @@ def _pump(app, seconds: float) -> None:
         time.sleep(0.02)
 
 
-def _screens(window, model: Path) -> list[tuple[str, Callable[[], object]]]:
+def _screens(window, model: Path, results: Path | None = None) -> list[tuple[str, Callable[[], object]]]:
     """``(name, action)`` in capture order; an action may return the widget to grab (default: the window)."""
     from ..ui.errors import ErrorDialog
 
@@ -79,6 +79,31 @@ def _screens(window, model: Path) -> list[tuple[str, Callable[[], object]]]:
         open_model()
         view("overview")()
 
+    def library():
+        window.set_bottom_visible(False)
+        window.show_page("library")
+        tab = window.library.profiles["temperature"]
+        tab.editor.name.setText("Sea, summer")
+        tab.editor.table.set_points([0, -50, -200, -500, -1000, -2000], [26, 24, 16, 8, 4.5, 4])
+
+    def results_view(key: str):
+        def show():
+            window.set_bottom_visible(False)
+            window.show_page("results")
+            if results is not None:
+                window.results.show_folders([results])
+                window.results.ws.show_view(key)
+        return show
+
+    def generator(index: int):
+        def show():
+            window.set_bottom_visible(False)
+            window.show_page("generator")
+            tabs = getattr(window.generator, "tabs", None)
+            if tabs is not None:
+                tabs.setCurrentIndex(index)
+        return show
+
     return [
         ("simulation-empty", page("simulation")),
         ("start", page("models")),
@@ -89,9 +114,16 @@ def _screens(window, model: Path) -> list[tuple[str, Callable[[], object]]]:
         ("summary", view("summary")),
         ("text", view("text")),
         ("sections", view("sections")),
+        ("steady", view("steady")),
+        ("fluids", view("fluids")),
         ("problems", problems),
         ("simulation-model", page("simulation")),
         ("results-model", page("results")),
+        *([("results-trends", results_view("trends")), ("results-profiles", results_view("profiles"))]
+          if results is not None else []),
+        ("generator", generator(0)),
+        ("ap-vfp", generator(1)),
+        ("library", library),
         ("preferences", preferences),
         ("error-dialog", error),
     ]
@@ -114,7 +146,8 @@ def _close(window) -> None:
 
 
 def capture(out: Path, themes=THEMES, size=DEFAULT_SIZE, model: Path = DEFAULT_MODEL,
-            only: set[str] | None = None, settle: float = 0.8) -> dict:
+            only: set[str] | None = None, settle: float = 0.8, lang: str = "pt-BR",
+            results: Path | None = None) -> dict:
     """Save the screens in ``out`` for each theme; returns (and writes) the manifest.
 
     Needs a ``QApplication``; its settings and services are replaced while capturing and restored afterwards.
@@ -141,7 +174,7 @@ def capture(out: Path, themes=THEMES, size=DEFAULT_SIZE, model: Path = DEFAULT_M
         "font": None, "size": list(size), "scale": None, "model": model.name, "screens": [],
     }
     QStandardPaths.setTestModeEnabled(True)
-    i18n.set_language("pt-BR")
+    i18n.set_language(lang)
     try:
         for name in themes:
             with tempfile.TemporaryDirectory(prefix="marlim3-ui-shots-") as tmp:
@@ -159,7 +192,7 @@ def capture(out: Path, themes=THEMES, size=DEFAULT_SIZE, model: Path = DEFAULT_M
                 hint = window.minimumSizeHint()
                 manifest["minimumSizeHint"] = [hint.width(), hint.height()]
                 try:
-                    for screen, action in _screens(window, model):
+                    for screen, action in _screens(window, model, results):
                         target = action() or window
                         if only and screen not in only:
                             continue
@@ -205,6 +238,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="model opened for the model screens")
     parser.add_argument("--only", default="", help="comma-separated screen names (default: all)")
     parser.add_argument("--settle", type=float, default=0.8, help="seconds to wait before each capture")
+    parser.add_argument("--lang", default="pt-BR", choices=("pt-BR", "en"), help="interface language")
+    parser.add_argument("--results", type=Path, default=None,
+                        help="a results folder (an engine run) for the results-trends and results-profiles screens")
     args = parser.parse_args(argv)
     width, height = (int(v) for v in args.size.lower().split("x"))
     if args.scale != 1:
@@ -220,7 +256,8 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName("Marlim 3")
     themes = [t for t in args.themes.split(",") if t]
     only = {s for s in args.only.split(",") if s} or None
-    manifest = capture(args.out, themes, (width, height), args.model.resolve(), only, args.settle)
+    manifest = capture(args.out, themes, (width, height), args.model.resolve(), only, args.settle, args.lang,
+                       args.results.resolve() if args.results else None)
     print(f"{len(manifest['screens'])} screenshots in {args.out}")
     return 0
 

@@ -630,12 +630,14 @@ class TimelineBar(Retranslatable, Themed, LazyRefresh, QFrame):
         final = self.canvas.timeline.final_time
         reached = (tl.last_time(tail, final) if tail
                    else tl.last_time_in_file(Path(job.output) / STDOUT_LOG, final))
-        if not results_mod.is_active(job.state) and reached is None:
+        # a completed run: how long it took, as the engine wrote it (LogEvento.dat, DURACAO)
+        duration = results_mod.event_duration(job.output) if job.state == "completed" else None
+        if not results_mod.is_active(job.state) and reached is None and duration is None:
             self._show_run(None)
             return
-        self._show_run(RunMark(reached, job.state))
+        self._show_run(RunMark(reached, job.state), duration)
 
-    def _show_run(self, run: RunMark | None) -> None:
+    def _show_run(self, run: RunMark | None, duration: float | None = None) -> None:
         self.canvas.set_run(run)
         if run is None:
             self.progress.setText("")
@@ -650,7 +652,10 @@ class TimelineBar(Retranslatable, Themed, LazyRefresh, QFrame):
             text = tr("timeline.run.waiting")
         else:
             state = run.state if run.state in results_mod.TERMINAL else "active"
-            text = tr("timeline.run." + state, time=at) + percent
+            key = "timeline.run." + state
+            if duration is not None:  # how long it took (LogEvento.dat), not the simulated time reached
+                key, at, percent = "timeline.run.completedIn", _seconds(duration), ""
+            text = tr(key, time=at) + percent
         self.progress.set_message(kind, text)
         self.progress.setToolTip(text)
         self.progress.show()
