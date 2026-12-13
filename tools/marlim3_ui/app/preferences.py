@@ -80,6 +80,9 @@ RESULTS_AUTO_REFRESH = Key("results/autoRefresh", bool, True,
 RESULTS_RECENT = Key("results/recentFolders", list, (),
                      doc=f"result folders added, most recent first, at most {MAX_RECENT}")
 RESULTS_DISPLAY = Key("results/display", str, "same", RESULT_DISPLAYS)
+UNIT_SYSTEM = Key("units/system", str, "engine", ("engine", "si", "field"),
+                  doc="units shown: as the engine has them, SI (metric) or field units (core.unit_system)")
+UNIT_OVERRIDES = Key("units/overrides", list, (), doc="units chosen per quantity, as quantity=unit")
 RESULTS_PT_HYDRATE = Key("results/pt/hydrate", str, "", doc="Perfis pT: the hydrate curve drawn (a library file)")
 RESULTS_PT_CONSTANT = Key("results/pt/constant", bool, False, doc="Perfis pT: a constant temperature line drawn")
 RESULTS_PT_CONSTANT_T = Key("results/pt/constantTemperature", float, 30.0, doc="Perfis pT: its temperature, °C")
@@ -104,7 +107,8 @@ KEYS: tuple[Key, ...] = (VERSION, THEME, FONT_SIZE, DENSITY, LANGUAGE, RESTORE_S
                          PINNED_FILES, SESSION_FILES, WINDOW_GEOMETRY, BOTTOM_VISIBLE, BOTTOM_SPLITTER, RESULTS_MARKERS,
                          RESULTS_FIXED_RANGE, RESULTS_AUTO_REFRESH,
                          RESULTS_RECENT,
-                         RESULTS_DISPLAY, RESULTS_PT_HYDRATE, RESULTS_PT_CONSTANT, RESULTS_PT_CONSTANT_T,
+                         RESULTS_DISPLAY, UNIT_SYSTEM, UNIT_OVERRIDES,
+                         RESULTS_PT_HYDRATE, RESULTS_PT_CONSTANT, RESULTS_PT_CONSTANT_T,
                          RESULTS_PT_CONSTANT_NAME, ASSOCIATION_OFFERED, UPDATE_CHECK, HIGH_CONTRAST)
 FAMILIES: tuple[Family, ...] = (PANEL_VISIBLE, PANE_SIZES, PANE_COLLAPSED, TABLE_FIT, TABLE_WRAP, TABLE_HIDDEN,
                                 TABLE_HIDDEN_IN, AXIS_UNIT)

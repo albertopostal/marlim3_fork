@@ -44,6 +44,7 @@ from .components.toast import Toast
 from .document_tab import DocumentTab
 from .document_tabs import DocumentTabWidget
 from .live import Retranslatable, Themed
+from . import unit_prefs
 from .results_page import ResultsPage
 from .run_controller import RunController
 from .settings_page import PreferencesDialog
@@ -76,6 +77,7 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, Q
     def __init__(self, prefs: Preferences | QSettings | None = None):
         super().__init__()
         self.prefs = Preferences.of(prefs) if prefs is not None else services().prefs
+        unit_prefs.load(self.prefs)  # the units shown, before any view reads them
         self.svc = services()
         self.workspace = context().workspace
         self.docs = ActiveDocument(self)
