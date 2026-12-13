@@ -482,7 +482,7 @@ def test_parametric_analysis_draws_a_family_of_curves_and_lists_every_case(windo
     assert ws.current_view() == "trends"  # chosen by hand: kept
 
 
-def test_parametric_analysis_of_a_standard_run_draws_results_and_profiles_per_case(window, tmp_path, qtbot):
+def test_parametric_analysis_of_a_standard_run_draws_results_against_a_parameter(window, tmp_path, qtbot):
     from marlim3_ui.tests.test_parametric import write_standard
 
     page = window.results
@@ -493,23 +493,42 @@ def test_parametric_analysis_of_a_standard_run_draws_results_and_profiles_per_ca
     qtbot.waitUntil(lambda: view.table is not None and bool(view.plot.named_curves()), timeout=5000)
     assert view.table.mode == "standard" and "tipoAP 0" in view.status.text()
     assert view.result.currentData() == "P_INI_TUB (kgf/cm2)" and view.x_axis.currentData() == 1  # the liquid rate
-    assert view.chart_kind.isVisibleTo(view) and not view.combos["variable"].isVisibleTo(view)
     curves = view.plot.named_curves()
     assert [c.name() for c in curves] == ["Pressao Separador = 20 kgf/cm2", "Pressao Separador = 70 kgf/cm2"]
     assert list(curves[0].getData()[1]) == [340, 360] and math.isnan(curves[1].getData()[1][1])  # case 3 failed
     assert view.details.model.rowCount() == 4 and view.details.model.columnCount() == 6
-    view.chart_kind.setCurrentIndex(view.chart_kind.findData("profiles"))
-    assert not view.x_axis.isVisibleTo(view) and view.combos["variable"].isVisibleTo(view)
-    assert sorted(view.lists) == [0, 1]  # every swept parameter chooses cases
-    qtbot.waitUntil(lambda: bool(view.plot.named_curves()) and view.plot.named_curves()[0].getData()[0][0] == 50,
-                    timeout=5000)  # along the line (cell centres): Psep 20 and 70 at 2000 Sm3/d
-    assert len(view.plot.named_curves()) == 2
+
+
+def test_parametric_profiles_draw_the_cases_checked_in_the_cases_table(window, tmp_path, qtbot):
+    from marlim3_ui.tests.test_parametric import write_standard
+
+    ws = window.results.folders
+    window.show_results([write_standard(tmp_path / "padrao")])
+    ws.show_view("parametric-profiles")
+    assert ws.current_view() == "parametric-profiles"
+    view = ws.parametric_profiles
+    qtbot.waitUntil(lambda: view.table is not None and len(view.plot.named_curves()) == 2, timeout=5000)
+    t = view.cases
+    assert t.rowCount() == 4 and t.columnCount() == 4  # case, the two swept parameters, run
+    assert t.horizontalHeaderItem(1).text() == "Pressao Separador (kgf/cm2)"
+    assert t.item(3, 3).text() == main_window_tr("parametric.failedCase")
+    assert view.drawn == [0, 1]  # the separator pressures at the first liquid rate
     first = view.plot.named_curves()[0]
     xs, ys = first.getData()
-    assert first.name() == "Pressao Separador = 20 kgf/cm2" and xs[0] == 50 and ys[0] == 320
-    view.lists[1].item(1).setCheckState(Qt.CheckState.Checked)  # both rates: cases 0, 1, 2 (3 failed)
+    assert first.name() == "#0 · Pressao Separador = 20 kgf/cm2" and xs[0] == 50 and ys[0] == 320
+    assert not t.item(0, 0).icon().isNull() and t.item(2, 0).icon().isNull()  # the colour of the drawn cases
+    t.item(2, 0).setCheckState(Qt.CheckState.Checked)  # several cases at once
     qtbot.waitUntil(lambda: len(view.plot.named_curves()) == 3, timeout=5000)
-    assert view.plot.named_curves()[2].name() == "Pressao Separador = 20 kgf/cm2 · Vazao de Liquido 0 = 4000 Sm3/d"
+    assert view.plot.named_curves()[2].name() == "#2 · Pressao Separador = 20 kgf/cm2 · Vazao de Liquido 0 = 4000 Sm3/d"
+    view.only_drawn.setChecked(True)
+    assert [t.isRowHidden(r) for r in range(4)] == [False, False, False, True]
+    view.none_btn.click()
+    qtbot.waitUntil(lambda: not view.plot.named_curves(), timeout=5000)
+    view.only_drawn.setChecked(False)
+    view.all_btn.click()  # every case that ran
+    assert view.drawn == [0, 1, 2]
+    qtbot.waitUntil(lambda: len(view.plot.named_curves()) == 3, timeout=5000)
+    qtbot.waitUntil(lambda: view.details.model.rowCount() == 10, timeout=5000)  # Data: a drawn case's profile
 
 
 def main_window_tr(key: str, **kw) -> str:

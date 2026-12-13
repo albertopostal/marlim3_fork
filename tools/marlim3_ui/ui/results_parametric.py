@@ -1,14 +1,10 @@
 """Resultados › Análise paramétrica: the cases of a parametric analysis run, ``core.parametric``.
 
-Two charts, for a VFP run (``tipoAP`` 1) and a standard one (``tipoAP`` 0):
-
-* **Results against a parameter**: a result (VFP: bottomhole pressure, wellhead temperature; standard: any value
-  of the cases' steady-state summaries) against one swept parameter (X), one curve per combination of the values
-  chosen for the other parameters. By default X is the liquid rate when it is swept (else the first swept
-  parameter), the next swept parameter draws all its values (the family of curves) and the others hold their
-  first value;
-* **Profiles along the line** (standard runs written with profiles): one curve per case whose parameters take
-  the values chosen, a profile variable against the length, at one instant.
+A result (VFP run, ``tipoAP`` 1: bottomhole pressure, wellhead temperature; standard run, ``tipoAP`` 0: any
+value of the cases' steady-state summaries) against one swept parameter (X), one curve per combination of the
+values chosen for the other parameters. By default X is the liquid rate when it is swept (else the first swept
+parameter), the next swept parameter draws all its values (the family of curves) and the others hold their first
+value. The profiles of each case are in Perfis paramétricos (``results_parametric_profiles``).
 
 Data: every case, with its parameters and results (failed cases empty).
 """
@@ -29,7 +25,6 @@ from .widgets import ElidingComboBox, alive
 
 MAX_CURVES = 48  # more would hide each other; the rest wait for a narrower choice
 LIST_ROWS = 4  # rows a value list shows before it scrolls
-CHARTS = ("results", "profiles")
 
 
 def result_name(info: pm.Result) -> str:
@@ -90,19 +85,15 @@ class ParametricView(_ChartTab):
         self.combos: dict[str, ElidingComboBox] = {}
         self.labels: dict[str, QLabel] = {}
         form = _form()
-        # file: several tables when cases are compared; chart: results or profiles (standard runs with profiles)
-        for key in ("file", "chart", "result", "x", "variable", "line", "instant"):
+        for key in ("file", "result", "x"):  # file: several tables when cases are compared
             combo = self.combos[key] = ElidingComboBox(self)
             label = self.labels[key] = QLabel(objectName="muted")
             label.setBuddy(combo)
             form.addRow(label, combo)
-        self.file, self.chart_kind, self.result, self.x_axis = (self.combos[k] for k in ("file", "chart", "result", "x"))
+        self.file, self.result, self.x_axis = (self.combos[k] for k in ("file", "result", "x"))
         self.file.currentIndexChanged.connect(self._read)
-        self.chart_kind.currentIndexChanged.connect(self._chart_changed)
-        self.x_axis.currentIndexChanged.connect(self._chart_changed)
-        for key in ("result", "variable", "instant"):
-            self.combos[key].currentIndexChanged.connect(self.draw)
-        self.combos["line"].currentIndexChanged.connect(self._line_changed)
+        self.x_axis.currentIndexChanged.connect(self._x_changed)
+        self.result.currentIndexChanged.connect(self.draw)
         self.controls.addLayout(form)
         self.count = QLabel(objectName="muted")
         self.count.setWordWrap(True)
@@ -118,20 +109,6 @@ class ParametricView(_ChartTab):
         self.controls.addStretch(1)
         self.controls.addWidget(self.image_btn)
         self.retranslate()
-
-    def profiles_shown(self) -> bool:
-        return self.chart_kind.currentData() == "profiles"
-
-    def _show_rows(self) -> None:
-        profiles = self.profiles_shown()
-        table = self.table
-        shown = {"file": self.file.count() > 1, "chart": table is not None and bool(table.profiles),
-                 "result": not profiles, "x": not profiles, "variable": profiles,
-                 "line": profiles and self.combos["line"].count() > 1,
-                 "instant": profiles and self.combos["instant"].count() > 1}
-        for key, on in shown.items():
-            self.combos[key].setVisible(on)
-            self.labels[key].setVisible(on)
 
     # ---- loading
 
@@ -181,47 +158,24 @@ class ParametricView(_ChartTab):
         for combo in self.combos.values():
             if combo is not self.file:
                 combo.blockSignals(True)
-        line_names = {"production": tr("xy.production"), "service": tr("xy.service")}
         if table is None:
-            for key in ("chart", "result", "x", "variable", "line", "instant"):
+            for key in ("result", "x"):
                 self.combos[key].clear()
         else:
-            self._refill(self.chart_kind, [(tr("parametric.chart." + k), k) for k in CHARTS
-                                           if k == "results" or table.profiles], keep)
             self._refill(self.result, [(f"{result_name(r)} ({r.unit})" if r.unit and r.unit != "-"
                                         else result_name(r), k) for k, r in table.info.items()], keep,
                          default_result(table))
             self._refill(self.x_axis, [(f"{p.name} ({p.unit})" if p.unit and p.unit != "-" else p.name, k)
                                        for k, p in enumerate(table.parameters)], keep, default_x(table))
-            self._refill(self.combos["line"], [(line_names[ln], ln) for ln in table.lines()], keep)
-            self._fill_profile_choices(keep)
         for combo in self.combos.values():
             combo.blockSignals(False)
-        self._show_rows()
+        for w in (self.file, self.labels["file"]):
+            w.setVisible(self.file.count() > 1)
         self._value_lists(keep)
         self.details.set_dataset(as_dataset(table) if table is not None else None)
         self.draw()
 
-    def _line_changed(self) -> None:
-        self._fill_profile_choices(keep=True)
-        self._show_rows()
-        self.draw()
-
-    def _fill_profile_choices(self, keep: bool) -> None:
-        """The variables and instants of the line chosen (their signals held: the caller draws)."""
-        for key in ("variable", "instant"):
-            self.combos[key].blockSignals(True)
-        table, line = self.table, self.combos["line"].currentData()
-        columns = table.profile_columns.get(line, []) if table is not None and line else []
-        self._refill(self.combos["variable"], [(f"{dat.variable_name(dat.Column(c.name, c.unit, c.location))} "
-                                                f"({c.unit})", c.name) for c in columns], keep)
-        instants = table.instants(line) if table is not None and line else []
-        self._refill(self.combos["instant"], [(f"{t:g} s", t) for t in instants], keep)
-        for key in ("variable", "instant"):
-            self.combos[key].blockSignals(False)
-
-    def _chart_changed(self) -> None:
-        self._show_rows()
+    def _x_changed(self) -> None:
         self._value_lists(keep=True)
         self.draw()
 
@@ -233,8 +187,8 @@ class ParametricView(_ChartTab):
             self.values_form.removeRow(0)
         self.lists = {}
         table = self.table
-        x = None if self.profiles_shown() else self.x_axis.currentData()
-        if table is None or (x is None and not self.profiles_shown()):
+        x = self.x_axis.currentData()
+        if table is None or x is None:
             self.curves_title.hide()
             return
         family = True
@@ -260,7 +214,7 @@ class ParametricView(_ChartTab):
             self.values_form.addRow(label, lw)
             self.lists[k] = lw
         self.values_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
-        self.curves_title.setText(tr("parametric.curves.cases" if self.profiles_shown() else "parametric.curves"))
+        self.curves_title.setText(tr("parametric.curves"))
         self.curves_title.setVisible(bool(self.lists))
 
     def chosen_values(self, k: int) -> list[float]:
@@ -271,9 +225,9 @@ class ParametricView(_ChartTab):
     # ---- drawing
 
     def draw(self) -> None:
-        req = self.next_request()
+        self.next_request()
         table = self.table
-        if table is None or (self.result.currentData() is None and not self.profiles_shown()):
+        if table is None or self.result.currentData() is None:
             self.reset_plots()
             error = table.error if table is not None else None
             self.status.setText(tr("parametric.none") if not self.file.count() else error or "")
@@ -281,10 +235,7 @@ class ParametricView(_ChartTab):
             self.finish_plots()
             return
         self._status(table)
-        if self.profiles_shown():
-            self._draw_profiles(table, req)
-        else:
-            self._draw_results(table)
+        self._draw_results(table)
 
     def _status(self, table: pm.ParametricTable) -> None:
         failed = sum(table.failed)
@@ -317,46 +268,11 @@ class ParametricView(_ChartTab):
         self.finish_plots()
         self._count(len(curves))
 
-    def _draw_profiles(self, table: pm.ParametricTable, req: int) -> None:
-        line, instant = self.combos["line"].currentData(), self.combos["instant"].currentData()
-        column = self.combos["variable"].currentData()
-        chosen = {k: self.chosen_values(k) for k in self.lists}
-        cases = [i for i in pm.matching_cases(table, chosen) if not table.failed[i]]
-        files = [(i, table.profiles.get(i, {}).get(line, {}).get(instant)) for i in cases[:MAX_CURVES]]
-        varying = {k for k, values in chosen.items() if len(values) > 1}
-
-        def work():
-            return [(i, dat.read(f)) for i, f in files if f]
-
-        def done(loaded) -> None:
-            if req != self._request or not alive(self):
-                return  # an older answer never replaces the current choice
-            self.reset_plots(tr("results.lengthAxis"), "m")
-            unit = ""
-            for n, (i, ds) in enumerate(loaded):
-                xy = profile_xy(ds, column)
-                if xy is None:
-                    continue
-                unit = ds.columns[ds.column_index(lambda name: name == column)].unit
-                style = self.curve_style(n, None, 0, False)
-                label = pm.case_label(table, i, only=varying) or f"{tr('parametric.case')} {i}"
-                self.plot.add_curve(xy[0], xy[1], unit, label, style.color, dashed=style.dash,
-                                    symbol=self.symbol() or style.symbol)
-            if column:
-                name = dat.variable_name(dat.Column(column, unit, ""))
-                self.plot.getPlotItem().setLabel("left", name, units=unit or None)
-            self.finish_plots()
-            self._count(len(cases))
-
-        tasks.run(work, done, lambda e: self.status.setText(str(e)), owner=self)
-
     def retranslate(self) -> None:
         super().retranslate()
-        for key, text in (("file", "results.file"), ("chart", "parametric.chart"), ("result", "parametric.result"),
-                          ("x", "parametric.x"), ("variable", "parametric.variable"), ("line", "parametric.line"),
-                          ("instant", "parametric.instant")):
+        for key, text in (("file", "results.file"), ("result", "parametric.result"), ("x", "parametric.x")):
             self.labels[key].setText(tr(text))
-        self.curves_title.setText(tr("parametric.curves.cases" if self.profiles_shown() else "parametric.curves"))
+        self.curves_title.setText(tr("parametric.curves"))
         if self.table is not None:
             self._fill(keep=True)
 

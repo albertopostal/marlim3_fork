@@ -191,7 +191,8 @@ process ended. WSL engines (Windows only) run through `run-wsl.sh`.
 
 Two tabs: **Current case** (*Caso atual*), the results of the model open in Models, and **Multiple
 results** (*Múltiplos resultados*), which takes folders and files to compare cases. Both show **Trends**,
-**Profiles**, **Steady-state summary** and **Parametric analysis** (*Análise paramétrica*), with
+**Profiles**, **Steady-state summary**, **Parametric analysis** (*Análise paramétrica*) and **Parametric
+profiles** (*Perfis paramétricos*), with
 **Refresh** and **Refresh automatically** (on by default: a transient run's results appear while it writes
 them). Trends keeps different variables per position; Profiles has a time slider marked on the timeline and
 a fixed scale over the whole run. Steady-state cases open on the summary, a table of every value in
@@ -204,18 +205,20 @@ pressure of every case, kgf/cm² absolute) and, when the IMEX or Eclipse tempera
 (`whtsIMEX.imx`, `thtsEclipse.ecp`, or their `new` variants) has one value per case, the wellhead
 temperature. A standard run (`tipoAP` 0) is read from `relacaoAP.dat` (each case's parameters),
 `sucessoAP.dat` and each case's `resumoPermanente-seqAP-N.dat`, whose columns and "name = value" lines are
-its results. Two charts:
+its results. The chart draws the chosen **Result** (by default the bottomhole pressure, `P_INI_TUB` in a
+standard run) against the **X axis** parameter, one curve per combination of the values checked for the
+other parameters. X starts on the liquid rate when it is swept, the next swept parameter draws all its
+values (the family of curves) and the others hold their first value. Failed cases (−1e10 in a VFP table,
+`falha` in `sucessoAP.dat`) leave a gap and are counted above the chart. **Data** lists every case with its
+parameters and results, with CSV export. Rules in `core/parametric.py`.
 
-- **Results against a parameter**: the chosen **Result** (by default the bottomhole pressure, `P_INI_TUB`
-  in a standard run) against the **X axis** parameter, one curve per combination of the values checked for
-  the other parameters. X starts on the liquid rate when it is swept, the next swept parameter draws all
-  its values (the family of curves) and the others hold their first value.
-- **Profiles along the line** (standard runs written with profiles, `PERFISP-seqAP-N-T.dat` and
-  `PERFISG-…`): a profile variable against the length, one curve per case whose parameters take the values
-  checked, at the chosen line and instant.
-
-Failed cases (−1e10 in a VFP table, `falha` in `sucessoAP.dat`) leave a gap and are counted above the chart.
-**Data** lists every case with its parameters and results, with CSV export. Rules in `core/parametric.py`.
+**Parametric profiles** draws the profiles of a standard run written with profiles (`PERFISP-seqAP-N-T.dat`
+and `PERFISG-…`): a profile variable against the length at the chosen line and instant, one curve per case
+checked. Beside the chart, **Options** sits over **Cases**, a table of every case with its conditions (the
+value of each swept parameter) and whether it ran; check any number of cases to draw them together (each
+drawn case shows its curve's colour), sort by any column, **All** / **None** check the cases shown, and
+**Only the cases drawn** hides the rest. It starts on the first swept parameter's cases, the others at their
+first value. **Data** shows the profile of the case highlighted in the table.
 (With `tipoAP` 1 the engine writes no per-case profiles, trends or summaries.)
 
 Every chart has a small toolbar in its top-right corner, shown while the pointer is over the chart (or the

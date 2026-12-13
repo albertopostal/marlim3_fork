@@ -225,7 +225,7 @@ def _default_variable(names: list[str]) -> list[str]:
 
 
 VIEW_KEYS = (("trends", "results.tab.trends"), ("profiles", "results.tab.profiles"), ("summary", "results.tab.summary"),
-             ("parametric", "results.tab.parametric"))
+             ("parametric", "results.tab.parametric"), ("parametric-profiles", "results.tab.parametricProfiles"))
 
 
 class ResultsWorkspace(Retranslatable, Themed, QWidget):
@@ -305,10 +305,12 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         self.trends = TrendsView(self)
         self.profiles = ProfilesView(self)
         self.summary = SummaryResultsView(self)
-        from .results_parametric import ParametricView  # it builds on _ChartTab, below
+        from .results_parametric import ParametricView  # they build on _ChartTab, below
+        from .results_parametric_profiles import ParametricProfilesView
 
         self.parametric = ParametricView(self)
-        for view in (self.trends, self.profiles, self.summary, self.parametric):
+        self.parametric_profiles = ParametricProfilesView(self)
+        for view in (self.trends, self.profiles, self.summary, self.parametric, self.parametric_profiles):
             self.tabs.addWidget(view)
         self.tabs.currentChanged.connect(self._view_changed)
         self.empty = ResultsEmpty(self._import_folders, self._import_files)
@@ -369,18 +371,19 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         if self.link is not None:
             self.link.start()
 
-    # ---- the views (Tendências · Perfis · Resumo · Análise paramétrica)
+    # ---- the views (Tendências · Perfis · Resumo · Análise paramétrica · Perfis paramétricos)
 
     def show_view(self, key: str) -> None:
         view = {"trends": self.trends, "profiles": self.profiles, "summary": self.summary,
-                "parametric": self.parametric}.get(key)
+                "parametric": self.parametric, "parametric-profiles": self.parametric_profiles}.get(key)
         if view is not None and self.tabs.currentWidget() is not view:
             self.tabs.setCurrentWidget(view)
 
     def current_view(self) -> str:
         w = self.tabs.currentWidget()
         return {id(self.profiles): "profiles", id(self.summary): "summary",
-                id(self.parametric): "parametric"}.get(id(w), "trends")
+                id(self.parametric): "parametric",
+                id(self.parametric_profiles): "parametric-profiles"}.get(id(w), "trends")
 
     def _view_changed(self, _i: int) -> None:
         if self.tabs.currentWidget() is not self.profiles:
@@ -604,8 +607,9 @@ def _default_view(ws: ResultsWorkspace) -> bool:
     if not cases or keys == ws.defaulted_for:
         return False
     ws.defaulted_for = keys
-    view = ("parametric" if parametric else "summary" if steady
-            else "trends" if ws.current_view() in ("summary", "parametric") else None)
+    view = (ws.current_view() if parametric and ws.current_view() == "parametric-profiles"
+            else "parametric" if parametric else "summary" if steady
+            else "trends" if ws.current_view() in ("summary", "parametric", "parametric-profiles") else None)
     if view is None or view == ws.current_view():
         return False
     ws.show_view(view)
