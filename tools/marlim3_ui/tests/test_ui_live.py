@@ -83,6 +83,8 @@ def test_no_hand_written_chains():
     """``retranslate`` / ``apply_theme`` never call another widget's: each widget gets its own event."""
     found = []
     for path in sorted(PACKAGE.rglob("*.py")):
+        if ".venv" in path.relative_to(PACKAGE).parts:  # a uv environment made in the folder: not ours
+            continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for fn in ast.walk(tree):
             if not isinstance(fn, ast.FunctionDef) or fn.name not in ("retranslate", "apply_theme"):
