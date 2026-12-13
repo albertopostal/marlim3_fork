@@ -192,7 +192,7 @@ process ended. WSL engines (Windows only) run through `run-wsl.sh`.
 Two tabs: **Current case** (*Caso atual*), the results of the model open in Models, and **Multiple
 results** (*Múltiplos resultados*), which takes folders and files to compare cases. Both show **Trends**,
 **Profiles**, **pT profiles** (*Perfis pT*), **Steady-state summary**, **Parametric analysis** (*Análise paramétrica*) and **Parametric
-profiles** (*Perfis paramétricos*), with
+profiles** (*Perfis paramétricos*) (views that do not fit beside the tabs fold into a menu at the end), with
 **Refresh** and **Refresh automatically** (on by default: a transient run's results appear while it writes
 them). Trends keeps different variables per position; Profiles has a time slider marked on the timeline and
 a fixed scale over the whole run. Steady-state cases open on the summary, a table of every value in

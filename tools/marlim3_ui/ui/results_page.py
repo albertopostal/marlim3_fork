@@ -820,7 +820,7 @@ class ResultsPage(Retranslatable, QWidget):
         self.workspaces.addTab(self.current, icons.icon("results"), tr("results.ws.current"))
         self.workspaces.addTab(self.folders, icons.icon("multi"), tr("results.ws.folders"))
         self.view_switch = SegmentedControl([(k, tr(t)) for k, t in VIEW_KEYS], "trends",
-                                            accessible=tr("results.views"))
+                                            accessible=tr("results.views"), foldable=True)
         self.view_switch.changed.connect(lambda key: self.ws.show_view(key))
         self.refresh_btn = icon_button("refresh", tr("results.refresh"))
         self.live = LiveRefresh(self)
@@ -890,6 +890,17 @@ class ResultsPage(Retranslatable, QWidget):
         self.refresh_btn.setAccessibleName(tr("results.refresh"))
         self.auto.setText(tr("results.autoRefresh"))
         self.auto.setToolTip(tr("results.autoRefresh.tip"))
+        self.view_switch.set_overflow_text()
+        self.fit_views()
+
+    def fit_views(self) -> None:
+        """The views that do not fit beside the tabs fold into the switch's menu (the current one stays)."""
+        others = sum(w.sizeHint().width() for w in (self.refresh_btn, self.auto, self.panels_btn)) + 3 * 8 + 16
+        self.view_switch.fit(max(0, self.workspaces.width() - self.workspaces.tabBar().sizeHint().width() - others))
+
+    def resizeEvent(self, e) -> None:  # noqa: N802 - Qt API
+        super().resizeEvent(e)
+        self.fit_views()
 
 
 class _ChartTab(Retranslatable, QWidget):
