@@ -224,7 +224,8 @@ def _default_variable(names: list[str]) -> list[str]:
 # ---------------------------------------------------------------- page
 
 
-VIEW_KEYS = (("trends", "results.tab.trends"), ("profiles", "results.tab.profiles"), ("summary", "results.tab.summary"),
+VIEW_KEYS = (("trends", "results.tab.trends"), ("profiles", "results.tab.profiles"), ("pt", "results.tab.pt"),
+             ("summary", "results.tab.summary"),
              ("parametric", "results.tab.parametric"), ("parametric-profiles", "results.tab.parametricProfiles"))
 
 
@@ -307,10 +308,12 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         self.summary = SummaryResultsView(self)
         from .results_parametric import ParametricView  # they build on _ChartTab, below
         from .results_parametric_profiles import ParametricProfilesView
+        from .results_pt import PTProfilesView
 
+        self.pt = PTProfilesView(self)
         self.parametric = ParametricView(self)
         self.parametric_profiles = ParametricProfilesView(self)
-        for view in (self.trends, self.profiles, self.summary, self.parametric, self.parametric_profiles):
+        for view in (self.trends, self.profiles, self.pt, self.summary, self.parametric, self.parametric_profiles):
             self.tabs.addWidget(view)
         self.tabs.currentChanged.connect(self._view_changed)
         self.empty = ResultsEmpty(self._import_folders, self._import_files)
@@ -371,23 +374,23 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         if self.link is not None:
             self.link.start()
 
-    # ---- the views (Tendências · Perfis · Resumo · Análise paramétrica · Perfis paramétricos)
+    # ---- the views (Tendências · Perfis · Perfis pT · Resumo · Análise paramétrica · Perfis paramétricos)
 
     def show_view(self, key: str) -> None:
-        view = {"trends": self.trends, "profiles": self.profiles, "summary": self.summary,
+        view = {"trends": self.trends, "profiles": self.profiles, "pt": self.pt, "summary": self.summary,
                 "parametric": self.parametric, "parametric-profiles": self.parametric_profiles}.get(key)
         if view is not None and self.tabs.currentWidget() is not view:
             self.tabs.setCurrentWidget(view)
 
     def current_view(self) -> str:
         w = self.tabs.currentWidget()
-        return {id(self.profiles): "profiles", id(self.summary): "summary",
+        return {id(self.profiles): "profiles", id(self.pt): "pt", id(self.summary): "summary",
                 id(self.parametric): "parametric",
                 id(self.parametric_profiles): "parametric-profiles"}.get(id(w), "trends")
 
     def _view_changed(self, _i: int) -> None:
-        if self.tabs.currentWidget() is not self.profiles:
-            self.timeline.canvas.set_cursor(None)  # the instant mark belongs to Perfis
+        if self.tabs.currentWidget() not in (self.profiles, self.pt):
+            self.timeline.canvas.set_cursor(None)  # the instant mark belongs to Perfis and Perfis pT
         self.update_views()
         self.viewChanged.emit(self.current_view())
 

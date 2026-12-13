@@ -531,6 +531,61 @@ def test_parametric_profiles_draw_the_cases_checked_in_the_cases_table(window, t
     qtbot.waitUntil(lambda: view.details.model.rowCount() == 10, timeout=5000)  # Data: a drawn case's profile
 
 
+def _write_pt(out: Path) -> Path:
+    """A production profile with pressure (bar) and temperature at the cell centres, three instants."""
+    out.mkdir(parents=True, exist_ok=True)
+    rows = "".join(f"{s};{s + 5};{t};{200 - s / 50 - t / 100};{60 - s / 200 + t / 100};\n"
+                   for t in (0, 100, 200) for s in range(0, 5000, 1000))
+    (out / "PERFISP-0.dat").write_text(
+        "Comprimento (m) F;Comprimento (m) C;Tempo (s);Pressao (bar) C;Temperatura (C) C;\n" + rows)
+    return out
+
+
+def test_pt_profiles_draw_pressure_against_temperature_with_a_hydrate_curve_and_a_constant_line(
+        window, tmp_path, qtbot):
+    from marlim3_ui.core import library as lib
+    from marlim3_ui.core.i18n import set_language
+
+    prefs = services().prefs
+    prefs.set(pref.LIBRARY_FOLDER, str(tmp_path / "biblioteca"))
+    lib.save_profile(tmp_path / "biblioteca", lib.Profile("hydrate", "Envoltória", [0, 20], [10, 100]))
+    ws = window.results.folders
+    window.show_results([_write_pt(tmp_path / "pt")])
+    ws.show_view("pt")
+    view = ws.pt
+    qtbot.waitUntil(lambda: len(view.times) == 3 and bool(view.plot.named_curves()), timeout=5000)
+    curve = view.plot.named_curves()[0]
+    xs, ys = curve.getData()
+    assert list(xs) == [60, 55, 50, 45, 40] and list(ys) == [200, 180, 160, 140, 120]  # P against T, at 0 s
+    assert view.plot.getPlotItem().getAxis("bottom").labelText == main_window_tr("results.pt.temperature")
+    view.slider.setValue(2)  # the time slider, as in Perfis
+    qtbot.waitUntil(lambda: list(view.plot.named_curves()[0].getData()[0])[:1] == [62], timeout=5000)
+    assert view.hydrate.itemText(1) == "Envoltória"
+    view.hydrate.setCurrentIndex(1)
+    qtbot.waitUntil(lambda: len(view.plot.named_curves()) == 2, timeout=5000)
+    hydrate = view.plot.named_curves()[1]
+    assert hydrate.opts["pen"].style() == Qt.PenStyle.DashLine
+    hx, hy = hydrate.getData()
+    assert list(hx) == [0, 20] and list(hy) == pytest.approx([9.80665, 98.0665])  # kgf/cm² as bar, the profile's unit
+    assert prefs.get(pref.RESULTS_PT_HYDRATE).endswith("Envoltória.json")  # remembered
+    assert not view.constant_lines and not view.constant_t.isEnabled()
+    view.constant.setChecked(True)
+    view.constant_t.setValue(35)
+    qtbot.waitUntil(lambda: bool(view.constant_lines) and view.constant_lines[0].value() == 35, timeout=5000)
+    line = view.constant_lines[0]
+    assert line.angle == 90 and line.pen.style() == Qt.PenStyle.DashLine
+    assert line.label.toPlainText() == "TCD" and view.constant_name.text() == ""  # the default, in Portuguese
+    set_language("en")
+    try:
+        assert main_window_tr("results.pt.constantDefault") == "WAT"
+    finally:
+        set_language("pt-BR")
+    view.constant_name.setText("TIAC")
+    qtbot.waitUntil(lambda: bool(view.constant_lines) and view.constant_lines[0].label.toPlainText() == "TIAC",
+                    timeout=5000)
+    assert prefs.get(pref.RESULTS_PT_CONSTANT_NAME) == "TIAC" and prefs.get(pref.RESULTS_PT_CONSTANT_T) == 35
+
+
 def main_window_tr(key: str, **kw) -> str:
     from marlim3_ui.core.i18n import tr
 

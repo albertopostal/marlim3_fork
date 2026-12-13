@@ -191,13 +191,19 @@ process ended. WSL engines (Windows only) run through `run-wsl.sh`.
 
 Two tabs: **Current case** (*Caso atual*), the results of the model open in Models, and **Multiple
 results** (*Múltiplos resultados*), which takes folders and files to compare cases. Both show **Trends**,
-**Profiles**, **Steady-state summary**, **Parametric analysis** (*Análise paramétrica*) and **Parametric
+**Profiles**, **pT profiles** (*Perfis pT*), **Steady-state summary**, **Parametric analysis** (*Análise paramétrica*) and **Parametric
 profiles** (*Perfis paramétricos*), with
 **Refresh** and **Refresh automatically** (on by default: a transient run's results appear while it writes
 them). Trends keeps different variables per position; Profiles has a time slider marked on the timeline and
 a fixed scale over the whole run. Steady-state cases open on the summary, a table of every value in
 `resumoPermanente.dat`. A folder of hundreds of files opens in a fraction of a second (only each file's
 header is read). Right-click a case for TPL/PPL output, written beside the input `.mr3`.
+
+**pT profiles** draws each line's pressure against its temperature (both at the cell centres, else both at
+the boundaries) at the instant of the time slider, as Profiles does, production and service on one chart
+(service dotted) or stacked. Over them, dashed: a **hydrate curve** from the library (Library › Hydrate,
+converted to the profiles' units) and a **constant temperature line** at the temperature typed, named as you
+like (by default WAT in English, TCD in Portuguese). The choices are remembered.
 
 **Parametric analysis** shows the cases of a parametric-analysis run and is where such a case opens. A VFP run
 (`tipoAP` 1, any `vfp` format) is read from `tabelaGenericaAP.dat` (the swept parameters and the bottomhole
@@ -252,7 +258,8 @@ sweeps, and **Check** (case count, problems, the file as it will be written); *U
 
 Profiles saved as JSON files in a library folder (default `Documents/Marlim3/Biblioteca`; *Change
 folder…* and the folder icon), one tab per kind: **Temperature** (ambient temperature, °C, in
-`temperatura/`) and **Speed** (ambient current speed, m/s, in `velocidade/`). Three panes:
+`temperatura/`), **Speed** (ambient current speed, m/s, in `velocidade/`) and **Hydrate** (hydrate curves,
+in `hidrato/`). Three panes:
 
 - **Library**: the saved profiles (a click opens one), New, Delete;
 - **Profile**: a name, the table Y (m) × value (Ctrl+V or *Paste* takes two columns from a spreadsheet),
@@ -266,6 +273,10 @@ angles with the surface at 0, as the XY chart draws it (*Y reference* switches).
 value at both ends and at every profile point inside it, merged with its `compInter`, the other series of
 `condicoesIniciais` re-interpolated onto the merged positions. Outside the table the end values hold.
 Rules in `core/library.py`.
+
+**Hydrate** keeps hydrate envelopes the same way: the saved curves, a name and the table temperature (°C) ×
+pressure (kgf/cm²), with the envelope drawn on the right (pressure against temperature). They are not
+applied to models: Results › pT profiles draws one over a run's profiles.
 
 ## Tools and Preferences
 

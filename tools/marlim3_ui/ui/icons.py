@@ -59,7 +59,7 @@ SEMANTIC: dict[str, str] = {
     # pages
     "home": "house", "simulation": "list-video", "results": "chart-line", "tools": "wrench",
     "preferences": "sliders-horizontal", "generator": "copy", "multi": "chart-lines", "regime": "clock", "fluid": "droplet",
-    "library": "library", "thermometer": "thermometer", "waves": "waves",
+    "library": "library", "thermometer": "thermometer", "waves": "waves", "snowflake": "snowflake",
     # messages
     "error": "circle-x", "warning": "triangle-alert", "info": "info", "success": "circle-check",
     "unsaved": "dot",

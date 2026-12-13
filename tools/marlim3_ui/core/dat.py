@@ -183,6 +183,23 @@ def variable_name(column: Column) -> str:
     return UNIT_RE.sub("", text).strip()
 
 
+PRESSURE_NAMES, TEMPERATURE_NAMES = ("pressao", "pressure"), ("temperatura", "temperature")
+
+
+def pt_columns(columns: list[Column]) -> tuple[int, int] | None:
+    """The pressure and temperature columns of a profile at the same place (cell centres first), as
+    ``(temperature, pressure)`` indexes; None when the file has no such pair."""
+    def find(names: tuple[str, ...], loc: str) -> int:
+        return next((i for i, c in enumerate(columns)
+                     if fold(variable_name(c)) in names and c.location == loc), -1)
+
+    for loc in ("C", "F", ""):
+        ti, pi = find(TEMPERATURE_NAMES, loc), find(PRESSURE_NAMES, loc)
+        if ti >= 0 and pi >= 0:
+            return ti, pi
+    return None
+
+
 def _set_field(md: Metadata, key: str, value: str) -> None:
     n = to_number(value)
     md.fields[key] = value if n is None else n

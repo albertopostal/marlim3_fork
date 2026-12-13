@@ -10,6 +10,9 @@ One tab per kind of profile, **Temperatura** and **Velocidade** (ambient current
 * the actions: apply to the open model (ambient), to several model files, and, for the temperature,
   as the initial condition (``temp``). Each application to an open model is one undo step; a file
   that is not open is written in place.
+
+**Hidrato** keeps hydrate curves the same way (the library list, a name, the table temperature × pressure),
+with the envelope drawn on the right; Resultados › Perfis pT draws one over a run's profiles.
 """
 
 from __future__ import annotations
@@ -31,11 +34,12 @@ from ..core.i18n import tr
 from ..core.presentation import format_cell
 from . import icons
 from .charts import MultiAxisPlot, series_color
-from .live import Retranslatable
+from .live import Retranslatable, Themed
+from .theme import tokens
 from .widgets import PaneSplitter, Panel, icon_button
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
-TAB_ICONS = {"temperature": "thermometer", "velocity": "waves"}
+TAB_ICONS = {"temperature": "thermometer", "velocity": "waves", "hydrate": "snowflake"}
 
 
 def default_library() -> Path:
@@ -266,12 +270,14 @@ class ProfileEditor(Retranslatable, Panel):
         self.list_saved()
 
     def retranslate(self) -> None:
-        self.title.setText(tr("lib.profile"))
+        hydrate = self.kind == "hydrate"
+        self.title.setText(tr("lib.hydrate.pane" if hydrate else "lib.profile"))
         self.list_panel.title.setText(tr("lib.library"))
-        self.saved_label.setText(tr("lib.saved.list"))
+        self.saved_label.setText(tr("lib.hydrate.saved" if hydrate else "lib.saved.list"))
         self.name_label.setText(tr("lib.name"))
         self.name.setPlaceholderText(tr("lib.name.placeholder"))
-        self.table.setHorizontalHeaderLabels([tr("lib.col.y"), tr(f"lib.col.{self.kind}")])
+        first = "lib.col.hydrateT" if self.kind == "hydrate" else "lib.col.y"
+        self.table.setHorizontalHeaderLabels([tr(first), tr(f"lib.col.{self.kind}")])
         self.new_btn.setText(tr("lib.new"))
         self.save_btn.setText(tr("lib.save"))
         self.delete_btn.setText(tr("lib.delete"))
@@ -443,6 +449,57 @@ class ProfileTab(Retranslatable, QWidget):
         self.split.refresh_labels()
 
 
+class HydrateTab(Retranslatable, Themed, QWidget):
+    """Hydrate curves: Biblioteca │ Curva (temperature × pressure) │ Gráfico (the envelope, pressure against
+    temperature). Nothing is applied to models: Resultados › Perfis pT draws a curve over the profiles."""
+
+    def __init__(self, page, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.kind, self.page = "hydrate", page
+        self.editor = ProfileEditor("hydrate", page)
+        self.plot = MultiAxisPlot(export_name="curva-hidrato")
+        self.chart = Panel(tr("lib.chart"))
+        self.status = QLabel(objectName="muted", wordWrap=True)
+        self.chart.body_layout.addWidget(self.plot, 1)
+        sl = QVBoxLayout()
+        sl.setContentsMargins(12, 4, 12, 8)
+        sl.addWidget(self.status)
+        self.chart.body_layout.addLayout(sl)
+        self.split = PaneSplitter(Qt.Orientation.Horizontal)
+        self.split.add_pane("library", self.editor.list_panel, 0)
+        self.split.add_pane("profile", self.editor, 0)
+        self.split.add_pane("chart", self.chart, 1)
+        self.editor.list_panel.setMinimumWidth(180)
+        self.editor.setMinimumWidth(320)
+        self.split.setSizes([240, 380, 800])
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 8, 0, 0)
+        lay.addWidget(self.split, 1)
+        self.editor.table.itemChanged.connect(lambda _i: self.redraw())
+        self.retranslate()
+
+    def model_changed(self) -> None:
+        """A hydrate curve does not depend on the open model."""
+
+    def apply_theme(self) -> None:
+        self.redraw()  # the curve in the new theme's colour
+
+    def redraw(self) -> None:
+        self.plot.reset(tr("lib.axis.hydrateT"), "°C")
+        pts = self.editor.profile().points()
+        if pts:
+            self.plot.add_curve([t for t, _p in pts], [p for _t, p in pts], "kgf/cm2", tr("lib.curve.hydrate"),
+                                tokens().error, dashed=True, symbol="o")  # as over the pT profiles
+        self.plot.getPlotItem().setLabel("left", tr("lib.axis.hydrate"), units="kgf/cm2")
+        self.plot.finish()
+        self.status.setText(tr("lib.status.hydrate", count=len(pts)) if pts else tr("lib.status.hydrateEmpty"))
+
+    def retranslate(self) -> None:
+        self.chart.title.setText(tr("lib.chart"))
+        self.split.refresh_labels()
+        self.redraw()
+
+
 class LibraryPage(Retranslatable, QWidget):
     """The Biblioteca page: the library folder and one tab per kind of profile."""
 
@@ -464,7 +521,8 @@ class LibraryPage(Retranslatable, QWidget):
         top.addWidget(self.open_btn)
         top.addWidget(self.change_btn)
         self.tabs = QTabWidget()
-        self.profiles = {kind: ProfileTab(kind, self) for kind in lib.KINDS}
+        self.profiles: dict[str, ProfileTab | HydrateTab] = {kind: ProfileTab(kind, self) for kind in lib.APPLIED}
+        self.profiles["hydrate"] = HydrateTab(self)
         for kind, tab in self.profiles.items():
             self.tabs.addTab(tab, icons.icon(TAB_ICONS[kind]), "")
         lay = QVBoxLayout(self)
