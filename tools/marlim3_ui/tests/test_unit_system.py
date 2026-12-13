@@ -1,0 +1,101 @@
+"""The units the interface shows (``core.unit_system``) over the engine's fixed units (``core.units``)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from marlim3_ui.core import unit_system as us
+from marlim3_ui.core import units
+
+REPO = Path(__file__).resolve().parents[3]
+# engine units with no common alternative: shown as they are
+FIXED = {"(gal/min)/(psi)", "g/(kg água)", "ppm", "kgf/(cm2.s)", "kg/(s.m)"}
+
+
+def _schema_units() -> set[str]:
+    found: set[str] = set()
+
+    def walk(node) -> None:
+        if isinstance(node, dict):
+            if isinstance(node.get("unit"), str):
+                found.add(node["unit"])
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    for path in (REPO / "docs" / "schemas").glob("*.json"):
+        walk(json.loads(path.read_text(encoding="utf-8")))
+    return found
+
+
+def test_every_unit_of_the_engine_schemas_is_known():
+    unknown = sorted(u for u in _schema_units() if us.quantity_of(u) is None and u not in FIXED)
+    assert not unknown, f"add these to core/units.py (or to FIXED here): {unknown}"
+
+
+def test_presets_name_units_of_their_quantity():
+    for name, preset in us.PRESETS.items():
+        for quantity, unit in preset.items():
+            assert units.family(unit) == us.QUANTITIES[quantity], (name, quantity, unit)
+    assert set(us.PRESETS[us.SI]) == set(us.PRESETS[us.FIELD]) == set(us.QUANTITIES)
+
+
+def test_the_engine_preset_shows_every_value_as_it_is():
+    system = us.UnitSystem(us.ENGINE)
+    assert not system.converts
+    assert system.to_display(123.456, "kgf/cm2") == 123.456 and system.shown("degC") == "°C"
+    assert system.from_display(5, "kgf/cm2") == 5
+
+
+def test_si_and_field_convert_and_come_back_exactly():
+    si, field = us.UnitSystem(us.SI), us.UnitSystem(us.FIELD)
+    assert si.to_display(100, "kgf/cm2") == pytest.approx(98.0665) and si.shown("kgf/cm2") == "bar"
+    assert si.from_display(98.0665, "kgf/cm2") == 100  # tidied: no 99.99999999999
+    assert field.to_display(100, "degC") == 212 and field.shown("degC") == "°F"
+    assert field.from_display(212, "degC") == 100
+    assert field.to_display(1, "m") == pytest.approx(3.28083989501)
+    assert si.to_display(0.5, "rad") == pytest.approx(28.6478897565) and si.shown("rad") == "°"
+    assert si.display_unit("m") is None and si.shown("m") == "m"  # already in the unit chosen
+    assert si.to_display(5, "ppm") == 5 and si.shown("ppm") == "ppm"  # no alternative
+    # coefficients per degree are differences: a factor, never the 32 °F offset
+    assert field.to_display(1, "W/(m.K)") == pytest.approx(0.577789316867)
+    assert field.to_display(1.8, "1/K") == pytest.approx(1)
+
+
+def test_standard_flow_rates_follow_what_they_measure():
+    field = us.UnitSystem(us.FIELD)
+    assert us.quantity_of("sm3/d", "vazaoGas") == "stdgas" and us.quantity_of("sm3/d", "vazaoLiquido") == "stdliquid"
+    assert field.shown("sm3/d", "vazaoGas") == "Mscf/d" and field.shown("sm3/d", "vazLiq") == "STB/d"
+    assert field.to_display(1000, "sm3/d", "Vazao de gas") == pytest.approx(35.3146667)
+
+
+def test_overrides_win_over_the_preset():
+    system = us.UnitSystem(us.SI, {"pressure": "psi", "fraction": "%"})
+    assert system.shown("kgf/cm2") == "psi" and system.shown("degC") == "°C"
+    assert system.to_display(0.25, "m^3/m^3") == 25 and system.from_display(25, "m^3/m^3") == 0.25
+    assert us.UnitSystem(us.ENGINE, {"pressure": "bar"}).converts
+
+
+def test_typed_units_are_read_and_checked():
+    assert us.parse("10 bar") == ("10", "bar") and us.parse("-3,5°F") == ("-3,5", "°F")
+    assert us.parse("1.5e3") == ("1.5e3", None) and us.parse("abc") == ("abc", None)
+    si = us.UnitSystem(us.SI)
+    assert si.from_display(10, "kgf/cm2", typed="bar") == pytest.approx(10.1971621298)
+    assert si.from_display(32, "degC", typed="°F") == 0
+    with pytest.raises(us.UnitError):
+        si.from_display(1, "kgf/cm2", typed="m")  # another quantity
+    with pytest.raises(us.UnitError):
+        si.from_display(1, "kgf/cm2", typed="furlong")
+    with pytest.raises(us.UnitError):
+        si.from_display(1, "ppm", typed="bar")
+
+
+def test_units_read_on_screen_with_their_symbols():
+    assert units.label("degC") == "°C" and units.label("degree") == "°" and units.label("bar") == "bar"
+    assert units.label("weird") == "weird" and units.label(None) == ""
+    assert units.canonical("(sm3/d)/(kgf/cm2)") == "(Sm3/d)/(kgf/cm2)" and units.canonical("dias") == "d"
