@@ -561,6 +561,67 @@ def test_plot_modes_grid_crosshair_and_log(chart):
     chart.set_log_y(False)
 
 
+def test_plot_toolbar_has_the_five_tools_and_shows_over_the_chart(chart):
+    from marlim3_ui.ui.plot_toolbar import TOOLS
+
+    bar = chart.toolbar
+    assert list(bar.buttons) == [k for k, *_r in TOOLS]
+    for key, _icon, label, checkable in TOOLS:
+        b = bar.buttons[key]
+        assert b.toolTip() == main_window.tr(label) == b.accessibleName() and b.isCheckable() == checkable
+    bar.hide()  # until the pointer comes over the chart (or the focus into it)
+    QApplication.sendEvent(chart, QEvent(QEvent.Type.Enter))
+    assert bar.isVisible() and bar.geometry().right() < chart.width() and bar.y() < 20  # top-right corner
+    vb = chart.getPlotItem().getViewBox()
+    vb.setRange(xRange=(5, 6), yRange=(100, 200), padding=0)
+    bar.buttons["fit"].click()
+    assert vb.viewRange()[0][0] <= 0 <= 2 <= vb.viewRange()[0][1]
+
+
+def test_plot_toolbar_tracks_the_nearest_point_with_x_and_y(chart):
+    from PySide6.QtCore import QPointF
+
+    chart.set_crosshair(True)
+    chart.toolbar.buttons["track"].click()
+    assert chart.tracker.on and not chart.crosshair.on  # one readout at a time
+    pressure, temperature = chart.named_curves()
+    chart.set_series_visible(temperature, False)  # the two lines lie on each other, each on its own axis
+    vb = pressure.getViewBox()
+    near = vb.mapViewToScene(QPointF(1.1, 20.5))
+    chart.tracker.moved(near)
+    dot, label = chart.tracker.items
+    assert label.toPlainText().splitlines() == ["Pressão", "Comprimento = 1 m", "y = 20 bar"]
+    assert list(dot.data["x"]) == [1] and dot.getViewBox() is vb
+    chart.set_axis_unit(chart.getPlotItem().getAxis("bottom"), "km")
+    chart.tracker.moved(near)
+    assert "Comprimento = 0.001 km" in chart.tracker.items[1].toPlainText()  # in the units shown
+    chart.set_axis_unit(chart.getPlotItem().getAxis("bottom"), None)
+    chart.set_crosshair(True)
+    assert not chart.tracker.on and not chart.toolbar.buttons["track"].isChecked() and not chart.tracker.items
+
+
+def test_plot_toolbar_markers_and_copies(chart):
+    curves = chart.named_curves()
+    chart.toolbar.buttons["markers"].click()
+    assert chart.markers and all(c.opts["symbol"] == "o" for c in curves)
+    texts = _texts(chart.build_menu())
+    assert main_window.tr("plot.markers") in texts and main_window.tr("plot.track") in texts
+    chart.toolbar.buttons["markers"].click()
+    assert all(c.opts["symbol"] is None for c in curves)
+    chart.set_markers(True)
+    added = chart.add_curve([0, 1], [5, 6], "bar", "Nova", "#0000ff")
+    assert added.opts["symbol"] == "o"  # drawn while markers are on
+    chart.set_markers(False)
+    assert added.opts["symbol"] is None
+    QApplication.clipboard().clear()
+    chart.toolbar._show()
+    chart.toolbar.buttons["copy-image"].click()
+    image = QApplication.clipboard().image()
+    assert not image.isNull() and chart.toolbar.isVisible()  # left out of the copy, shown again
+    chart.toolbar.buttons["copy-data"].click()
+    assert QApplication.clipboard().text().splitlines()[0].startswith("Pressão · x\tPressão · y")
+
+
 def test_xy_menu_offers_actions_for_the_object_under_the_pointer(window, models, qtbot):
     tab = window.open_path(models[0])
     tab.show_view("overview")

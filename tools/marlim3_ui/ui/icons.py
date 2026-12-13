@@ -43,6 +43,8 @@ SEMANTIC: dict[str, str] = {
     "refresh": "refresh-cw", "search": "search", "filter": "funnel", "download": "download", "image": "image",
     "external": "external-link", "undo": "undo-2", "redo": "redo-2", "link": "link-2", "check": "check",
     "table": "table", "settings": "settings",
+    # chart toolbar (ui/plot_toolbar.py)
+    "crosshair": "crosshair", "markers": "chart-scatter", "copy-data": "clipboard-copy",
     # commands (app/commands.py)
     "reopen": "history", "new-window": "app-window", "save-as": "file-down", "save-all": "save-all",
     "reload": "rotate-ccw", "move-window": "square-arrow-out-up-right", "quit": "log-out",

@@ -116,10 +116,12 @@ class MultiAxisPlot(Themed, PlotView):
                   symbol: str | None = None) -> pg.PlotDataItem:
         """``dashed``: ``True`` or a dash name (``"dot"``…); colours come from ``series_style``."""
         vb = self.view_for(unit)
+        own, symbol = symbol, symbol or ("o" if self.markers else None)
         curve = pg.PlotDataItem(list(xs), list(ys), pen=pg.mkPen(color, width=design.LINE_WIDTH,
                                                                  style=pen_style(dashed)),
                                 name=name, connect="finite", symbol=symbol, symbolSize=5,
-                                symbolBrush=color if symbol else None)
+                                symbolBrush=color if symbol else None, symbolPen=color if symbol else None)
+        curve.own_symbol = own  # the markers button adds and takes away only its own dots
         if vb is self.getPlotItem().getViewBox():
             self.getPlotItem().addItem(curve)  # registers the named curve in the legend
         else:

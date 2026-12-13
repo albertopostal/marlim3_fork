@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Iterator
 
-NAME_RE = re.compile(r"^(?:(TEND|PERFIS)([PG])|(resumoPermanente))(?:-(.*))?\.dat$", re.IGNORECASE)
+NAME_RE = re.compile(r"^(?:(TEND|PERFIS)([PG])|(resumoPermanente)|(tabelaGenericaAP))(?:-(.*))?\.dat$", re.IGNORECASE)
 NUMBER_RE = re.compile(r"^[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eEdD][-+]?\d+)?$")
 METRIC_RE = re.compile(
     r"^(.*?)\s*=\s*([-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eEdD][-+]?\d+)?)(?:\s+(.*?))?\s*;?\s*$")
@@ -28,7 +28,7 @@ UNIT_RE = re.compile(r"\(((?:[^()]|\([^()]*\))*)\)")  # one nesting level: "(Sm3
 
 @dataclass(frozen=True)
 class Identity:
-    kind: str  # trend | profile | summary
+    kind: str  # trend | profile | summary | parametric
     line: str  # production | service | unknown
     suffix: str
 
@@ -116,9 +116,11 @@ def classify(file_name: str | Path) -> Identity | None:
     m = NAME_RE.match(Path(str(file_name).replace("\\", "/")).name)
     if not m:
         return None
-    suffix = m.group(4) or ""
+    suffix = m.group(5) or ""
     if m.group(3):
         return Identity("summary", "unknown", suffix)
+    if m.group(4):  # a parametric analysis (VFP) table: ``core.parametric``
+        return Identity("parametric", "unknown", suffix)
     return Identity("trend" if m.group(1).upper() == "TEND" else "profile",
                     "production" if m.group(2).upper() == "P" else "service", suffix)
 

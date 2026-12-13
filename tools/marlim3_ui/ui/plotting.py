@@ -1,4 +1,7 @@
-"""PlotView: the base of every chart, with one consistent right-click menu.
+"""PlotView: the base of every chart, with one consistent toolbar and right-click menu.
+
+A small toolbar in the top-right corner (``plot_toolbar``), shown while the pointer is over the chart: fit to
+the window, track values (the nearest curve point with its X and Y), markers, copy as image, copy as data.
 
 pyqtgraph's own menus stay off. Right-click (without dragging) opens:
 
@@ -6,7 +9,7 @@ pyqtgraph's own menus stay off. Right-click (without dragging) opens:
 * Redefinir zoom (also double-click on empty space and the Home key)
 * Ajustar eixo Y aos dados visíveis
 * Modo › Arrastar / Zoom por retângulo
-* Grade · Legenda · Cursor com leitura
+* Grade · Legenda · Acompanhar valores · Cursor com leitura · Marcadores
 * Escala log (Y) — only on charts that allow it
 * for the curve under the pointer: Ocultar esta série · Mostrar só esta série ·
   Copiar valores da série · Mostrar todas as séries
@@ -28,6 +31,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QWidget
 from ..core import units as units_mod
 from ..core.i18n import tr
 from . import plot_menu
+from .plot_toolbar import ChartToolbar
 from .theme import tokens
 
 HIT_PX = 8  # how close (in pixels) the pointer must be to a curve point
@@ -227,14 +231,19 @@ class PlotView(pg.PlotWidget):
         self.extenders: list[MenuExtender] = []
         self.grid_on = True
         self.log_y = False
+        self.markers = False  # a dot on every point of the named curves
+        self.on_markers: Callable[[bool], None] | None = None  # an owner that draws its curves with markers itself
         self.reset_on_double_click = True  # False: the owner handles double clicks
         self.crosshair = plot_menu.Crosshair(self)
+        self.tracker = plot_menu.Tracker(self)
         self.units = plot_menu.AxisUnits(self)
         self._hidden: set[int] = set()  # id() of curves hidden from the menu
         self.showGrid(x=True, y=True, alpha=0.18)
         self.scene().sigMouseClicked.connect(self._scene_clicked)
         self.scene().sigMouseMoved.connect(self.crosshair.moved)
+        self.scene().sigMouseMoved.connect(self.tracker.moved)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.toolbar = ChartToolbar(self)
 
     # ---- data access
 
@@ -294,7 +303,11 @@ class PlotView(pg.PlotWidget):
     # ---- commands
 
     def copy_image(self) -> None:
+        """The chart as shown, without its toolbar."""
+        shown = self.toolbar.isVisible()
+        self.toolbar.hide()
         QGuiApplication.clipboard().setImage(self.grab().toImage())
+        self.toolbar.setVisible(shown)
 
     def copy_data(self, curves: list[pg.PlotDataItem] | None = None) -> None:
         QGuiApplication.clipboard().setText("\n".join("\t".join(r) for r in self.table(curves)))
@@ -344,6 +357,20 @@ class PlotView(pg.PlotWidget):
 
     def set_crosshair(self, on: bool) -> None:
         self.crosshair.set(on)
+        self.toolbar.sync()
+
+    def set_tracking(self, on: bool) -> None:
+        """Track values: the curve point nearest to the pointer, with its X and Y (turns the crosshair off)."""
+        self.tracker.set(on)
+        self.toolbar.sync()
+
+    def set_markers(self, on: bool) -> None:
+        """A dot on every point of the curves; an owner with ``on_markers`` redraws them its own way."""
+        self.markers = on
+        plot_menu.apply_markers(self, on)
+        if self.on_markers is not None:
+            self.on_markers(on)
+        self.toolbar.sync()
 
     def set_axis_unit(self, axis: UnitAxis, unit: str | None) -> None:
         """Show ``axis`` in ``unit`` (None: the source unit) and remember it for this chart."""

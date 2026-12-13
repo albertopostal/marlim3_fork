@@ -20,7 +20,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 pytest.importorskip("pyqtgraph")
 
-from PySide6.QtCore import QSettings, QStandardPaths  # noqa: E402
+from PySide6.QtCore import QSettings, QStandardPaths, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton  # noqa: E402
 
 from marlim3_ui.app import preferences as pref  # noqa: E402
@@ -429,6 +429,63 @@ def test_steady_state_cases_open_on_resumo_permanente_with_dados_only(window, tm
     ws.show_view("summary")
     ws.only_case(ws.results.cases[1])  # a transient case alone: Tendências
     assert ws.current_view() == "trends"
+
+
+def _write_vfp(out: Path) -> Path:
+    """What a VFP run writes (``tipoAP`` 1, ``vfp`` 0): the generic table, an IMEX wellhead-temperature table and
+    an empty trend; Psep × BSW × liquid rate, one case failed."""
+    out.mkdir(parents=True, exist_ok=True)
+    cases = [(p, b, q) for q in (2000, 4000) for b in (0, 0.5) for p in (20, 70)]
+    bhp = [300 + p + 100 * b + q / 100 for p, b, q in cases]
+    bhp[3] = -1e10
+    rows = [f"{p:g} ;{b:g} ;{q:g} ;{v:g}" for (p, b, q), v in zip(cases, bhp)]
+    (out / "tabelaGenericaAP.dat").write_text(
+        " Pressao Separador ; BSW fluido 0 ; indice Fonte Liquido = 0 Vazao de Liquido ;" + "\n".join(rows) + "\n")
+    wht = "".join(f"  1  1  {30 + i}  {31 + i}\n" for i in range(0, 8, 2))
+    (out / "whtsIMEX.imx").write_text("*WHT\n**   WCUT   QLIQ  WHT1    WHT2    [C]\n" + wht)
+    (out / "TENDP-AP-0.dat").write_text("# Cell index = 0\n SA sequence ; Time (s) ;\n")
+    return out
+
+
+def test_parametric_analysis_draws_a_family_of_curves_and_lists_every_case(window, tmp_path, qtbot):
+    from marlim3_ui.ui.results_parametric import MAX_CURVES
+
+    page = window.results
+    window.show_results([_write_vfp(tmp_path / "vfp")])
+    ws = page.folders
+    assert ws.current_view() == "parametric" and page.view_switch.value() == "parametric"  # opens on it
+    view = ws.parametric
+    qtbot.waitUntil(lambda: view.table is not None and bool(view.plot.named_curves()), timeout=5000)
+    assert view.table.cases == 8 and view.table.format == "IMEX"
+    assert view.x_axis.currentData() == 2  # the liquid rate, as on a VFP curve
+    assert [view.result.itemData(i) for i in range(view.result.count())] == ["bhp", "wht"]
+    # Psep draws all its values (the family), BSW holds its first one
+    assert view.chosen_values(0) == [20, 70] and view.chosen_values(1) == [0]
+    curves = view.plot.named_curves()
+    assert [c.name() for c in curves] == ["Pressao Separador = 20 kgf/cm2", "Pressao Separador = 70 kgf/cm2"]
+    xs, ys = curves[0].getData()
+    assert list(xs) == [2000, 4000] and list(ys) == [340, 360]
+    assert "8" in view.status.text() and main_window_tr("parametric.failed", count=1) in view.status.text()
+    view.lists[1].item(1).setCheckState(Qt.CheckState.Checked)  # both BSW values: four curves
+    assert len(view.plot.named_curves()) == 4 and view.plot.named_curves()[3].name().endswith("BSW fluido 0 = 0.5")
+    assert math.isnan(view.plot.named_curves()[3].getData()[1][0])  # the failed case: a gap
+    view.result.setCurrentIndex(1)
+    assert list(view.plot.named_curves()[0].getData()[1]) == [30, 34]
+    view.x_axis.setCurrentIndex(view.x_axis.findData(0))  # Psep on X: lists for BSW and the rate
+    assert sorted(view.lists) == [1, 2] and view.plot.named_curves()
+    model = view.details.model
+    assert model.rowCount() == 8 and model.columnCount() == 6  # case, three parameters, BHP, WHT
+    assert model.headerData(4, Qt.Orientation.Horizontal) == main_window_tr("parametric.result.bhp") + " (kgf/cm2)"
+    assert MAX_CURVES >= 4
+    assert any(k == "controls" for _sp, k in workspace_panes(ws))
+    ws.show_view("trends")
+    assert ws.current_view() == "trends"  # chosen by hand: kept
+
+
+def main_window_tr(key: str, **kw) -> str:
+    from marlim3_ui.core.i18n import tr
+
+    return tr(key, **kw)
 
 
 def test_resultados_hides_pastas_even_when_left_open(window):

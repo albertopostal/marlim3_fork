@@ -224,7 +224,8 @@ def _default_variable(names: list[str]) -> list[str]:
 # ---------------------------------------------------------------- page
 
 
-VIEW_KEYS = (("trends", "results.tab.trends"), ("profiles", "results.tab.profiles"), ("summary", "results.tab.summary"))
+VIEW_KEYS = (("trends", "results.tab.trends"), ("profiles", "results.tab.profiles"), ("summary", "results.tab.summary"),
+             ("parametric", "results.tab.parametric"))
 
 
 class ResultsWorkspace(Retranslatable, Themed, QWidget):
@@ -304,7 +305,10 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         self.trends = TrendsView(self)
         self.profiles = ProfilesView(self)
         self.summary = SummaryResultsView(self)
-        for view in (self.trends, self.profiles, self.summary):
+        from .results_parametric import ParametricView  # it builds on _ChartTab, below
+
+        self.parametric = ParametricView(self)
+        for view in (self.trends, self.profiles, self.summary, self.parametric):
             self.tabs.addWidget(view)
         self.tabs.currentChanged.connect(self._view_changed)
         self.empty = ResultsEmpty(self._import_folders, self._import_files)
@@ -365,16 +369,18 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         if self.link is not None:
             self.link.start()
 
-    # ---- the views (Tendências · Perfis · Resumo)
+    # ---- the views (Tendências · Perfis · Resumo · Análise paramétrica)
 
     def show_view(self, key: str) -> None:
-        view = {"trends": self.trends, "profiles": self.profiles, "summary": self.summary}.get(key)
+        view = {"trends": self.trends, "profiles": self.profiles, "summary": self.summary,
+                "parametric": self.parametric}.get(key)
         if view is not None and self.tabs.currentWidget() is not view:
             self.tabs.setCurrentWidget(view)
 
     def current_view(self) -> str:
         w = self.tabs.currentWidget()
-        return "profiles" if w is self.profiles else "summary" if w is self.summary else "trends"
+        return {id(self.profiles): "profiles", id(self.summary): "summary",
+                id(self.parametric): "parametric"}.get(id(w), "trends")
 
     def _view_changed(self, _i: int) -> None:
         if self.tabs.currentWidget() is not self.profiles:
@@ -588,16 +594,18 @@ def steady_state(cases: list[rs.CaseFolder]) -> bool:
 
 
 def _default_view(ws: ResultsWorkspace) -> bool:
-    """New cases open on the view that fits them: Resumo permanente for steady state, Tendências when a
-    transient case comes after a steady-state one. The view chosen by hand stays while the cases do.
-    True when the view changed (and was reloaded with it)."""
+    """New cases open on the view that fits them: Análise paramétrica for a parametric analysis (VFP) run,
+    Resumo permanente for steady state, Tendências when a transient case comes after a steady-state one. The
+    view chosen by hand stays while the cases do. True when the view changed (and was reloaded with it)."""
     cases = ws.results.selected()
     steady = steady_state(cases)
-    keys = (*(rs.case_key(c) for c in cases), steady)  # a run that starts writing trends changes it too
+    parametric = any(c.of("parametric") for c in cases)
+    keys = (*(rs.case_key(c) for c in cases), steady, parametric)  # a run that starts writing trends changes it
     if not cases or keys == ws.defaulted_for:
         return False
     ws.defaulted_for = keys
-    view = "summary" if steady else "trends" if ws.current_view() == "summary" else None
+    view = ("parametric" if parametric else "summary" if steady
+            else "trends" if ws.current_view() in ("summary", "parametric") else None)
     if view is None or view == ws.current_view():
         return False
     ws.show_view(view)
@@ -945,6 +953,10 @@ class _ChartTab(Retranslatable, QWidget):
         self.markers = QCheckBox(tr("results.markers"), self)
         self.markers.setChecked(services().prefs.get(pref.RESULTS_MARKERS))
         self.markers.toggled.connect(self._markers_changed)
+        for plot in (self.plot, self.plot2):  # the chart's own markers button is this check box
+            plot.markers = self.markers.isChecked()
+            plot.on_markers = self.markers.setChecked
+            plot.toolbar.sync()
         self.boxes: dict[str, LinePane] = {}
         self.panes: PaneSplitter | None = None
         self.options_panel: Panel | None = None
@@ -1037,6 +1049,9 @@ class _ChartTab(Retranslatable, QWidget):
 
     def _markers_changed(self, on: bool) -> None:
         services().prefs.set(pref.RESULTS_MARKERS, bool(on))
+        for plot in (self.plot, self.plot2):
+            plot.markers = bool(on)
+            plot.toolbar.sync()
         self.draw()
 
     def stacked(self) -> bool:
@@ -1072,6 +1087,8 @@ class _ChartTab(Retranslatable, QWidget):
             save_image_dialog(self, self.plot.getPlotItem(), "grafico.png")
             return
         path, _ = QFileDialog.getSaveFileName(self, tr("export.image"), "grafico.png", "PNG (*.png)")
+        for plot in (self.plot, self.plot2):
+            plot.toolbar.hide()
         if path and not self.chart.grab().save(path):  # both stacked charts in one image
             services().error.emit(tr("plot.saveFailed", path=path))
 
