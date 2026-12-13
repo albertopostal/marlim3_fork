@@ -482,6 +482,36 @@ def test_parametric_analysis_draws_a_family_of_curves_and_lists_every_case(windo
     assert ws.current_view() == "trends"  # chosen by hand: kept
 
 
+def test_parametric_analysis_of_a_standard_run_draws_results_and_profiles_per_case(window, tmp_path, qtbot):
+    from marlim3_ui.tests.test_parametric import write_standard
+
+    page = window.results
+    window.show_results([write_standard(tmp_path / "padrao")])
+    ws = page.folders
+    assert ws.current_view() == "parametric"
+    view = ws.parametric
+    qtbot.waitUntil(lambda: view.table is not None and bool(view.plot.named_curves()), timeout=5000)
+    assert view.table.mode == "standard" and "tipoAP 0" in view.status.text()
+    assert view.result.currentData() == "P_INI_TUB (kgf/cm2)" and view.x_axis.currentData() == 1  # the liquid rate
+    assert view.chart_kind.isVisibleTo(view) and not view.combos["variable"].isVisibleTo(view)
+    curves = view.plot.named_curves()
+    assert [c.name() for c in curves] == ["Pressao Separador = 20 kgf/cm2", "Pressao Separador = 70 kgf/cm2"]
+    assert list(curves[0].getData()[1]) == [340, 360] and math.isnan(curves[1].getData()[1][1])  # case 3 failed
+    assert view.details.model.rowCount() == 4 and view.details.model.columnCount() == 6
+    view.chart_kind.setCurrentIndex(view.chart_kind.findData("profiles"))
+    assert not view.x_axis.isVisibleTo(view) and view.combos["variable"].isVisibleTo(view)
+    assert sorted(view.lists) == [0, 1]  # every swept parameter chooses cases
+    qtbot.waitUntil(lambda: bool(view.plot.named_curves()) and view.plot.named_curves()[0].getData()[0][0] == 50,
+                    timeout=5000)  # along the line (cell centres): Psep 20 and 70 at 2000 Sm3/d
+    assert len(view.plot.named_curves()) == 2
+    first = view.plot.named_curves()[0]
+    xs, ys = first.getData()
+    assert first.name() == "Pressao Separador = 20 kgf/cm2" and xs[0] == 50 and ys[0] == 320
+    view.lists[1].item(1).setCheckState(Qt.CheckState.Checked)  # both rates: cases 0, 1, 2 (3 failed)
+    qtbot.waitUntil(lambda: len(view.plot.named_curves()) == 3, timeout=5000)
+    assert view.plot.named_curves()[2].name() == "Pressao Separador = 20 kgf/cm2 · Vazao de Liquido 0 = 4000 Sm3/d"
+
+
 def main_window_tr(key: str, **kw) -> str:
     from marlim3_ui.core.i18n import tr
 

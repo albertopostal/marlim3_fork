@@ -18,7 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Iterator
 
-NAME_RE = re.compile(r"^(?:(TEND|PERFIS)([PG])|(resumoPermanente)|(tabelaGenericaAP))(?:-(.*))?\.dat$", re.IGNORECASE)
+NAME_RE = re.compile(r"^(?:(TEND|PERFIS)([PG])|(resumoPermanente)|(tabelaGenericaAP|relacaoAP))(?:-(.*))?\.dat$",
+                     re.IGNORECASE)
 NUMBER_RE = re.compile(r"^[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eEdD][-+]?\d+)?$")
 METRIC_RE = re.compile(
     r"^(.*?)\s*=\s*([-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eEdD][-+]?\d+)?)(?:\s+(.*?))?\s*;?\s*$")
@@ -119,7 +120,7 @@ def classify(file_name: str | Path) -> Identity | None:
     suffix = m.group(5) or ""
     if m.group(3):
         return Identity("summary", "unknown", suffix)
-    if m.group(4):  # a parametric analysis (VFP) table: ``core.parametric``
+    if m.group(4):  # a parametric analysis's table (VFP) or cases (standard): ``core.parametric``
         return Identity("parametric", "unknown", suffix)
     return Identity("trend" if m.group(1).upper() == "TEND" else "profile",
                     "production" if m.group(2).upper() == "P" else "service", suffix)

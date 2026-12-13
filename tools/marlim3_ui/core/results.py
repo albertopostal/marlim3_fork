@@ -45,7 +45,7 @@ _MAX_SCAN_ENTRIES = 20_000
 JOB_STATES = ("queued", "preparing", "running", "stopping", "completed", "failed", "cancelled")
 TERMINAL = ("completed", "failed", "cancelled")
 
-DAT_RE = re.compile(r"^(TENDP|TENDG|PERFISP|PERFISG|resumoPermanente|tabelaGenericaAP)(?:-.*)?\.dat$", re.IGNORECASE)
+DAT_RE = re.compile(r"^(TENDP|TENDG|PERFISP|PERFISG|resumoPermanente|tabelaGenericaAP|relacaoAP)(?:-.*)?\.dat$", re.IGNORECASE)
 
 FAILURE_RES = (
     re.compile(r"\bFALHA\b", re.IGNORECASE),
@@ -90,7 +90,7 @@ def classify_dat(name: str) -> tuple[str, str] | None:
         return "trend", "production" if prefix.endswith("P") else "service"
     if prefix.startswith("PERFIS"):
         return "profile", "production" if prefix.endswith("P") else "service"
-    if prefix == "TABELAGENERICAAP":
+    if prefix in ("TABELAGENERICAAP", "RELACAOAP"):
         return "parametric", "unknown"
     return "summary", "unknown"
 

@@ -99,3 +99,67 @@ def test_names_and_units():
 def test_the_table_is_a_result_file():
     assert dat.classify("tabelaGenericaAP.dat") == dat.Identity("parametric", "unknown", "")
     assert results.classify_dat("tabelaGenericaAP.dat") == ("parametric", "unknown")
+
+
+# A standard run (tipoAP 0): the cases' parameters, successes, summaries and profiles.
+RELATION = """0 :  indice PSep = 0 Pressao Separador= 20
+0 :  indice Fonte Liquido = 0 celula Fonte 0 indice Vazao Liq = 0 Vazao de Liquido= 2000
+1 :  indice PSep = 1 Pressao Separador= 70
+1 :  indice Fonte Liquido = 0 celula Fonte 0 indice Vazao Liq = 0 Vazao de Liquido= 2000
+2 :  indice PSep = 0 Pressao Separador= 20
+2 :  indice Fonte Liquido = 0 celula Fonte 0 indice Vazao Liq = 1 Vazao de Liquido= 4000
+3 :  indice PSep = 1 Pressao Separador= 70
+3 :  indice Fonte Liquido = 0 celula Fonte 0 indice Vazao Liq = 1 Vazao de Liquido= 4000
+"""
+
+
+def write_standard(out: Path, failed: int | None = 3) -> Path:
+    """What a tipoAP 0 run writes: relacaoAP.dat, sucessoAP.dat, one summary and one profile per case."""
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "relacaoAP.dat").write_text(RELATION)
+    (out / "sucessoAP.dat").write_text("relatorio\n" + "".join(
+        f"{i} :  Resultado = {'falha' if i == failed else 'sucesso'}\n" for i in range(4)) + "datahora = 1/1/2026\n")
+    for i, (p, q) in enumerate([(20, 2000), (70, 2000), (20, 4000), (70, 4000)]):
+        (out / f"resumoPermanente-seqAP-{i}.dat").write_text(
+            f"Vazao de oleo (Sm3/d); P_INI_TUB (kgf/cm2);\n{q} ; {300 + p + q / 100} ; \n"
+            f"Volume de liquido a montante= {10 + i} (m3); \n")
+        (out / f"PERFISP-seqAP-{i}-0.dat").write_text(
+            "# Passo de tempo = 0\n Comprimento (m) Fronteira F; Comprimento (m) Centro Volume C; Tempo (s) ;"
+            " Pressao (kgf/cm2) C;\n"
+            + "".join(f"{x} ; {x + 50} ; 0 ; {300 + p - x / 10 + i} ; \n" for x in range(0, 1000, 100)))
+    return out
+
+
+def test_relation_lines_name_the_parameters_like_the_vfp_table():
+    assert pm.relation_name("indice PSep = 0 Pressao Separador") == "Pressao Separador"
+    assert pm.relation_name("indice RGO = 1 RGO fluido 0") == "RGO fluido 0"
+    assert pm.relation_name("indice Fonte Liquido = 0 celula Fonte 0 indice Vazao Liq = 1 Vazao de Liquido") == (
+        "Fonte Liquido 0 · Vazao de Liquido")
+    names, cases = pm.parse_relation("sequencias da Analise Parametrica para um Tramo\n" + RELATION)
+    assert names == ["Pressao Separador", "Fonte Liquido 0 · Vazao de Liquido"]
+    assert cases[3] == {"Pressao Separador": 70, "Fonte Liquido 0 · Vazao de Liquido": 4000}
+    assert pm.parse_success("2 :  Resultado = falha\n3 :  Resultado = sucesso\n") == {2: True, 3: False}
+
+
+def test_a_standard_run_reads_its_cases_summaries_and_profiles(tmp_path: Path):
+    folder = write_standard(tmp_path / "run")
+    t = pm.read(folder / pm.RELATION_FILE)
+    assert t.mode == "standard" and t.error is None and not t.partial and t.cases == 4
+    assert [p.values for p in t.parameters] == [[20, 70], [2000, 4000]]
+    assert t.failed == [False, False, False, True]
+    assert [(r.name, r.unit) for r in t.info.values()] == [
+        ("Vazao de oleo", "Sm3/d"), ("P_INI_TUB", "kgf/cm2"), ("Volume de liquido a montante", "m3")]
+    assert t.results["P_INI_TUB (kgf/cm2)"][:3] == [340, 390, 360] and math.isnan(t.results["P_INI_TUB (kgf/cm2)"][3])
+    assert t.lines() == ["production"] and t.instants("production") == [0]
+    assert [c.name for c in t.profile_columns["production"]] == ["Pressao (kgf/cm2) C"]
+    assert pm.matching_cases(t, {0: [70]}) == [1, 3]
+    assert pm.case_label(t, 2, only={1}) == "Vazao de Liquido 0 = 4000 Sm3/d"
+    (folder / "resumoPermanente-seqAP-2.dat").unlink()  # neither written nor failed yet: a run still writing
+    (folder / "sucessoAP.dat").unlink()
+    later = pm.read(folder / pm.RELATION_FILE)
+    assert later.partial and later.failed == [False, False, True, False]
+    assert pm.read(tmp_path / "none" / pm.RELATION_FILE).error
+
+
+def test_the_cases_file_is_a_result_file():
+    assert dat.classify("relacaoAP.dat").kind == "parametric" == results.classify_dat("relacaoAP.dat")[0]

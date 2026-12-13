@@ -198,15 +198,25 @@ a fixed scale over the whole run. Steady-state cases open on the summary, a tabl
 `resumoPermanente.dat`. A folder of hundreds of files opens in a fraction of a second (only each file's
 header is read). Right-click a case for TPL/PPL output, written beside the input `.mr3`.
 
-**Parametric analysis** shows the cases of a VFP run (a parametric-analysis file with `tipoAP` 1, any `vfp`
-format) and is where such a case opens. It reads `tabelaGenericaAP.dat` (the swept parameters and the
-bottomhole pressure of every case, kgf/cm² absolute) and, when the IMEX or Eclipse temperature table beside
-it (`whtsIMEX.imx`, `thtsEclipse.ecp`, or their `new` variants) has one value per case, the wellhead
-temperature. The chart draws the chosen **Result** against the **X axis** parameter, one curve per
-combination of the values checked for the other parameters: X starts on the liquid rate when it is swept,
-the next swept parameter draws all its values (the family of curves) and the others hold their first value.
-Failed cases (written as −1e10) leave a gap and are counted above the chart. **Data** lists every case with
-its parameters and results, with CSV export. Rules in `core/parametric.py`.
+**Parametric analysis** shows the cases of a parametric-analysis run and is where such a case opens. A VFP run
+(`tipoAP` 1, any `vfp` format) is read from `tabelaGenericaAP.dat` (the swept parameters and the bottomhole
+pressure of every case, kgf/cm² absolute) and, when the IMEX or Eclipse temperature table beside it
+(`whtsIMEX.imx`, `thtsEclipse.ecp`, or their `new` variants) has one value per case, the wellhead
+temperature. A standard run (`tipoAP` 0) is read from `relacaoAP.dat` (each case's parameters),
+`sucessoAP.dat` and each case's `resumoPermanente-seqAP-N.dat`, whose columns and "name = value" lines are
+its results. Two charts:
+
+- **Results against a parameter**: the chosen **Result** (by default the bottomhole pressure, `P_INI_TUB`
+  in a standard run) against the **X axis** parameter, one curve per combination of the values checked for
+  the other parameters. X starts on the liquid rate when it is swept, the next swept parameter draws all
+  its values (the family of curves) and the others hold their first value.
+- **Profiles along the line** (standard runs written with profiles, `PERFISP-seqAP-N-T.dat` and
+  `PERFISG-…`): a profile variable against the length, one curve per case whose parameters take the values
+  checked, at the chosen line and instant.
+
+Failed cases (−1e10 in a VFP table, `falha` in `sucessoAP.dat`) leave a gap and are counted above the chart.
+**Data** lists every case with its parameters and results, with CSV export. Rules in `core/parametric.py`.
+(With `tipoAP` 1 the engine writes no per-case profiles, trends or summaries.)
 
 Every chart has a small toolbar in its top-right corner, shown while the pointer is over the chart (or the
 focus is in it): **Fit to window**, **Track values** (a dot on the point of the curve nearest to the pointer,
@@ -313,7 +323,7 @@ Copy diagnostic information* gives versions, platform, screen, engines and the l
 | Package | Role |
 |---|---|
 | `app/` | Qt without widgets: the `AppContext` composition root, `TaskManager` (background work with progress, cancel and locks), `Workspace` (windows, open documents, recent files), typed `Preferences` with migrations, the command table, services (settings, jobs, batch) and page view-models. |
-| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis (VFP) tables (`parametric.py`), jobs (queue, staging, WSL), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), library profiles (`library.py`). |
+| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis results, VFP and standard (`parametric.py`), jobs (queue, staging, WSL), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), library profiles (`library.py`). |
 | `ui/` | Widgets: main window, document tabs, panes (`PaneSplitter`), charts (`PlotView` and its toolbar), one module per page; language and theme changes travel as events (`Retranslatable`, `Themed`). No module keeps mutable state. |
 | `ui/shell/` | The window's frame: command bar, status bar, activity, palette, start page, activity bar, case tabs, and the `MainWindow` mixins. |
 | `ui/design/`, `ui/components/` | The design system (tokens, chart palette) and reusable widgets; `python -m marlim3_ui.gallery` shows them. |
