@@ -210,6 +210,8 @@ class DatasetDetails(UnitAware, QWidget):
 def _job_note(folder: Path) -> str:
     """When the folder's last job did not complete, say so next to partial data."""
     for job in services().jobs.visible():
+        if Path(job.output) == folder and job.shown_state == "partial":
+            return tr("status.partialCount", count=job.failedCases)
         if Path(job.output) == folder and job.state != "completed":
             _icon, _r, key = results_mod.DISPLAY.get(job.state, results_mod.DISPLAY["pending"])
             return tr(key)

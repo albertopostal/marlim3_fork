@@ -9,6 +9,9 @@ screen sits one ``UnitSystem``: a **preset** (``engine``: every value as the eng
   so untouched values keep the file's exact text; a converted value is tidied to 12 significant digits.
 * A typed value may carry its own unit (``parse``: ``"10 bar"``, ``"50 °F"``), converted from it.
 * ``sm3/d`` measures liquid and gas alike: the quantity follows the name of what it measures (``hint``).
+* A temperature *difference* (a subcooling, a temperature step: ``is_difference``) converts by the factor
+  only: 2 °C of subcooling is 3.6 °F, not 35.6 °F.
+* Numbers use a decimal point and lists a comma, in every language and preset: ``30,5`` is two values.
 * Pressures are absolute. Units the engine uses with no common alternative (a valve's Cv, ppm, a salinity)
   are shown as they are.
 """
@@ -52,9 +55,12 @@ PRESETS: dict[str, dict[str, str]] = {
             "permeability": "mD"},
 }
 DIGITS = 12  # significant digits a converted value keeps
-NOISE = 1e-13  # below this a converted value is zero (32 °F is 0 °C, not 7e-15)
+NOISE = 1e-12  # relative to the terms of a conversion, below this it is zero (32 °F is 0 °C, not 7e-15)
 _GAS = re.compile(r"g[aá]s", re.IGNORECASE)
-_TYPED = re.compile(r"^\s*([+-]?(?:\d+[.,]?\d*|[.,]\d+)(?:[eEdD][+-]?\d+)?)\s*((?:1/)?[^\d\s,;.+-].*?)?\s*$")
+# names of temperature differences: subcooling (Subresfriamento), steps (miniTabDinDt, dT), deltas
+_DIFFERENCE = re.compile(r"subresfriamento|subcooling|superaquecimento|superheat|delta|Δ|diferen[cç]a|dindt"
+                         r"|(?:^|[^a-z])dt(?:$|[^a-z])", re.IGNORECASE)
+_TYPED = re.compile(r"^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?)\s*((?:1/)?[^\d\s,;.+-].*?)?\s*$")
 
 
 class UnitError(ValueError):
@@ -71,11 +77,17 @@ def quantity_of(unit: str | None, hint: str = "") -> str | None:
     return next((q for q, f in QUANTITIES.items() if f == fam), None)
 
 
-def tidy(value: float) -> float | int:
-    """A converted value without the noise of the conversion (12 significant digits)."""
+def is_difference(unit: str | None, hint: str = "") -> bool:
+    """A temperature named as a difference (``Subresfriamento``, ``miniTabDinDt``): converted without offset."""
+    return units.family(unit) == "temperature" and bool(_DIFFERENCE.search(hint or ""))
+
+
+def tidy(value: float, scale: float | None = None) -> float | int:
+    """A converted value without the noise of the conversion (12 significant digits); ``scale``: the size of
+    the terms it was computed from, so a value that is only their rounding error is zero."""
     if not math.isfinite(value):
         return value
-    if abs(value) < NOISE:
+    if scale is not None and abs(value) <= NOISE * scale:
         return 0
     r = float(f"{value:.{DIGITS}g}")
     return int(r) if r.is_integer() and abs(r) < 1e15 else r
@@ -108,11 +120,13 @@ class UnitSystem:
         unit = self.display_unit(engine_unit, hint)
         if unit is None or engine_unit is None:
             return value
-        return tidy(units.convert(float(value), engine_unit, unit))
+        return _convert(value, engine_unit, unit, is_difference(engine_unit, hint))
 
     def from_display(self, value: float, engine_unit: str | None, hint: str = "",
-                     typed: str | None = None) -> float | int:
-        """A value typed on screen (in ``typed``, else in the unit shown) in the engine's unit."""
+                     typed: str | None = None, difference: bool = False) -> float | int:
+        """A value typed on screen (in ``typed``, else in the unit shown) in the engine's unit.
+
+        ``difference``: an amount added to a value (also when ``hint`` names a difference)."""
         if engine_unit is None or not units.canonical(engine_unit):
             if typed:
                 raise UnitError(typed)
@@ -122,16 +136,21 @@ class UnitSystem:
             return value
         if units.canonical(source) is None or units.family(source) != units.family(engine_unit):
             raise UnitError(source)
-        return tidy(units.convert(float(value), source, engine_unit))
+        return _convert(value, source, engine_unit, difference or is_difference(engine_unit, hint))
 
     @property
     def converts(self) -> bool:
         return bool(self.overrides) or bool(PRESETS.get(self.preset))
 
 
+def _convert(value: float, src: str, dst: str, difference: bool) -> float | int:
+    a, b = units.transform(src, dst, difference)
+    return tidy(a * float(value) + b, abs(a * float(value)) + abs(b))
+
+
 def parse(text: str) -> tuple[str, str | None]:
     """``"10 bar"`` → ``("10", "bar")``; a plain number → ``(text, None)``. The number is still text (the
-    caller parses it, in its own locale and type)."""
+    caller parses it). A decimal comma is no number: ``1,5 psi`` is not parsed."""
     m = _TYPED.match(text or "")
     if not m or not m.group(2):
         return text, None
@@ -150,11 +169,14 @@ def display_text(value: Any, engine_unit: str | None, hint: str = "", system: Un
     return format_cell(value)
 
 
-def engine_text(text: str, engine_unit: str | None, hint: str = "", system: UnitSystem | None = None) -> str:
+def engine_text(text: str, engine_unit: str | None, hint: str = "", system: UnitSystem | None = None,
+                previous: Any = None) -> str:
     """Text typed in a cell (in the unit shown, or with its own unit: ``10 bar``) as the engine's text.
 
-    Text that is not a number, or a list of numbers, is returned as typed (the editor explains what is wrong);
-    a unit of another quantity raises ``UnitError``."""
+    A comma separates the values of a list, in every preset (``30,5`` is two values, never 30.5). Text that
+    is not a number, or a list of numbers, is returned as typed (the editor explains what is wrong); a unit
+    of another quantity raises ``UnitError``. ``previous``: the stored value; a value (or list element) whose
+    shown text did not change keeps it exactly, so an edit does not rewrite what was not touched."""
     system = system or current()
     number, typed = parse(text)
     if typed is None and system.display_unit(engine_unit, hint) is None:
@@ -164,6 +186,8 @@ def engine_text(text: str, engine_unit: str | None, hint: str = "", system: Unit
     except CellError:
         value = None
     if value is not None:
+        if typed is None and _is_number(previous) and _same(previous, value, engine_unit, hint, system):
+            return format_cell(previous)
         return format_cell(system.from_display(value, engine_unit, hint, typed))
     if typed is None:  # a list, in the unit shown
         try:
@@ -171,8 +195,17 @@ def engine_text(text: str, engine_unit: str | None, hint: str = "", system: Unit
         except ValueError:
             return text
         if values and all(_is_number(v) for v in values):
-            return format_cell([system.from_display(v, engine_unit, hint) for v in values])
+            old = previous if isinstance(previous, list) else []
+            return format_cell([old[i] if i < len(old) and _is_number(old[i])
+                                and _same(old[i], v, engine_unit, hint, system)
+                                else system.from_display(v, engine_unit, hint) for i, v in enumerate(values)])
     return text
+
+
+def _same(stored: Any, shown: float, engine_unit: str | None, hint: str, system: UnitSystem) -> bool:
+    """``shown`` is what ``stored`` reads on screen (the user did not change it)."""
+    return format_cell(system.to_display(stored, engine_unit, hint)) == format_cell(shown) or \
+        system.to_display(stored, engine_unit, hint) == shown
 
 
 def engine_number(text: str, engine_unit: str | None, hint: str = "", system: UnitSystem | None = None,
@@ -188,10 +221,7 @@ def engine_number(text: str, engine_unit: str | None, hint: str = "", system: Un
         return None
     if value is None:
         return None
-    out = system.from_display(value, engine_unit, hint, typed)
-    if difference:
-        out = tidy(out - system.from_display(0.0, engine_unit, hint, typed))
-    return out
+    return system.from_display(value, engine_unit, hint, typed, difference)
 
 
 def shown_dataset(ds: dat.Dataset, system: UnitSystem | None = None) -> dat.Dataset:
@@ -242,4 +272,5 @@ def set_current(system: UnitSystem) -> None:
 
 
 __all__ = ["ENGINE", "FIELD", "PRESETS", "QUANTITIES", "SI", "UnitError", "UnitSystem", "current", "display_text",
-           "engine_number", "engine_text", "key_of", "shown_dataset", "parse", "quantity_of", "set_current", "tidy"]
+           "engine_number", "engine_text", "is_difference", "key_of", "shown_dataset", "parse", "quantity_of",
+           "set_current", "tidy"]

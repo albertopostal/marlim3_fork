@@ -31,6 +31,7 @@ from ...core import jsonpointer as jp
 from ...core import run_mode as rm
 from ...core import steady as st
 from ...core import unit_system as us
+from ...core import units as un
 from ...core.i18n import tr
 from ...core.model import as_list, is_obj
 from ...core.presentation import format_cell
@@ -51,8 +52,8 @@ def model_of(docs) -> dict[str, Any] | None:
 
 
 def parse_number(text: str, integer: bool = False) -> float | int | None:
-    """``"1,5"`` and ``"1.5"`` alike; whole numbers as integers."""
-    text = text.strip().replace(",", ".")
+    """``"1.5"`` (a decimal point; ``"1,5"`` is no number); whole numbers as integers."""
+    text = text.strip()
     try:
         v = float(text)
     except ValueError:
@@ -602,8 +603,15 @@ class BoundarySection(Retranslatable, Panel):
                 self.amount.setFocus()
             return False
         kinds = {row.kind for row in rows}
-        if op != "multiply" and len(kinds) > 1:  # a value or an offset in one unit only
+        # a value or an offset in one unit only: the same engine unit and the same unit shown on every row
+        # (the "flow" kind holds gas and liquid rates, kg/s and ppm)
+        shown = {(un.canonical(unit_of(self.docs, r.pointer)) or unit_of(self.docs, r.pointer),
+                  shown_unit(self.docs, r.pointer)) for r in rows}
+        if op != "multiply" and (len(kinds) > 1 or len(shown) > 1):
             QMessageBox.warning(self, tr("steady.bc.apply"), tr("steady.bc.mixed"))
+            return False
+        if op == "multiply" and any(un.family(unit_of(self.docs, r.pointer)) == "temperature" for r in rows):
+            QMessageBox.warning(self, tr("steady.bc.apply"), tr("steady.bc.noFactor"))  # °C × 2 is no °F × 2
             return False
         changes = st.adjust(rows, op, float(amount))
         if not changes:

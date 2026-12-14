@@ -582,8 +582,13 @@ class LibraryPage(Retranslatable, QWidget):
 
     def apply_to_path(self, path: Path, profile: lib.Profile, target: str) -> lib.FileResult:
         """An open model takes the change as an edit (unsaved, undoable); a closed one is written in place."""
-        tabs = self.window_.documents.all_tabs() if hasattr(self.window_, "documents") else []
-        tab = next((t for t in tabs if t.path is not None and _same(t.path, path)), None)
+        workspace = getattr(self.window_, "workspace", None)
+        found = workspace.find_tab(path) if workspace is not None else None  # open in any window
+        if found is not None:
+            tab = found[1]
+        else:
+            tabs = self.window_.documents.all_tabs() if hasattr(self.window_, "documents") else []
+            tab = next((t for t in tabs if t.path is not None and _same(t.path, path)), None)
         if tab is None:
             return lib.apply_to_file(path, profile, target)
         result = lib.FileResult(path)

@@ -159,9 +159,12 @@ class TableModel(QAbstractTableModel):
         return engine_unit(self.controller, pointer), us.key_of(pointer)
 
     def engine_text(self, pointer: str | None, text: str) -> str:
-        """``text`` typed in the cell at ``pointer`` (in the unit shown, or its own) in the engine's unit."""
+        """``text`` typed in the cell at ``pointer`` (in the unit shown, or its own) in the engine's unit;
+        values the user did not change keep their stored text."""
         unit, hint = self.unit_of(pointer)
-        return us.engine_text(text, unit, hint)
+        doc = self.controller.doc
+        node = doc.node(pointer) if doc is not None and pointer is not None and doc.visual_ok else None
+        return us.engine_text(text, unit, hint, previous=node.to_python() if node is not None else None)
 
     def problems(self, pointer: str | None) -> list[str]:
         """What the schema says is wrong with the value at ``pointer``, found once per document revision."""
@@ -337,7 +340,16 @@ class TableModel(QAbstractTableModel):
         except us.UnitError as e:
             self.controller.error.emit(tr("units.err.typed", unit=str(e), expected=self.unit_of(ptr)[0] or "—"))
             return False
-        return self.controller.edit_text(ptr, text)
+        before = self.node_at(index.row(), index.column())
+        old = before.to_python() if before is not None else None
+        done = self.controller.edit_text(ptr, text)
+        node = self.controller.doc.node(ptr) if done and self.controller.doc is not None else None
+        new = node.to_python() if node is not None else None
+        if isinstance(old, list) and isinstance(new, list) and len(old) != len(new):
+            # a comma separates values: "30,5" in a one-value list makes it two (Desfazer takes it back)
+            self.controller.notice.emit(tr("table.countChanged", key=jp.display(ptr or ""), before=len(old),
+                                           after=len(new)))
+        return done
 
 
 def same_value(value, default) -> bool:

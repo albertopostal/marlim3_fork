@@ -205,14 +205,17 @@ class Crosshair:
             self.items = ()
 
     def readout(self, x: float) -> str:
-        """Value of each visible curve at the point nearest to ``x``."""
-        lines = [f"x = {x:.6g}"]
+        """Value of each visible curve at the point nearest to ``x``, in the units the axes show."""
+        x_axis = self.view.getPlotItem().getAxis("bottom")
+        lines = [f"{x_axis.title or 'x' if hasattr(x_axis, 'title') else 'x'} = {_shown(x_axis, x)[1]}"]
         for c in self.view.named_curves()[:MAX_READOUT_CURVES]:
             xs, ys = c.getData()
             if xs is None or not len(xs):
                 continue
             i = min(range(len(xs)), key=lambda k: abs(float(xs[k]) - x))
-            lines.append(f"{c.name()}: {float(ys[i]):.6g}")
+            log_y = c.opts.get("logMode", (False, False))[1]
+            y = 10 ** float(ys[i]) if log_y else float(ys[i])
+            lines.append(f"{c.name()}: {_shown(_axis_for(self.view, c.getViewBox()), y)[1]}")
         return "\n".join(lines)
 
     def moved(self, scene_pos: QPointF) -> None:
@@ -255,10 +258,13 @@ class AxisUnits:
         if not choices:
             return None
         value = services().prefs.get(self._pref(axis))
-        if value in choices:  # chosen for this chart
-            return value
-        system = us.current().display_unit(axis.source_unit, axis.title)  # else Preferências › Unidades
-        return system if system in choices else None
+        if value not in choices:  # else Preferências › Unidades
+            value = us.current().display_unit(axis.source_unit, getattr(axis, "hint", "") or axis.title)
+        if value not in choices:
+            return None
+        if axis.logMode and units_mod.transform(axis.source_unit, value, axis.difference)[1]:
+            return None  # an offset (°F of °C) cannot be shown on a log axis
+        return value
 
     def set(self, axis, unit: str | None) -> None:
         from ..app.services import services
@@ -283,7 +289,7 @@ class AxisUnits:
             act = menu.addAction(unit)
             act.setCheckable(True)
             act.setChecked(unit == current)
-            _a, b = units_mod.transform(axis.source_unit, unit)
+            _a, b = units_mod.transform(axis.source_unit, unit, axis.difference)
             act.setEnabled(not (log_offset and b))
             group.addAction(act)
             act.triggered.connect(lambda _c=False, u=unit: self.set(axis, u))

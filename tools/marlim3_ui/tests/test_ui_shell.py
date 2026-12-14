@@ -55,6 +55,8 @@ def prefs(tmp_path):
     for w in list(windows()):
         for t in w.documents.all_tabs():
             t.docs.doc = None
+        if hasattr(w, "generator"):
+            w.generator.ap.history.dirty = False  # nothing to ask on close
         w.close()
         w.deleteLater()
     ctx.workspace.clear()
@@ -1480,6 +1482,70 @@ def test_text_view_has_its_own_tree(window, models):
     tab.text_tree.view.setCurrentIndex(idx)  # navigating the tree moves the text
     assert window.docs.selection == "/dutosProducao"
     assert '"dutosProducao"' in tab.text.edit.textCursor().block().text()
+
+
+def test_typing_in_the_text_view_changes_only_that_in_a_crlf_file(window, models, monkeypatch):
+    """H3, H4, H9, C7, M17: the Text view keeps line ends; a byte-order mark goes on open; Reload asks; saving
+    invalid JSON asks; an edited AP / VFP file is not dropped on close; a file deleted outside counts."""
+    from PySide6.QtGui import QTextCursor
+
+    path = models[0]
+    original = path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\n", "\r\n")
+    path.write_bytes(("\ufeff" + original).encode("utf-8"))
+    tab = window.open_path(path)
+    assert window.docs.doc.text == original and window.docs.doc.dirty  # M17: the engine refuses a BOM
+    window.docs.save()
+    tab.show_view("text")
+    cursor = tab.text.edit.textCursor()
+    cursor.movePosition(QTextCursor.MoveOperation.End)
+    cursor.insertText(" ")
+    tab.text.flush()
+    assert window.docs.doc.text == original + " "
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No)
+    window.docs.reload()
+    assert asked and window.docs.doc.dirty  # declined: the edit is kept
+    tab.text.edit.setPlainText("{")
+    tab.text._pending = True
+    tab.text.flush()
+    assert not window.docs.save() and len(asked) == 2  # not valid JSON: asked, declined
+    ap_page = window.generator.ap
+    ap_page.history.dirty = True
+    monkeypatch.setattr(ap_page, "maybe_close", lambda: False)
+    monkeypatch.setattr(tab, "maybe_close", lambda: True)
+    assert not window._confirm_unsaved()
+    ap_page.history.dirty = False
+
+
+def test_unsaved_edits_are_drafted_and_offered_back_after_a_crash(window, models, tmp_path, monkeypatch):
+    """M13: a draft per dirty tab; gone once saved; after a crash, opened again as unsaved edits."""
+    from marlim3_ui.core.drafts import Drafts
+    from marlim3_ui.ui import autosave
+
+    drafts = Drafts(tmp_path / "drafts")
+    saver = autosave.Autosave(window.workspace, drafts)
+    tab = window.open_path(models[0])
+    text = tab.docs.doc.text
+    assert tab.docs.set_document_text(text + " ")
+    saver.tick()
+    assert [d.path for d in drafts.entries()] == [tab.docs.doc.path]
+    saver.timer.stop()  # the crash: the draft stays
+    tab.docs.set_document_text(text)
+    assert not tab.docs.doc.dirty
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    assert autosave.recover(window, drafts) == 1
+    assert tab.docs.doc.text == text + " " and tab.docs.doc.dirty and not drafts.entries()
+    saver.tick()
+    tab.docs.set_document_text(text)
+    saver.tick()  # clean again: its draft is removed
+    assert not drafts.entries()
+
+
+def test_a_file_deleted_outside_counts_as_unsaved(window, models):
+    tab = window.open_path(models[0])
+    assert not tab.dirty
+    models[0].unlink()
+    assert tab.dirty and tab.is_dirty_now()
 
 
 def test_finished_simulation_chip_has_a_menu(window, models, tmp_path, monkeypatch):

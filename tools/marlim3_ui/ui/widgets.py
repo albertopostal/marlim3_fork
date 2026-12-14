@@ -49,8 +49,10 @@ def typed_value(docs, pointer: str, text: str) -> str | None:
     """``text`` typed for ``pointer`` as the engine's text; ``None``, with the reason told, for a unit of
     another quantity."""
     unit = engine_unit(docs, pointer)
+    doc = getattr(docs, "doc", None)
+    node = doc.node(pointer) if doc is not None and doc.visual_ok else None
     try:
-        return us.engine_text(text, unit, us.key_of(pointer))
+        return us.engine_text(text, unit, us.key_of(pointer), previous=node.to_python() if node is not None else None)
     except us.UnitError as e:
         shown = us.current().shown(unit, us.key_of(pointer)) if unit else "—"
         docs.error.emit(tr("units.err.typed", unit=str(e), expected=shown))

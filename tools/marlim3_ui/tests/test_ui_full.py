@@ -210,7 +210,7 @@ def test_study_name_tokens_and_errors():  # A39
 def test_study_sequences():  # A40, A41
     assert st.solve_sequence(1, 5, 3, None)[0] == [1, 3, 5]
     assert st.solve_sequence(3, 1, None, -1)[0] == [3, 2, 1]
-    assert st.solve_sequence(None, 1, 11, "0,1")[0][:3] == [0, 0.1, 0.2]
+    assert st.solve_sequence(None, 1, 11, "0.1")[0][:3] == [0, 0.1, 0.2]
     assert st.solve_sequence(0, None, 4, 0.1)[0] == [0, 0.1, 0.2, 0.3]
     assert st.solve_sequence(2, 2, 1, None)[0] == [2]
     assert st.solve_sequence(5, 5, 3, None)[0] == [5, 5, 5]
@@ -305,7 +305,9 @@ def test_study_cancel_keeps_partial_files(tmp_path):
 
 
 def test_study_column_values_from_grid():
-    assert st.column_values(["1", "2,5", "", ""], 1) == [1, 2.5]
+    assert st.column_values(["1", "2.5", "", ""], 1) == [1, 2.5]
+    with pytest.raises(st.StudyError):
+        st.column_values(["2,5"], 1)  # a comma is no decimal separator
     assert st.column_values(["1,2", "3"], [0]) == [[1, 2], [3]]
     with pytest.raises(st.StudyError):
         st.column_values(["1", "", "3"], 1)

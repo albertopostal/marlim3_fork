@@ -77,8 +77,9 @@ class JobsList(QTreeWidget):
         current = self.selected_id()
         self.clear()
         for job in self.jobs():
-            name, role, key = results_mod.DISPLAY.get(job.state, results_mod.DISPLAY["pending"])
-            item = QTreeWidgetItem([tr(key), Path(job.input).name, str(job.engine.get("name", "")),
+            name, role, key = results_mod.DISPLAY.get(job.shown_state, results_mod.DISPLAY["pending"])
+            text = tr("status.partialCount", count=job.failedCases) if job.shown_state == "partial" else tr(key)
+            item = QTreeWidgetItem([text, Path(job.input).name, str(job.engine.get("name", "")),
                                     (job.startedAt or "").replace("T", " ")[:19], job.output])
             item.setIcon(0, icons.icon(name, role))
             item.setData(0, JOB_ROLE, job.id)

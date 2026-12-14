@@ -5,6 +5,7 @@ Run: ``QT_QPA_PLATFORM=offscreen uv run pytest tests/test_ui_units.py``
 
 from __future__ import annotations
 
+import json
 import os
 
 import pytest
@@ -66,7 +67,9 @@ def test_display_and_engine_text_convert_numbers_and_lists_but_leave_other_text(
     si = us.UnitSystem(us.SI)
     assert us.display_text(10, "kgf/cm2", system=si) == us.display_text(9.80665, "", system=si)
     assert us.display_text([100, 200], "kgf/cm2", system=si).replace(" ", "") == "98.0665,196.133"
-    assert float(us.engine_text("98,0665", "kgf/cm2", system=si)) == pytest.approx(100)
+    assert float(us.engine_text("98.0665", "kgf/cm2", system=si)) == pytest.approx(100)
+    assert json.loads("[" + us.engine_text("98,665", "kgf/cm2", system=si) + "]") == [
+        pytest.approx(98 / 0.980665), pytest.approx(665 / 0.980665)]  # two values, never 98.665
     assert float(us.engine_text("14.2233 psi", "kgf/cm2", system=si)) == pytest.approx(1.0, rel=1e-5)
     assert us.engine_text("abc", "kgf/cm2", system=si) == "abc"
     with pytest.raises(us.UnitError):
@@ -90,9 +93,9 @@ def test_the_model_table_shows_and_takes_values_in_the_shown_units(window, model
     idx = m.index(_row(table, "pressao"), 1)
     assert m.data(idx) == "9.80665"  # a list: the comma separates its items
     assert "bar" in m.data(m.index(_row(table, "pressao"), 0), Qt.ItemDataRole.DisplayRole)
-    assert m.setData(idx, "19,6133", Qt.ItemDataRole.EditRole)
+    assert m.setData(idx, "19.6133", Qt.ItemDataRole.EditRole)
     assert window.docs.doc.value["separador"]["pressao"] == [pytest.approx(20)]
-    assert m.setData(m.index(_row(table, "pressao"), 1), "14,2233 psi", Qt.ItemDataRole.EditRole)
+    assert m.setData(m.index(_row(table, "pressao"), 1), "14.2233 psi", Qt.ItemDataRole.EditRole)
     assert window.docs.doc.value["separador"]["pressao"] == [pytest.approx(1, rel=1e-5)]
     errors = []
     window.docs.error.connect(errors.append)
@@ -144,4 +147,41 @@ def test_charts_follow_the_unit_system_unless_a_unit_was_chosen_for_them(prefs, 
         broadcast_units()
         assert left.shown_unit() == "kgf/cm2"
     finally:
+        install(AppContext())
+
+
+def test_charts_export_source_values_on_log_axes_and_keep_differences_and_gas_apart(prefs, qtbot, tmp_path):
+    """H7: a log axis copies 10, 100, 1000 (not 1, 2, 3); the crosshair reads in the axes' units. C4, L8:
+    a subcooling gets its own axis, converted without offset; a gas rate's extra axis is in Mscf/d."""
+    from marlim3_ui.app.context import AppContext, install
+    from marlim3_ui.ui.charts import MultiAxisPlot
+    from marlim3_ui.ui.services import Services
+
+    ctx = install(AppContext())
+    ctx.set_services(Services(prefs.settings, tmp_path / "storage", tmp_path / "settings.json", tasks=ctx.tasks))
+    us.set_current(us.UnitSystem(us.FIELD))
+    try:
+        plot = MultiAxisPlot(export_name="units-log-test", log_y=True)
+        qtbot.addWidget(plot)
+        plot.reset("Comprimento", "m")
+        plot.log_y = True
+        plot.add_curve([0, 1, 2], [10, 100, 1000], "kgf/cm2", "Pressão", "#ff0000")
+        ys = [float(r[1]) for r in plot.table()[1:]]
+        assert ys == [pytest.approx(v * 14.2233433, rel=1e-6) for v in (10, 100, 1000)]
+        readout = plot.crosshair.readout(1.0)
+        assert "ft" in readout and "psi" in readout
+
+        chart = MultiAxisPlot(export_name="units-axes-test")
+        qtbot.addWidget(chart)
+        chart.reset("Tempo", "s")
+        chart.add_curve([0, 1], [50, 60], "C", "Temperatura", "#ff0000")
+        chart.add_curve([0, 1], [5, 5], "C", "Subresfriamento", "#00ff00")
+        chart.add_curve([0, 1], [100, 100], "Sm3/d", "Vazão de líquido", "#0000ff")
+        chart.add_curve([0, 1], [1000, 1000], "Sm3/d", "Vazão de gás", "#000000")
+        assert len(chart.viewboxes()) == 4
+        sub = chart._axes[0]
+        assert sub.difference and sub._ab == (pytest.approx(1.8), 0.0)
+        assert [a.shown_unit() for a in chart._axes[1:]] == ["STB/d", "Mscf/d"]
+    finally:
+        us.set_current(us.UnitSystem())
         install(AppContext())

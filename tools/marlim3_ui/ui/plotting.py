@@ -28,6 +28,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QWidget
 
+from ..core import unit_system as us
 from ..core import units as units_mod
 from ..core.i18n import tr
 from . import plot_menu
@@ -147,11 +148,19 @@ class UnitAxis(pg.AxisItem):
         self.display_unit: str | None = None  # None: as the source says
         self.role = role or ("x" if orientation in ("bottom", "top") else "y")
         self.owner = None  # the PlotView that remembers the choice
+        self.hint = ""  # the name of what the axis measures: gas or liquid, a temperature or a difference
         super().__init__(orientation, **kwargs)
 
     @property
+    def difference(self) -> bool:
+        """The axis measures temperature differences (subcooling): converted without the offset."""
+        return us.is_difference(self.source_unit, self.hint or self.title)
+
+    @property
     def _ab(self) -> tuple[float, float]:
-        return units_mod.transform(self.source_unit, self.display_unit) if self.display_unit else (1.0, 0.0)
+        if not self.display_unit:
+            return 1.0, 0.0
+        return units_mod.transform(self.source_unit, self.display_unit, self.difference)
 
     def choices(self) -> list[str]:
         return units_mod.choices(self.source_unit)
@@ -219,7 +228,8 @@ def _axis_of(view, curve) -> pg.AxisItem | None:
 
 
 def _shown(axis, value: float) -> float:
-    if not isinstance(axis, UnitAxis) or axis.logMode:
+    """``value`` (in the source unit, never its log) as the axis shows it."""
+    if not isinstance(axis, UnitAxis):
         return value
     a, b = axis._ab
     return a * value + b
@@ -305,7 +315,7 @@ class PlotView(pg.PlotWidget):
         curves = self.named_curves() if curves is None else curves
         if not curves:
             return []
-        data = [c.getData() for c in curves]
+        data = [(c.xData, c.yData) for c in curves]  # the source data: never the log10 of a log axis
         x_axis = self.getPlotItem().getAxis("bottom")
         y_axes = [_axis_of(self, c) for c in curves]  # the values as the axes show them (unit chosen)
         header = []

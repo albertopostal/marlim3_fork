@@ -100,16 +100,19 @@ class FluidTable(QTableWidget):
             keys += [k for k in f.value if k not in keys]
         self.keys = keys
         self.setColumnCount(self.FIXED + len(keys))
-        heads = []
-        for key in keys:  # the unit each column is shown in
-            unit = engine_unit(self.controller, jp.child(self.fluids[0].pointer, key)) if self.fluids else None
+        heads, owners = [], []
+        for key in keys:  # the unit each column is shown in: from a fluid that has the key (complementary
+            # fluids have keys production fluids lack, and the other way round)
+            owner = next((f for f in self.fluids if key in f.value), self.fluids[0] if self.fluids else None)
+            owners.append(owner)
+            unit = engine_unit(self.controller, jp.child(owner.pointer, key)) if owner is not None else None
             heads.append(f"{key} ({us.current().shown(unit, key)})" if unit else key)
         self.setHorizontalHeaderLabels(["", tr("fluids.col.kind"), tr("fluids.col.uses")] + heads)
         self.horizontalHeader().resizeSection(0, 36)
-        for c, key in enumerate(keys, self.FIXED):
+        for c, (key, owner) in enumerate(zip(keys, owners), self.FIXED):
             header = self.horizontalHeaderItem(c)
-            if header is not None and self.fluids:
-                h = self.controller.help_for(jp.child(self.fluids[0].pointer, key))
+            if header is not None and owner is not None:
+                h = self.controller.help_for(jp.child(owner.pointer, key))
                 header.setToolTip(h.description or key if h is not None else key)
         self.setRowCount(len(self.fluids))
         for r, f in enumerate(self.fluids):
@@ -143,7 +146,7 @@ class FluidTable(QTableWidget):
             return item
         h = self.controller.help_for(pointer)
         if h is not None and h.known:  # the object may have it: its default, greyed; written when edited
-            item.setText(h.default_text or "")
+            item.setText(shown_value(self.controller, pointer, h.default) if h.has_default else "")
             item.setForeground(self.palette().placeholderText())
             item.setToolTip(tr("fluids.missingKey", key=key))
         else:

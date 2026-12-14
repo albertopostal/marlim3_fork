@@ -129,6 +129,8 @@ def prepare_case(input_file: Path, schema: SchemaIndex | None = None) -> tuple[P
         text = data.decode("utf-8")
     except (OSError, UnicodeDecodeError) as e:
         return None, [tr("run.err.inputUnreadable", path=input_file, error=e)]
+    if text.startswith("\ufeff"):  # the engine's reader refuses it ("Valor indevido ou inesperado")
+        return None, [tr("run.err.bom", path=input_file)]
     parsed = parse(text)
     root = parsed.root
     if not parsed.ok or root is None or root.kind != "object":

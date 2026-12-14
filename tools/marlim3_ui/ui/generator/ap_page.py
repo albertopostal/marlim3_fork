@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 from ...core import ap_input as ap
 from ...core import run_mode as rm
 from ...core.i18n import tr
+from ...core.jsondoc import write_atomic
 from ...resources import schema_file
 from .. import icons
 from ..live import Retranslatable
@@ -404,7 +405,7 @@ class ChecksPanel(Retranslatable, QWidget):
         if count.mismatch:
             self.cases.setText(tr("ap.cases.mismatch"))
         else:
-            self.cases.setText(tr("ap.cases", cases=f"{count.cases:,}".replace(",", "."), sweeps=count.sweeps))
+            self.cases.setText(tr("ap.cases", cases=f"{count.cases:,}".replace(",", "\u202f"), sweeps=count.sweeps))
         self.issues.clear()
         for issue in issues:
             item = QListWidgetItem(icons.icon(issue.severity if issue.severity != "info" else "info", issue.severity),
@@ -632,6 +633,18 @@ class APPage(Retranslatable, QWidget):
                                       QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel)
         return answer == QMessageBox.StandardButton.Discard
 
+    def maybe_close(self) -> bool:
+        """True when the window may close: no edits, saved, or discarded by the user."""
+        if not self.history.dirty:
+            return True
+        answer = QMessageBox.question(
+            self, tr("dialog.unsaved.title"), tr("ap.unsaved", name=self.path.name if self.path else ap.DEFAULT_FILE),
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save)
+        if answer == QMessageBox.StandardButton.Save:
+            return self.save()
+        return answer == QMessageBox.StandardButton.Discard
+
     def load(self, path: Path) -> bool:
         try:
             data = ap.load(path)
@@ -664,7 +677,7 @@ class APPage(Retranslatable, QWidget):
 
     def write(self, path: Path) -> bool:
         try:
-            Path(path).write_text(ap.dumps(self.history.data), encoding="utf-8")
+            write_atomic(Path(path), ap.dumps(self.history.data).encode("utf-8"))
         except OSError as e:
             services().error.emit(tr("ap.saveError", path=str(path), error=str(e)))
             return False

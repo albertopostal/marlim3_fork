@@ -8,6 +8,7 @@ import pyqtgraph as pg
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 
+from ..core import unit_system as us
 from .live import Themed, UnitAware
 from .design import charts as design
 from .plotting import PlotView, UnitAxis
@@ -89,19 +90,34 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
         pi.setLabel("bottom", x_label, units=x_unit or None)
         pi.setLabel("left", "", units=None)
 
-    def view_for(self, unit: str) -> pg.ViewBox:
-        if unit in self._views:
-            return self._views[unit]
+    @staticmethod
+    def axis_key(unit: str, hint: str = "") -> str:
+        """Curves share an axis when they share its key: the unit, and for a unit that measures two things,
+        which (temperatures and temperature differences, gas and liquid standard rates)."""
+        if us.is_difference(unit, hint):
+            return unit + "|Δ"
+        if us.quantity_of(unit, hint) == "stdgas":
+            return unit + "|gas"
+        return unit
+
+    def view_for(self, unit: str, hint: str = "") -> pg.ViewBox:
+        key = self.axis_key(unit, hint)
+        if key in self._views:
+            return self._views[key]
         pi = self.getPlotItem()
         if not self._views:
-            self._views[unit] = pi.getViewBox()
+            self._views[key] = pi.getViewBox()
+            left = pi.getAxis("left")
+            left.hint = hint
+            pi.setLabel("left", "", units=None)  # the unit set again below: its display unit follows the hint
             pi.setLabel("left", "", units=unit or None)
-            return self._views[unit]
+            return self._views[key]
         vb = pg.ViewBox()
         if getattr(vb, "menu", None) is not None:
             vb.menu.setParent(self, vb.menu.windowFlags())  # never shown; owned by the chart
         ax = UnitAxis("right", "y")
         ax.owner = self
+        ax.hint = hint  # Mscf/d for a gas rate, not STB/d
         ax.setLabel("", units=unit or None)
         ax.setPen(pg.mkPen(tokens().border_strong))
         ax.setTextPen(pg.mkPen(tokens().muted))
@@ -111,14 +127,15 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
         vb.setXLink(pi)
         self._axes.append(ax)
         self._extra.append(vb)
-        self._views[unit] = vb
+        self._views[key] = vb
         self._sync()
         return vb
 
     def add_curve(self, xs, ys, unit: str, name: str, color: str, dashed: bool | str = False,
-                  symbol: str | None = None) -> pg.PlotDataItem:
-        """``dashed``: ``True`` or a dash name (``"dot"``…); colours come from ``series_style``."""
-        vb = self.view_for(unit)
+                  symbol: str | None = None, hint: str | None = None) -> pg.PlotDataItem:
+        """``dashed``: ``True`` or a dash name (``"dot"``…); colours come from ``series_style``. ``hint``: what
+        the curve measures (its name by default), for the axis it goes on."""
+        vb = self.view_for(unit, name if hint is None else hint)
         own, symbol = symbol, symbol or ("o" if self.markers else None)
         curve = pg.PlotDataItem(list(xs), list(ys), pen=pg.mkPen(color, width=design.LINE_WIDTH,
                                                                  style=pen_style(dashed)),
@@ -137,9 +154,12 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
     def fix_y(self, ranges: dict[str, tuple[float, float]]) -> None:
         """Hold each unit's Y axis at ``ranges[unit]`` (min, max), padded a little, instead of fitting the
         curves shown. On a log axis only positive ranges can be held."""
-        for unit, (lo, hi) in ranges.items():
-            vb = self._views.get(unit)
-            if vb is None or not (math.isfinite(lo) and math.isfinite(hi)):
+        for key, vb in self._views.items():
+            unit = key.split("|")[0]
+            if unit not in ranges:
+                continue
+            lo, hi = ranges[unit]
+            if not (math.isfinite(lo) and math.isfinite(hi)):
                 continue
             if self.log_y:
                 if lo <= 0:

@@ -54,7 +54,7 @@ class Settings:
     python: str = "python"
     mr2Executable: str = ""
     hidePanelOnFocus: bool = True
-    confirmReplace: bool = False  # ask before replacing existing results (they always go to a backup)
+    confirmReplace: bool = True  # ask before a run removes the previous run's results from its folder
 
     def default_engine(self) -> Engine | None:
         enabled = [e for e in self.engines if e.enabled]

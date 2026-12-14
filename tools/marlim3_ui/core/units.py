@@ -97,8 +97,10 @@ def choices(unit: str | None) -> list[str]:
     return list(FAMILIES[f]) if f else []
 
 
-def transform(src: str | None, dst: str | None) -> tuple[float, float]:
-    """``(a, b)`` with ``value_in_dst = a * value_in_src + b``; identity when not convertible."""
+def transform(src: str | None, dst: str | None, difference: bool = False) -> tuple[float, float]:
+    """``(a, b)`` with ``value_in_dst = a * value_in_src + b``; identity when not convertible.
+
+    ``difference``: the value is a difference (a temperature step): a factor only, never the offset."""
     f = family(src)
     if f is None or dst is None or family(dst) != f:
         return 1.0, 0.0
@@ -107,9 +109,9 @@ def transform(src: str | None, dst: str | None) -> tuple[float, float]:
         return 1.0, 0.0
     a1, b1 = FAMILIES[f][cs]
     a2, b2 = FAMILIES[f][cd]
-    return a1 / a2, (b1 - b2) / a2
+    return a1 / a2, 0.0 if difference else (b1 - b2) / a2
 
 
-def convert(value: float, src: str, dst: str) -> float:
-    a, b = transform(src, dst)
+def convert(value: float, src: str, dst: str, difference: bool = False) -> float:
+    a, b = transform(src, dst, difference)
     return a * value + b

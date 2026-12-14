@@ -247,7 +247,12 @@ class DocumentTab(Retranslatable, Themed, QWidget):
     @property
     def dirty(self) -> bool:
         self.docs.flush()
-        return bool(self.docs.doc and self.docs.doc.dirty)
+        return bool(self.docs.doc and self.docs.doc.dirty) or self.file_gone()
+
+    def file_gone(self) -> bool:
+        """The file was deleted (or moved) outside the interface: the tab holds the only copy."""
+        doc = self.docs.doc
+        return bool(doc and doc.path and not doc.path.exists())
 
     def title(self) -> str:
         doc = self.docs.doc
@@ -255,7 +260,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
 
     def is_dirty_now(self) -> bool:
         """Unsaved state without flushing drafts (for repaints)."""
-        return bool(self.docs.doc and self.docs.doc.dirty)
+        return bool(self.docs.doc and self.docs.doc.dirty) or self.file_gone()
 
     # ---- views and panels
 
@@ -363,8 +368,11 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         """True when the tab may close: saved, discarded, or nothing to lose."""
         if not self.dirty:
             return True
+        doc = self.docs.doc
+        text = (tr("dialog.unsaved.text", name=self.title()) if doc is not None and doc.dirty
+                else tr("dialog.fileGone.text", name=self.title()))
         answer = QMessageBox.question(
-            self, tr("dialog.unsaved.title"), tr("dialog.unsaved.text", name=self.title()),
+            self, tr("dialog.unsaved.title"), text,
             QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Save)
         if answer == QMessageBox.StandardButton.Save:
