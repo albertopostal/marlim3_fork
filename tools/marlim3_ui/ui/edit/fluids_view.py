@@ -22,14 +22,16 @@ from PySide6.QtWidgets import (
     QMenu, QScrollArea, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
-from ..live import Retranslatable
+from ..live import Retranslatable, UnitAware
 from ...core import fluids as fl
 from ...core import jsonpointer as jp
+from ...core import unit_system as us
 from ...core.i18n import tr
 from ...core.presentation import format_cell
 from .. import icons
 from ..table_tools import TableTools
-from ..widgets import LazyRefresh, PaneSplitter, Panel, context_menu, icon_button
+from ..widgets import (LazyRefresh, PaneSplitter, Panel, context_menu, engine_unit, icon_button, shown_value,
+                       typed_value)
 
 POINTER = Qt.ItemDataRole.UserRole
 FIRST_KEYS = ("id", "rotulo", "ativo")
@@ -98,7 +100,11 @@ class FluidTable(QTableWidget):
             keys += [k for k in f.value if k not in keys]
         self.keys = keys
         self.setColumnCount(self.FIXED + len(keys))
-        self.setHorizontalHeaderLabels(["", tr("fluids.col.kind"), tr("fluids.col.uses")] + keys)
+        heads = []
+        for key in keys:  # the unit each column is shown in
+            unit = engine_unit(self.controller, jp.child(self.fluids[0].pointer, key)) if self.fluids else None
+            heads.append(f"{key} ({us.current().shown(unit, key)})" if unit else key)
+        self.setHorizontalHeaderLabels(["", tr("fluids.col.kind"), tr("fluids.col.uses")] + heads)
         self.horizontalHeader().resizeSection(0, 36)
         for c, key in enumerate(keys, self.FIXED):
             header = self.horizontalHeaderItem(c)
@@ -131,7 +137,7 @@ class FluidTable(QTableWidget):
         item = QTableWidgetItem()
         item.setData(POINTER, pointer)
         if key in f.value:
-            item.setText(format_cell(f.value[key]))
+            item.setText(shown_value(self.controller, pointer, f.value[key]))
             if isinstance(f.value[key], (dict, list)) and not _flat_list(f.value[key]):
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)  # nested: edit in Tabela
             return item
@@ -149,7 +155,10 @@ class FluidTable(QTableWidget):
         if self._filling or item.column() < self.FIXED:
             return
         pointer = item.data(POINTER)
-        if pointer and not self.controller.edit_text(pointer, item.text()):
+        if not pointer:
+            return
+        text = typed_value(self.controller, pointer, item.text())
+        if text is None or not self.controller.edit_text(pointer, text):
             self.controller.changed.emit()  # rejected: the view shows the model again
 
     def current_pointer(self) -> str | None:
@@ -410,7 +419,7 @@ class UsageTable(QTableWidget):
 # ---------------------------------------------------------------- the view
 
 
-class FluidsView(Retranslatable, LazyRefresh, QWidget):
+class FluidsView(Retranslatable, UnitAware, LazyRefresh, QWidget):
     """Fluidos | Opções de fluido, over Usos; every pane hides and comes back (▥)."""
 
     def __init__(self, controller, open_table, parent: QWidget | None = None):
@@ -450,6 +459,9 @@ class FluidsView(Retranslatable, LazyRefresh, QWidget):
         lay.addWidget(self.split, 1)
         self.table.currentCellChanged.connect(lambda *_a: self._highlight())
         controller.changed.connect(self.request_refresh)
+        self.request_refresh()
+
+    def apply_units(self) -> None:
         self.request_refresh()
 
     def retranslate(self) -> None:

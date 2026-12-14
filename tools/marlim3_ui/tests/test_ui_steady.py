@@ -150,3 +150,32 @@ def test_boundary_conditions_edit_one_or_many(tab, monkeypatch):
     gas = next(i for i, r in enumerate(table.rows) if r.group == "gasSource")
     table.item(gas, 0).setCheckState(Qt.CheckState.Checked)
     assert _saved(tab)["gasSource"][0]["active"] is True
+
+
+def test_the_steady_form_shows_and_takes_values_in_the_units_chosen(tab, monkeypatch):
+    from marlim3_ui.core import unit_system as us
+    from marlim3_ui.ui.live import broadcast_units
+    us.set_current(us.UnitSystem(us.FIELD))
+    try:
+        broadcast_units()
+        for _ in range(5):
+            QApplication.processEvents()
+        bc = tab.steady.boundary
+        table = bc.table
+        rows = {(r.group, r.quantity): i for i, r in enumerate(table.rows)}
+        sep = rows[("separator", "pressao")]
+        assert table.item(sep, 4).text() == "psi"
+        table.item(sep, table.VALUE).setText("1 bar")  # a unit typed wins over the one shown
+        assert _saved(tab)["separator"]["pressure"] == [pytest.approx(1.0197162129779)]
+        table = bc.table
+        table.item(sep, table.VALUE).setText("14.223343")
+        assert _saved(tab)["separator"]["pressure"] == [pytest.approx(1.0, rel=1e-6)]
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+        bc.kind.changed.emit("temperature")
+        bc.operation.setCurrentIndex(bc.operation.findData("add"))
+        bc.amount.setText("9")  # 9 °F more is 5 °C more
+        assert bc.apply()
+        saved = _saved(tab)
+        assert saved["ipr"][0]["temperatures"] == [pytest.approx(95)]
+    finally:
+        us.set_current(us.UnitSystem())

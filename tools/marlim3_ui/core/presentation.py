@@ -76,6 +76,11 @@ def _parse_number(text: str, integer: bool) -> int | float:
     return value
 
 
+def parse_number(text: str) -> int | float:
+    """A number as typed (decimal comma or point, Fortran ``d`` exponents); ``CellError`` otherwise."""
+    return _parse_number(text, integer=False)
+
+
 def _json(text: str) -> Any:
     def bad_constant(name: str) -> Any:
         raise ValueError(name)

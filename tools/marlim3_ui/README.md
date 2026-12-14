@@ -235,7 +235,8 @@ their own. The same commands are in the chart's right-click menu,
 with save image, CSV export, grid, legend, crosshair, log scale and axis units.
 
 Right-click an axis to show it in another unit of the same quantity (length, pressure, temperature, time,
-flows, density, viscosity, gradients, power); only tick labels change, data and CSV keep the file's units.
+flows, density, viscosity, gradients, power); only tick labels change. Without a unit chosen there, an
+axis follows *Preferences › Units*; copies and CSV of the chart are in the units its axes show.
 
 ## Parametrization/VFP
 
@@ -292,6 +293,18 @@ seconds to reach every window, as the dialog notes; the `.mr3` association), Eng
 WSL, each checked as it is typed and with *Test engine*; *Add engines from the engine folder*),
 Execution (output folder, parallelism, confirm before replacing results), Python and converters, Legacy
 Marlim2 and Saved data. Export and import as JSON from the footer.
+
+**Units** (*Preferences › Units*). The engine reads and writes fixed units (kgf/cm², °C, m, Sm³/d…);
+the interface shows them in a unit system: *As the engine* (the default), *SI* (bar, °C, m, m³/d, Sm³/d…)
+or *Field* (psi, °F, ft, bbl/d, STB/d, Mscf/d…), and any quantity can take another unit of its own. The
+choice reaches every open window at once: the model's tables, the steady-state form, the fluids, the
+transient charts, the Library's tables, the results' charts and data tables, the parametric views and the
+pT tab's constant temperature. Models and library files stay in the engine's units: what is typed is
+converted when it is written, and a value can be typed with its own unit (`10 bar`, `50 °F`, `1,5 psi`),
+which wins over the one shown; a unit of another quantity is refused with a message. Pressures are
+absolute (no gauge units). A step (*Add* in the boundary conditions) is converted as a difference: 9 °F
+more is 5 °C more. Copies and CSV files of tables and charts are in the units shown, their headers saying
+which. A unit chosen on a chart's axis (right-click › unit) is kept for that chart over the unit system.
 
 ## Shortcuts
 

@@ -136,7 +136,7 @@ def test_hydrate_curves_are_kept_in_the_library_and_drawn_pressure_against_tempe
     tab = page.profiles["hydrate"]
     page.tabs.setCurrentWidget(tab)
     header = tab.editor.table.horizontalHeaderItem
-    assert (header(0).text(), header(1).text()) == ("Temperatura (°C)", "Pressão (kgf/cm²)")
+    assert (header(0).text(), header(1).text()) == ("Temperatura (°C)", "Pressão (kgf/cm2)")
     tab.editor.name.setText("Envoltória A")
     _fill(tab, [20, 5, 15], [200, 20, 100])  # as typed; drawn sorted by temperature
     curves = tab.plot.named_curves()
@@ -150,3 +150,21 @@ def test_hydrate_curves_are_kept_in_the_library_and_drawn_pressure_against_tempe
     assert curve.kind == "hydrate" and curve.points() == [(5, 20), (15, 100), (20, 200)]
     assert lib.profile_files(tmp_path / "biblioteca", "hydrate") == [path]
     assert "hydrate" not in lib.APPLIED and not hasattr(tab, "apply_btn")  # nothing is written into models
+
+
+def test_the_profile_table_shows_and_takes_the_units_chosen(qtbot):
+    from marlim3_ui.core import unit_system as us
+    from marlim3_ui.ui.library_page import ProfileTable
+    us.set_current(us.UnitSystem(us.FIELD))
+    try:
+        table = ProfileTable(("C", "kgf/cm2"))
+        qtbot.addWidget(table)
+        table.set_points([0.0, 100.0], [1.0, 10.0])
+        assert table.item(1, 0).text() == "212" and table.item(0, 0).text() == "32"
+        table.item(2, 0).setText("20 °C")  # a unit typed wins
+        table.item(2, 1).setText("142.23343")
+        ys, ps = table.points()
+        assert ys[2] == pytest.approx(20) and ps[2] == pytest.approx(10, rel=1e-6)
+        assert ps[:2] == [pytest.approx(1), pytest.approx(10)]
+    finally:
+        us.set_current(us.UnitSystem())

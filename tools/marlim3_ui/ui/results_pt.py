@@ -22,11 +22,13 @@ from ..app.services import services
 from ..core import dat, units
 from ..core import library as lib
 from ..core import results_service as rs
+from ..core import unit_system as us
 from ..core.i18n import tr
 from . import tasks
 from .charts import MultiAxisPlot, pen_style
 from .design import charts as design
 from .library_page import default_library
+from .live import UnitAware
 from .results_page import LINES, _ChartTab, _form
 from .theme import tokens
 from .widgets import ElidingComboBox, alive
@@ -45,7 +47,7 @@ def constant_name(text: str) -> str:
     return text.strip() or tr("results.pt.constantDefault")
 
 
-class PTProfilesView(_ChartTab):
+class PTProfilesView(UnitAware, _ChartTab):
     def __init__(self, page):
         super().__init__(page, legend_top=True)
         prefs = services().prefs
@@ -65,11 +67,10 @@ class PTProfilesView(_ChartTab):
         self.constant = QCheckBox(self)
         self.constant.setChecked(prefs.get(pref.RESULTS_PT_CONSTANT))
         self.constant.toggled.connect(self._constant_changed)
-        self.constant_t = QDoubleSpinBox(self)
-        self.constant_t.setRange(*CONSTANT_RANGE)
+        self.constant_t = QDoubleSpinBox(self)  # in the temperature unit shown; saved in °C
         self.constant_t.setDecimals(1)
-        self.constant_t.setSuffix(" °C")
-        self.constant_t.setValue(prefs.get(pref.RESULTS_PT_CONSTANT_T))
+        self.t_shown = "C"
+        self.apply_units()
         self.constant_t.valueChanged.connect(self._constant_changed)
         self.constant_name = QLineEdit(self)
         self.constant_name.setText(prefs.get(pref.RESULTS_PT_CONSTANT_NAME))
@@ -114,6 +115,16 @@ class PTProfilesView(_ChartTab):
 
     # ---- choices
 
+    def apply_units(self) -> None:
+        """The constant temperature in the unit shown (Preferências › Unidades); the charts follow by themselves."""
+        self.t_shown = us.current().display_unit(HYDRATE_T) or HYDRATE_T
+        self.constant_t.blockSignals(True)
+        self.constant_t.setRange(*(units.convert(t, HYDRATE_T, self.t_shown) for t in CONSTANT_RANGE))
+        self.constant_t.setSuffix(" " + units.label(self.t_shown))
+        saved = services().prefs.get(pref.RESULTS_PT_CONSTANT_T)
+        self.constant_t.setValue(units.convert(saved, HYDRATE_T, self.t_shown))
+        self.constant_t.blockSignals(False)
+
     def _slider_moved(self, _v: int) -> None:
         if self.times:
             self.time_label.setText(f"{self.times[self.slider.value()]:.1f} s")
@@ -126,7 +137,7 @@ class PTProfilesView(_ChartTab):
     def _constant_changed(self, *_a) -> None:
         prefs = services().prefs
         prefs.set(pref.RESULTS_PT_CONSTANT, self.constant.isChecked())
-        prefs.set(pref.RESULTS_PT_CONSTANT_T, self.constant_t.value())
+        prefs.set(pref.RESULTS_PT_CONSTANT_T, units.convert(self.constant_t.value(), self.t_shown, "C"))
         prefs.set(pref.RESULTS_PT_CONSTANT_NAME, self.constant_name.text().strip())
         for w in (self.constant_t, self.constant_name):
             w.setEnabled(self.constant.isChecked())
@@ -262,7 +273,7 @@ class PTProfilesView(_ChartTab):
         if self.constant.isChecked():
             color = tokens().text  # neutral: the series and the hydrate curve keep the colours
             name = constant_name(self.constant_name.text())
-            line = pg.InfiniteLine(units.convert(self.constant_t.value(), "C", t_unit), angle=90, movable=False,
+            line = pg.InfiniteLine(units.convert(self.constant_t.value(), self.t_shown, t_unit), angle=90, movable=False,
                                    pen=pg.mkPen(color, width=design.LINE_WIDTH, style=pen_style("dash")),
                                    label=name, labelOpts={"position": 0.08, "color": color, "movable": False})
             line.setObjectName(name)

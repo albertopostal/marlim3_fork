@@ -18,8 +18,10 @@ from PySide6.QtWidgets import QFormLayout, QLabel, QListWidget, QListWidgetItem,
 
 from ..core import dat
 from ..core import parametric as pm
+from ..core import unit_system as us
 from ..core.i18n import tr
 from . import tasks
+from .live import UnitAware
 from .results_page import _ChartTab, _form
 from .widgets import ElidingComboBox, alive
 
@@ -76,7 +78,16 @@ def pick_file(files: list[Path]) -> Path | None:
     return found[0] if found else None
 
 
-class ParametricView(_ChartTab):
+def _unit(unit: str | None, name: str) -> str:
+    """`` (bar)``: the unit a parameter or result is shown in; nothing when it has none."""
+    return f" ({us.current().shown(unit, name)})" if unit and unit != "-" else ""
+
+
+def _value(v: float, unit: str | None, name: str) -> str:
+    return f"{us.current().to_display(v, unit, name) if unit and unit != '-' else v:g}"
+
+
+class ParametricView(UnitAware, _ChartTab):
     def __init__(self, page):
         super().__init__(page, legend_top=True)
         self.display.hide()  # one chart: Exibição (same chart or stacked) does not apply
@@ -162,11 +173,10 @@ class ParametricView(_ChartTab):
             for key in ("result", "x"):
                 self.combos[key].clear()
         else:
-            self._refill(self.result, [(f"{result_name(r)} ({r.unit})" if r.unit and r.unit != "-"
-                                        else result_name(r), k) for k, r in table.info.items()], keep,
-                         default_result(table))
-            self._refill(self.x_axis, [(f"{p.name} ({p.unit})" if p.unit and p.unit != "-" else p.name, k)
-                                       for k, p in enumerate(table.parameters)], keep, default_x(table))
+            self._refill(self.result, [(result_name(r) + _unit(r.unit, result_name(r)), k)
+                                       for k, r in table.info.items()], keep, default_result(table))
+            self._refill(self.x_axis, [(p.name + _unit(p.unit, p.name), k) for k, p in enumerate(table.parameters)],
+                         keep, default_x(table))
         for combo in self.combos.values():
             combo.blockSignals(False)
         for w in (self.file, self.labels["file"]):
@@ -200,15 +210,14 @@ class ParametricView(_ChartTab):
             wanted = kept.get(k) or (p.values if family else p.values[:1])
             family = False
             for v in p.values:
-                item = QListWidgetItem(f"{v:g}")
+                item = QListWidgetItem(_value(v, p.unit, p.name))
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 item.setCheckState(Qt.CheckState.Checked if v in wanted else Qt.CheckState.Unchecked)
                 item.setData(Qt.ItemDataRole.UserRole, v)
                 lw.addItem(item)
             lw.setMaximumHeight(lw.sizeHintForRow(0) * min(LIST_ROWS, len(p.values)) + 2 * lw.frameWidth() + 2)
             lw.itemChanged.connect(lambda _i: self.draw())
-            unit = f" ({p.unit})" if p.unit and p.unit != "-" else ""
-            label = QLabel(p.name + unit, objectName="muted")
+            label = QLabel(p.name + _unit(p.unit, p.name), objectName="muted")
             label.setWordWrap(True)
             label.setBuddy(lw)
             self.values_form.addRow(label, lw)
@@ -267,6 +276,9 @@ class ParametricView(_ChartTab):
         self.plot.getPlotItem().setLabel("left", result_name(info), units=info.unit or None)
         self.finish_plots()
         self._count(len(curves))
+
+    def apply_units(self) -> None:
+        self._fill(keep=True)  # the choices and value lists name the units now shown
 
     def retranslate(self) -> None:
         super().retranslate()

@@ -8,7 +8,7 @@ import pyqtgraph as pg
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 
-from .live import Themed
+from .live import Themed, UnitAware
 from .design import charts as design
 from .plotting import PlotView, UnitAxis
 from .theme import tokens
@@ -34,7 +34,7 @@ def pen_style(dash: str | bool) -> Qt.PenStyle:
     return PEN_STYLES.get(dash, Qt.PenStyle.SolidLine)
 
 
-class MultiAxisPlot(Themed, PlotView):
+class MultiAxisPlot(Themed, UnitAware, PlotView):
     def __init__(self, parent: QWidget | None = None, legend_top: bool = False, log_y: bool = False,
                  export_name: str = "grafico", units_key: str | None = None):
         super().__init__(parent, log_y=log_y, export_name=export_name, units_key=units_key)
@@ -51,6 +51,9 @@ class MultiAxisPlot(Themed, PlotView):
 
     def viewboxes(self) -> list[pg.ViewBox]:
         return [self.getPlotItem().getViewBox()] + list(self._extra)
+
+    def apply_units(self) -> None:
+        self.units.follow()
 
     def apply_theme(self) -> None:
         t = tokens()

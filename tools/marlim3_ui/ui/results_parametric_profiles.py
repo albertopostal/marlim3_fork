@@ -24,8 +24,9 @@ from ..core import dat
 from ..core import parametric as pm
 from ..core.i18n import tr
 from . import tasks
+from .live import UnitAware
 from .results_page import _ChartTab, _form
-from .results_parametric import MAX_CURVES, pick_file, profile_xy
+from .results_parametric import MAX_CURVES, _unit, _value, pick_file, profile_xy
 from .results_parts import swatch
 from .table_tools import TableTools
 from .widgets import ElidingComboBox, PaneSplitter, Panel, alive
@@ -49,7 +50,7 @@ class _NumberItem(QTableWidgetItem):
         return a < b if isinstance(a, float) and isinstance(b, float) else super().__lt__(other)
 
 
-class ParametricProfilesView(_ChartTab):
+class ParametricProfilesView(UnitAware, _ChartTab):
     def __init__(self, page):
         super().__init__(page, legend_top=True)
         self.display.hide()  # one chart: Exibição (same chart or stacked) does not apply
@@ -218,7 +219,7 @@ class ParametricProfilesView(_ChartTab):
         t.setSortingEnabled(False)
         table = self.table or pm.ParametricTable("")
         swept = [k for k, p in enumerate(table.parameters) if len(p.values) > 1]
-        units = [f" ({p.unit})" if p.unit not in ("", "-") else "" for p in table.parameters]
+        units = [_unit(p.unit, p.name) for p in table.parameters]
         headers = [tr("parametric.case"), *(table.parameters[k].name.rpartition(" · ")[2] + units[k] for k in swept),
                    tr("parametric.outcome")] if self.table is not None else []
         t.setColumnCount(len(headers))
@@ -236,8 +237,9 @@ class ParametricProfilesView(_ChartTab):
             first.setCheckState(Qt.CheckState.Checked if i in self.drawn else Qt.CheckState.Unchecked)
             t.setItem(i, 0, first)
             for col, k in enumerate(swept, 1):
-                item = _NumberItem(f"{table.rows[i][k]:g}")
-                item.setData(Qt.ItemDataRole.EditRole, float(table.rows[i][k]))
+                p = table.parameters[k]
+                item = _NumberItem(_value(table.rows[i][k], p.unit, p.name))
+                item.setData(Qt.ItemDataRole.EditRole, float(item.text()))  # sorts by value
                 t.setItem(i, col, item)
             t.setItem(i, len(headers) - 1, QTableWidgetItem(
                 tr("parametric.failedCase") if table.failed[i] else tr("parametric.ranCase")))
@@ -248,6 +250,9 @@ class ParametricProfilesView(_ChartTab):
         t.blockSignals(False)
         self._mark_drawn()
         self._filter_rows()
+
+    def apply_units(self) -> None:
+        self._fill_cases()
 
     def _first(self, row: int) -> QTableWidgetItem:
         """The row's first item: the case number, its check box and colour."""

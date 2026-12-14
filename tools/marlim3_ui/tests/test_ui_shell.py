@@ -515,7 +515,8 @@ def test_plot_copy_image_and_data(chart, tmp_path):
     assert not QApplication.clipboard().image().isNull()
     chart.copy_data()
     lines = QApplication.clipboard().text().splitlines()
-    assert lines[0].split("\t") == ["Pressão · x", "Pressão · y", "Temperatura · x", "Temperatura · y"]
+    shown = ["Pressão · x (m)", "Pressão · y (bar)", "Temperatura · x (m)", "Temperatura · y (°C)"]  # units shown
+    assert lines[0].split("\t") == shown
     assert lines[1].split("\t") == ["0", "10", "0", "1"] and len(lines) == 4
     out = tmp_path / "c.csv"
     from marlim3_ui.ui import plot_menu
@@ -619,7 +620,7 @@ def test_plot_toolbar_markers_and_copies(chart):
     image = QApplication.clipboard().image()
     assert not image.isNull() and chart.toolbar.isVisible()  # left out of the copy, shown again
     chart.toolbar.buttons["copy-data"].click()
-    assert QApplication.clipboard().text().splitlines()[0].startswith("Pressão · x\tPressão · y")
+    assert QApplication.clipboard().text().splitlines()[0].startswith("Pressão · x (m)\tPressão · y (bar)")
 
 
 def test_xy_menu_offers_actions_for_the_object_under_the_pointer(window, models, qtbot):

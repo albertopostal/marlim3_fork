@@ -15,11 +15,14 @@ screen sits one ``UnitSystem``: a **preset** (``engine``: every value as the eng
 
 from __future__ import annotations
 
+import json
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import Any
 
-from . import units
+from . import dat, units
+from .presentation import CellError, format_cell, parse_number
 
 # quantity -> its family of units (``core.units.FAMILIES``); the order of the Preferences table
 QUANTITIES: dict[str, str] = {
@@ -51,7 +54,7 @@ PRESETS: dict[str, dict[str, str]] = {
 DIGITS = 12  # significant digits a converted value keeps
 NOISE = 1e-13  # below this a converted value is zero (32 °F is 0 °C, not 7e-15)
 _GAS = re.compile(r"g[aá]s", re.IGNORECASE)
-_TYPED = re.compile(r"^\s*([+-]?(?:\d+[.,]?\d*|[.,]\d+)(?:[eEdD][+-]?\d+)?)\s*(\S.*?)?\s*$")
+_TYPED = re.compile(r"^\s*([+-]?(?:\d+[.,]?\d*|[.,]\d+)(?:[eEdD][+-]?\d+)?)\s*((?:1/)?[^\d\s,;.+-].*?)?\s*$")
 
 
 class UnitError(ValueError):
@@ -135,6 +138,97 @@ def parse(text: str) -> tuple[str, str | None]:
     return m.group(1), m.group(2)
 
 
+def display_text(value: Any, engine_unit: str | None, hint: str = "", system: UnitSystem | None = None) -> str:
+    """A stored value as a cell shows it: numbers (and lists of numbers) in the unit shown."""
+    system = system or current()
+    if system.display_unit(engine_unit, hint) is None:
+        return format_cell(value)
+    if _is_number(value):
+        return format_cell(system.to_display(value, engine_unit, hint))
+    if isinstance(value, list) and value and all(_is_number(v) for v in value):
+        return format_cell([system.to_display(v, engine_unit, hint) for v in value])
+    return format_cell(value)
+
+
+def engine_text(text: str, engine_unit: str | None, hint: str = "", system: UnitSystem | None = None) -> str:
+    """Text typed in a cell (in the unit shown, or with its own unit: ``10 bar``) as the engine's text.
+
+    Text that is not a number, or a list of numbers, is returned as typed (the editor explains what is wrong);
+    a unit of another quantity raises ``UnitError``."""
+    system = system or current()
+    number, typed = parse(text)
+    if typed is None and system.display_unit(engine_unit, hint) is None:
+        return text
+    try:
+        value = parse_number(number)
+    except CellError:
+        value = None
+    if value is not None:
+        return format_cell(system.from_display(value, engine_unit, hint, typed))
+    if typed is None:  # a list, in the unit shown
+        try:
+            values = json.loads("[" + text.strip() + "]")
+        except ValueError:
+            return text
+        if values and all(_is_number(v) for v in values):
+            return format_cell([system.from_display(v, engine_unit, hint) for v in values])
+    return text
+
+
+def engine_number(text: str, engine_unit: str | None, hint: str = "", system: UnitSystem | None = None,
+                  difference: bool = False) -> float | int | None:
+    """A number typed in a field (in the unit shown, or ``10 bar``) in the engine's unit; ``None`` if not a number.
+
+    ``difference``: an amount added to a value, so a temperature step of 1 °F is 5/9 °C, not -17.2 °C."""
+    system = system or current()
+    number, typed = parse(text)
+    try:
+        value = parse_number(number)
+    except CellError:
+        return None
+    if value is None:
+        return None
+    out = system.from_display(value, engine_unit, hint, typed)
+    if difference:
+        out = tidy(out - system.from_display(0.0, engine_unit, hint, typed))
+    return out
+
+
+def shown_dataset(ds: dat.Dataset, system: UnitSystem | None = None) -> dat.Dataset:
+    """``ds`` with its columns and metrics in the units shown (names say so: ``Pressao (bar) C``); the
+    dataset itself when nothing is converted. Its CSV and copies are then in the units shown too."""
+    system = system or current()
+    convert = [system.display_unit(c.unit, dat.variable_name(c)) for c in ds.columns]
+    metric_units = [m.unit[1:-1] if m.unit.startswith("(") and m.unit.endswith(")") else m.unit for m in ds.metrics]
+    metric_to = [system.display_unit(u, m.label) for u, m in zip(metric_units, ds.metrics)]
+    if not any(convert) and not any(metric_to):
+        return ds
+    columns = []
+    for c, to in zip(ds.columns, convert):
+        if to is None:
+            columns.append(c)
+            continue
+        head, sep, tail = c.name.rpartition(f"({c.unit})")
+        name = f"{head}({units.label(to)}){tail}" if sep else c.name
+        columns.append(replace(c, name=name, unit=units.label(to)))
+    rows = [[system.to_display(v, c.unit, dat.variable_name(c)) if to else v
+             for v, c, to in zip(row, ds.columns, convert)] + row[len(ds.columns):] for row in ds.rows]
+    metrics = [replace(m, value=system.to_display(m.value, u, m.label),
+                       unit=f"({units.label(to)})" if m.unit.startswith("(") else units.label(to))
+               if to else m for m, u, to in zip(ds.metrics, metric_units, metric_to)]
+    return replace(ds, columns=columns, rows=rows, metrics=metrics)
+
+
+def key_of(pointer: str) -> str:
+    """The last key of ``pointer`` that is not an index: the name that tells a gas flow from a liquid one."""
+    names = [t for t in pointer.split("/") if t and not t.isdigit()]
+    return names[-1] if names else ""
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 _current = UnitSystem()
 
 
@@ -147,5 +241,5 @@ def set_current(system: UnitSystem) -> None:
     _current = system
 
 
-__all__ = ["ENGINE", "FIELD", "PRESETS", "QUANTITIES", "SI", "UnitError", "UnitSystem", "current", "parse",
-           "quantity_of", "set_current", "tidy"]
+__all__ = ["ENGINE", "FIELD", "PRESETS", "QUANTITIES", "SI", "UnitError", "UnitSystem", "current", "display_text",
+           "engine_number", "engine_text", "key_of", "shown_dataset", "parse", "quantity_of", "set_current", "tidy"]

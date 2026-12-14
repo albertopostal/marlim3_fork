@@ -99,3 +99,19 @@ def test_units_read_on_screen_with_their_symbols():
     assert units.label("degC") == "°C" and units.label("degree") == "°" and units.label("bar") == "bar"
     assert units.label("weird") == "weird" and units.label(None) == ""
     assert units.canonical("(sm3/d)/(kgf/cm2)") == "(Sm3/d)/(kgf/cm2)" and units.canonical("dias") == "d"
+
+
+def test_a_dataset_is_shown_in_the_units_chosen_with_its_names_saying_so():
+    from marlim3_ui.core import dat
+
+    columns = [dat.make_column(n) for n in ("Tempo (s)", "Pressao (kgf/cm2) C", "Temperatura (C) C")]
+    ds = dat.Dataset("f.dat", "f", "trend", "", columns=columns,
+                     rows=[[0.0, 1.0, 100.0]], metrics=[dat.Metric("Volume", 1.0, "(m3)")])
+    assert us.shown_dataset(ds, us.UnitSystem()) is ds
+    shown = us.shown_dataset(ds, us.UnitSystem(us.FIELD))
+    assert [c.name for c in shown.columns] == ["Tempo (s)", "Pressao (psi) C", "Temperatura (°F) C"]
+    assert shown.rows[0][0] == 0 and shown.rows[0][1] == pytest.approx(14.2233, rel=1e-5)
+    assert shown.rows[0][2] == pytest.approx(212)
+    assert shown.metrics[0].unit == "(bbl)" and shown.metrics[0].value == pytest.approx(6.28981, rel=1e-5)
+    assert "Pressao (psi) C" in dat.to_csv(shown)
+    assert ds.columns[1].name == "Pressao (kgf/cm2) C"  # the engine's dataset as it was

@@ -13,6 +13,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QFileDialog, QMenu
 
+from ..core import unit_system as us
 from ..core import units as units_mod
 from ..core.i18n import tr
 from .theme import tokens
@@ -250,16 +251,26 @@ class AxisUnits:
     def saved(self, axis) -> str | None:
         from ..app.services import services
 
-        if not units_mod.choices(axis.source_unit):
+        choices = units_mod.choices(axis.source_unit)
+        if not choices:
             return None
         value = services().prefs.get(self._pref(axis))
-        return value if value in units_mod.choices(axis.source_unit) else None
+        if value in choices:  # chosen for this chart
+            return value
+        system = us.current().display_unit(axis.source_unit, axis.title)  # else Preferências › Unidades
+        return system if system in choices else None
 
     def set(self, axis, unit: str | None) -> None:
         from ..app.services import services
 
-        axis.set_display(unit)
-        services().prefs.set(self._pref(axis), axis.display_unit or "")
+        axis.set_display(unit)  # the source unit, chosen, is saved too: it wins over the unit system
+        services().prefs.set(self._pref(axis), axis.display_unit or units_mod.canonical(axis.source_unit) or "")
+
+    def follow(self) -> None:
+        """The units shown changed: every axis not chosen for this chart follows them."""
+        for axis in self.axes():
+            if axis.source_unit:
+                axis.set_display(self.saved(axis))
 
     def at(self, scene_pos: QPointF):
         return next((a for a in self.axes() if a.isVisible() and a.sceneBoundingRect().contains(scene_pos)), None)

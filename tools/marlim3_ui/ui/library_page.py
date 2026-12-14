@@ -30,11 +30,12 @@ from PySide6.QtWidgets import (
 
 from ..app import preferences as pref
 from ..core import library as lib
+from ..core import unit_system as us
 from ..core.i18n import tr
 from ..core.presentation import format_cell
 from . import icons
 from .charts import MultiAxisPlot, series_color
-from .live import Retranslatable, Themed
+from .live import Retranslatable, Themed, UnitAware
 from .theme import tokens
 from .widgets import PaneSplitter, Panel, icon_button
 
@@ -47,13 +48,6 @@ def default_library() -> Path:
     return Path(docs) / "Marlim3" / "Biblioteca"
 
 
-def parse_number(text: str) -> float | None:
-    try:
-        return float(text.strip().replace(",", "."))
-    except ValueError:
-        return None
-
-
 def _model_of(docs) -> dict[str, Any] | None:
     if not docs.has_document or docs.doc is None or not docs.doc.visual_ok:
         return None
@@ -61,11 +55,19 @@ def _model_of(docs) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
-class ProfileTable(QTableWidget):
-    """Y × value; one empty row at the end for the next point; Ctrl+V pastes two columns."""
+COLUMN_UNITS = {"temperature": ("m", "C"), "velocity": ("m", "m/s"), "hydrate": ("C", "kgf/cm2")}  # the engine's
 
-    def __init__(self, parent: QWidget | None = None):
+
+class ProfileTable(QTableWidget):
+    """Y × value; one empty row at the end for the next point; Ctrl+V pastes two columns.
+
+    The cells are in the units shown (Preferências › Unidades, or typed: ``10 bar``); ``points()`` and
+    ``set_points`` in the engine's (``units``), as the library stores them."""
+
+    def __init__(self, units: tuple[str, str] = ("", ""), parent: QWidget | None = None):
         super().__init__(0, 2, parent)
+        self.units = units
+        self.system = us.current()  # the units the cells were written in
         self.verticalHeader().setDefaultSectionSize(26)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -75,11 +77,23 @@ class ProfileTable(QTableWidget):
     def set_points(self, ys: list[float], values: list[float]) -> None:
         self.blockSignals(True)
         self.setRowCount(0)
+        self.system = us.current()
         for y, v in zip(ys, values):
-            self._append(format_cell(y), format_cell(v))
+            self._append(self._shown(y, 0), self._shown(v, 1))
         self._append("", "")
         self.blockSignals(False)
         self.itemChanged.emit(self.item(0, 0))
+
+    def _shown(self, value: float, column: int) -> str:
+        unit = self.units[column]
+        return format_cell(self.system.to_display(value, unit)) if unit else format_cell(value)
+
+    def _engine(self, text: str, column: int) -> float | None:
+        try:
+            v = us.engine_number(text, self.units[column] or None, system=self.system)
+        except us.UnitError:
+            return None
+        return float(v) if v is not None else None
 
     def _append(self, y: str, v: str) -> None:
         r = self.rowCount()
@@ -101,8 +115,8 @@ class ProfileTable(QTableWidget):
         ys, vs = [], []
         for r in range(self.rowCount()):
             a, b = self.item(r, 0), self.item(r, 1)
-            y = parse_number(a.text()) if a else None
-            v = parse_number(b.text()) if b else None
+            y = self._engine(a.text(), 0) if a else None
+            v = self._engine(b.text(), 1) if b else None
             if y is not None and v is not None:
                 ys.append(y)
                 vs.append(v)
@@ -113,7 +127,7 @@ class ProfileTable(QTableWidget):
         for line in QApplication.clipboard().text().splitlines():
             parts = [p for p in line.replace(";", "\t").split("\t") if p.strip()] if "\t" in line or ";" in line \
                 else line.split()
-            if len(parts) >= 2 and parse_number(parts[0]) is not None and parse_number(parts[1]) is not None:
+            if len(parts) >= 2 and self._engine(parts[0], 0) is not None and self._engine(parts[1], 1) is not None:
                 rows.append((parts[0].strip(), parts[1].strip()))
         if not rows:
             return
@@ -121,7 +135,7 @@ class ProfileTable(QTableWidget):
         start = max(0, self.currentRow()) if self.selectedIndexes() else len(ys)
         start = min(start, len(ys))
         merged = list(zip(ys, vs))
-        new = [(parse_number(a) or 0.0, parse_number(b) or 0.0) for a, b in rows]
+        new = [(self._engine(a, 0) or 0.0, self._engine(b, 1) or 0.0) for a, b in rows]
         merged[start:start + len(new)] = new
         self.set_points([p[0] for p in merged], [p[1] for p in merged])
 
@@ -147,7 +161,7 @@ class ProfileTable(QTableWidget):
         super().keyPressEvent(e)
 
 
-class ProfileEditor(Retranslatable, Panel):
+class ProfileEditor(Retranslatable, UnitAware, Panel):
     """Perfil (the middle pane): name, table, Salvar and, below, the apply buttons (``apply_box``).
     ``list_panel`` is the left pane: the profiles saved in the library, Novo / Excluir."""
 
@@ -158,7 +172,7 @@ class ProfileEditor(Retranslatable, Panel):
         self.saved = QListWidget()
         self.saved.itemClicked.connect(self._open)
         self.name = QLineEdit()
-        self.table = ProfileTable()
+        self.table = ProfileTable(COLUMN_UNITS[kind])
         self.new_btn, self.save_btn, self.delete_btn = QPushButton(), QPushButton(), QPushButton()
         self.paste_btn, self.remove_btn = QPushButton(), QPushButton()
         self.new_btn.clicked.connect(self.new)
@@ -269,6 +283,10 @@ class ProfileEditor(Retranslatable, Panel):
             QMessageBox.warning(self, tr("lib.delete"), tr("lib.err.write", error=e))
         self.list_saved()
 
+    def apply_units(self) -> None:
+        self.table.set_points(*self.table.points())  # the same points, in the units now shown
+        self.retranslate()
+
     def retranslate(self) -> None:
         hydrate = self.kind == "hydrate"
         self.title.setText(tr("lib.hydrate.pane" if hydrate else "lib.profile"))
@@ -277,7 +295,8 @@ class ProfileEditor(Retranslatable, Panel):
         self.name_label.setText(tr("lib.name"))
         self.name.setPlaceholderText(tr("lib.name.placeholder"))
         first = "lib.col.hydrateT" if self.kind == "hydrate" else "lib.col.y"
-        self.table.setHorizontalHeaderLabels([tr(first), tr(f"lib.col.{self.kind}")])
+        shown = [us.current().shown(u) for u in self.table.units]
+        self.table.setHorizontalHeaderLabels([f"{tr(first)} ({shown[0]})", f"{tr(f'lib.col.{self.kind}')} ({shown[1]})"])
         self.new_btn.setText(tr("lib.new"))
         self.save_btn.setText(tr("lib.save"))
         self.delete_btn.setText(tr("lib.delete"))

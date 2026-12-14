@@ -19,11 +19,12 @@ from PySide6.QtWidgets import (
     QTabWidget, QTableView, QTreeView, QVBoxLayout, QWidget,
 )
 
-from .live import Retranslatable, Themed
+from .live import Retranslatable, Themed, UnitAware
 from ..app import preferences as pref
 from ..core import dat
 from ..core import results as results_mod
 from ..core import results_service as rs
+from ..core import unit_system as us
 from ..core.i18n import tr
 from . import icons, tasks
 from .charts import MultiAxisPlot, series_style
@@ -123,8 +124,9 @@ class DatasetModel(QAbstractTableModel):
         return None
 
 
-class DatasetDetails(QWidget):
-    """Metadata, partial warning, read-only table and CSV export under a chart."""
+class DatasetDetails(UnitAware, QWidget):
+    """Metadata, partial warning, read-only table and CSV export under a chart; the values in the units
+    shown (Preferências › Unidades), in the table, its copies and the CSV."""
 
     def __init__(self, parent: QWidget | None = None, transposed: bool = False):
         super().__init__(parent)
@@ -153,8 +155,12 @@ class DatasetDetails(QWidget):
         lay.addWidget(self.view, 1)
         self.set_dataset(None)
 
+    def apply_units(self) -> None:
+        self.model.set_dataset(us.shown_dataset(self.source) if self.source is not None else None)
+
     def set_dataset(self, ds: dat.Dataset | None, state_note: str = "") -> None:
-        self.model.set_dataset(ds)
+        self.source = ds  # as the engine wrote it
+        self.model.set_dataset(us.shown_dataset(ds) if ds is not None else None)
         self.csv_btn.setEnabled(ds is not None and bool(ds.columns or ds.metrics))
         if ds is None:
             self.meta.setText("")
