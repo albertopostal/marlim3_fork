@@ -130,6 +130,11 @@ def _tree(tab) -> TreePanel:
     return tree
 
 
+def _file_gone(doc) -> bool:  # noqa: ANN001 - a Document or None
+    """The file was deleted (or moved) outside the interface: the tab holds the only copy."""
+    return bool(doc and doc.path and not doc.path.exists())
+
+
 class DocumentTab(Retranslatable, Themed, QWidget):
     titleChanged = Signal()  # name, unsaved marker or path changed
     remember = Signal(object)  # Path to add to the recent files
@@ -247,12 +252,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
     @property
     def dirty(self) -> bool:
         self.docs.flush()
-        return bool(self.docs.doc and self.docs.doc.dirty) or self.file_gone()
-
-    def file_gone(self) -> bool:
-        """The file was deleted (or moved) outside the interface: the tab holds the only copy."""
-        doc = self.docs.doc
-        return bool(doc and doc.path and not doc.path.exists())
+        return bool(self.docs.doc and self.docs.doc.dirty) or _file_gone(self.docs.doc)
 
     def title(self) -> str:
         doc = self.docs.doc
@@ -260,7 +260,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
 
     def is_dirty_now(self) -> bool:
         """Unsaved state without flushing drafts (for repaints)."""
-        return bool(self.docs.doc and self.docs.doc.dirty) or self.file_gone()
+        return bool(self.docs.doc and self.docs.doc.dirty) or _file_gone(self.docs.doc)
 
     # ---- views and panels
 

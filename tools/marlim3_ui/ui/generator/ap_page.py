@@ -625,18 +625,15 @@ class APPage(Retranslatable, QWidget):
 
     # ---- files
 
-    def _keep_changes(self) -> bool:
-        """True when the edits may be dropped (none, or the user agreed)."""
+    def maybe_close(self, closing: bool = True) -> bool:
+        """True when the edits may go: none, saved, or discarded by the user. ``closing``: the window closes
+        (Save offered); else another file replaces this one (discard or cancel)."""
         if not self.history.dirty:
             return True
-        answer = QMessageBox.question(self, tr("ap.tab"), tr("ap.discard"),
-                                      QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel)
-        return answer == QMessageBox.StandardButton.Discard
-
-    def maybe_close(self) -> bool:
-        """True when the window may close: no edits, saved, or discarded by the user."""
-        if not self.history.dirty:
-            return True
+        if not closing:
+            answer = QMessageBox.question(self, tr("ap.tab"), tr("ap.discard"),
+                                          QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel)
+            return answer == QMessageBox.StandardButton.Discard
         answer = QMessageBox.question(
             self, tr("dialog.unsaved.title"), tr("ap.unsavedClose", name=self.path.name if self.path else ap.DEFAULT_FILE),
             QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
@@ -658,16 +655,16 @@ class APPage(Retranslatable, QWidget):
 
     def load_model_file(self) -> None:
         target = ap.model_file(self.model(), self.model_path())
-        if target is not None and target.is_file() and self._keep_changes():
+        if target is not None and target.is_file() and self.maybe_close(closing=False):
             self.load(target)
 
     def new_file(self) -> None:
-        if self._keep_changes():
+        if self.maybe_close(closing=False):
             self.history, self.path = ap.History(), None
             self.refresh()
 
     def open_file(self) -> None:
-        if not self._keep_changes():
+        if not self.maybe_close(closing=False):
             return
         model_path = self.model_path()
         start = self.path.parent if self.path else (model_path.parent if model_path is not None else Path.home())

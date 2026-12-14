@@ -34,6 +34,17 @@ WATCH_DELAY_MS = 250  # changes on disk settle (editors write in steps) before t
 SAVE_QUIET_MS = 300  # our own save does not count as a change on disk
 
 
+def _confirm_unreferenced(self: Any, pointer: str) -> bool:
+    """Removing an item others refer to (a fluid, a material…) is confirmed, with how many do."""
+    model = self.model if self.doc is not None and self.doc.visual_ok else None
+    found = references.users(model, pointer) if isinstance(model, dict) else []
+    if not found:
+        return True
+    listing = "\n".join("• " + jp.display(p) for p in found[:8]) + ("\n…" if len(found) > 8 else "")
+    return self.confirm(tr("dialog.removeUsed.title"),
+                        tr("dialog.removeUsed.text", item=jp.display(pointer), count=len(found), list=listing))
+
+
 def _command(name: str):
     """A controller method that applies the drafts, then runs ``Editor.<name>(*args, revision)``.
 
@@ -42,8 +53,8 @@ def _command(name: str):
 
     def run(self, *args) -> bool:
         self.flush()
-        if name in ("remove", "remove_row") and not self._confirm_unreferenced(
-                args[0] if name == "remove" else jp.child(args[0], args[1])):
+        target = args[0] if name == "remove" else jp.child(args[0], args[1]) if name == "remove_row" else None
+        if target is not None and not _confirm_unreferenced(self, target):
             return False
         args = _to_doc(self, name, args)
         return self._guard(lambda: getattr(self.editor, name)(*args, self.doc.revision))
@@ -319,16 +330,6 @@ class DocumentController(QObject):
             return False
         self._after_edit()
         return True
-
-    def _confirm_unreferenced(self, pointer: str) -> bool:
-        """Removing an item others refer to (a fluid, a material…) is confirmed, with how many do."""
-        model = self.model if self.doc is not None and self.doc.visual_ok else None
-        found = references.users(model, pointer) if isinstance(model, dict) else []
-        if not found:
-            return True
-        listing = "\n".join("• " + jp.display(p) for p in found[:8]) + ("\n…" if len(found) > 8 else "")
-        return self.confirm(tr("dialog.removeUsed.title"),
-                            tr("dialog.removeUsed.text", item=jp.display(pointer), count=len(found), list=listing))
 
     def edit_text(self, pointer: str, text: str) -> bool:
         pointer = self.doc_pointer(pointer)
