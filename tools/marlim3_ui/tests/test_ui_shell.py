@@ -251,6 +251,8 @@ def test_detach_moves_the_document_with_its_history(window, models, qtbot):
 
 def test_closed_second_window_ignores_app_wide_signals(window, models, qtbot):
     """H2: a closed window's slots are dropped; app-wide signals raise nothing afterwards."""
+    from marlim3_ui.core.jobs import Job
+
     window.open_path(models[0])
     tab = window.open_path(models[1])
     new = window.detach_tab(tab)
@@ -265,7 +267,7 @@ def test_closed_second_window_ignores_app_wide_signals(window, models, qtbot):
         svc.error.emit("x")
         svc.notice.emit("x")
         svc.progress.emit("tool", "x")
-        svc.jobsChanged.emit(None)
+        svc.jobsChanged.emit(Job("j", str(models[1]), str(models[1].parent / "b"), {"id": "x"}))
         svc.toolStateChanged.emit()
         svc.settingsChanged.emit()
         svc.jobOutput.emit("id", "stdout", "x")
@@ -1655,7 +1657,7 @@ def test_demos_menu_and_engine_folder_scan(window, tmp_path, monkeypatch):
     assert page.add_folder_engines() == 1 and len(page.rows) == before + 1
     assert page.rows[-1].name.text() == "3.10.3"
     assert page.add_folder_engines() == 0  # already listed
-    assert not page.confirm_replace.isChecked()
+    assert page.confirm_replace.isChecked()  # on by default: the previous run's files go to the Recycle Bin
     page.discard()
     window.preferences.close()
 

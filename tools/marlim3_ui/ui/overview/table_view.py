@@ -23,7 +23,7 @@ from ...core.presentation import format_cell
 from ..table_tools import TableTools
 from .. import icons
 from ..components.breadcrumb import Breadcrumb
-from ..widgets import HelpCard, Panel, engine_unit, ghost_button, help_tooltip
+from ..widgets import HelpCard, Panel, alive, engine_unit, ghost_button, help_tooltip
 from .. import controller as controller_mod
 
 PAGE_SIZE = 200
@@ -560,7 +560,8 @@ class TablePanel(Retranslatable, UnitAware, Panel):
 
     def _deferred_refresh(self) -> None:
         self._refresh_pending = False
-        self.refresh(keep_page=True)
+        if alive(self.view):  # the tab's window may have closed meanwhile
+            self.refresh(keep_page=True)
 
     def refresh(self, keep_page: bool = False) -> None:
         c = self.controller

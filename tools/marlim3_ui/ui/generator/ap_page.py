@@ -638,7 +638,7 @@ class APPage(Retranslatable, QWidget):
         if not self.history.dirty:
             return True
         answer = QMessageBox.question(
-            self, tr("dialog.unsaved.title"), tr("ap.unsaved", name=self.path.name if self.path else ap.DEFAULT_FILE),
+            self, tr("dialog.unsaved.title"), tr("ap.unsavedClose", name=self.path.name if self.path else ap.DEFAULT_FILE),
             QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Save)
         if answer == QMessageBox.StandardButton.Save:
