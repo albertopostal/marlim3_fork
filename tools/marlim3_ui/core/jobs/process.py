@@ -146,17 +146,21 @@ def terminate(proc: subprocess.Popen[Any]) -> None:
         pass
 
 
-def stop_wsl(base: list[str], control: str, token: str, proc: subprocess.Popen[Any]) -> None:
-    """Stop a WSL job: the wrapper signals only the recorded Linux process group, then the Windows side."""
+def stop_wsl(base: list[str], control: str, token: str, proc: subprocess.Popen[Any]) -> bool:
+    """Stop a WSL job: the wrapper signals only the recorded Linux process group, then the Windows side.
+    False when the wrapper could not confirm the Linux engine stopped (it may still run)."""
+    confirmed = False
     try:
-        subprocess.run(base + ["bash", wsl_wrapper(base), "--stop", control, token],
-                       capture_output=True, timeout=30, stdin=subprocess.DEVNULL, **_hidden_kwargs())
+        done = subprocess.run(base + ["bash", wsl_wrapper(base), "--stop", control, token],
+                              capture_output=True, timeout=45, stdin=subprocess.DEVNULL, **_hidden_kwargs())
+        confirmed = done.returncode == 0
     except (OSError, subprocess.SubprocessError):
         pass
     try:
         proc.wait(timeout=STOP_GRACE_SECONDS)
     except subprocess.TimeoutExpired:
         terminate(proc)  # the Windows-side wsl.exe tree only
+    return confirmed
 
 
 # ---- engines left by an earlier session (the interface closed or crashed; the engine went on)

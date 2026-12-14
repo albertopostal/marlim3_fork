@@ -795,14 +795,24 @@ def test_unreconciled_job_keeps_destination_locked(fake_engine, case, tmp_path):
     storage = tmp_path / "storage"
     svc = jobs.JobService(storage)
     plan = svc.plan(case, fake_engine, "")
-    stuck = jobs.Job(id="old", input=str(case), output=str(plan.output), engine={"id": "fake"}, state="running")
-    jobs.write_json_atomic(storage / "jobs" / "old" / "job.json", stuck.to_json())
-    svc2 = jobs.JobService(storage)  # "restart"
-    assert svc2.jobs["old"].unreconciled
-    assert not svc2.plan(case, fake_engine, "").ok
-    svc2.recover("old")
-    assert svc2.plan(case, fake_engine, "").ok
-    assert jobs.JobService(storage).jobs["old"].unreconciled is False
+    import subprocess as sp
+
+    from marlim3_ui.core.jobs import process
+
+    engine = sp.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    try:
+        stuck = jobs.Job(id="old", input=str(case), output=str(plan.output), engine={"id": "fake"}, state="running",
+                         pid=engine.pid, processStart=process.process_start(engine.pid))
+        jobs.write_json_atomic(storage / "jobs" / "old" / "job.json", stuck.to_json())
+        svc2 = jobs.JobService(storage)  # "restart": the engine still runs
+        assert svc2.jobs["old"].unreconciled
+        assert not svc2.plan(case, fake_engine, "").ok
+        svc2.recover("old")
+        assert svc2.plan(case, fake_engine, "").ok
+        assert jobs.JobService(storage).jobs["old"].unreconciled is False
+    finally:
+        engine.kill()
+        engine.wait()
 
 
 def test_rewrite_references_only_in_copy():
@@ -880,12 +890,13 @@ def test_every_engine_of_the_folder_newest_first(tmp_path):
     assert [p.name for p in engines_local.list_local_engines(tmp_path, windows=True)] == ["Marlim3-v3.10.3.exe"]
 
 
-def test_confirm_replace_is_off_by_default_and_round_trips():
+def test_confirm_replace_is_on_by_default_and_round_trips():
+    """M2: a run removes the previous run's files: asked first unless turned off."""
     from marlim3_ui.core import settings as settings_mod
 
-    assert settings_mod.Settings().confirmReplace is False
-    data = settings_mod.Settings(confirmReplace=True).to_json()
-    assert data["settings"]["confirmReplace"] is True
+    assert settings_mod.Settings().confirmReplace is True
+    data = settings_mod.Settings(confirmReplace=False).to_json()
+    assert data["settings"]["confirmReplace"] is False
 
 
 def test_references_show_the_label_of_the_item_they_point_to():
@@ -1143,3 +1154,23 @@ def test_problems_list_repeated_ids_dangling_references_and_implausible_values()
     assert ("/configuracaoInicial/tempoFinal", "warning") in by and ("/series/tempos", "warning") in by
     assert references.users(model, "/fluidosProducao/0") == ["/ipr/1/indiFluidoPro"]
     assert references.users(model, "/ipr/0") == []
+
+
+def test_an_unreadable_settings_file_gives_a_settings_error(tmp_path):
+    """M3: not UTF-8, or a folder: defaults and a banner, never a crash at start-up."""
+    bad = tmp_path / "settings.json"
+    bad.write_bytes(b"\xff\xfe{")
+    with pytest.raises(settings.SettingsError):
+        settings.load(bad)
+    with pytest.raises(settings.SettingsError):
+        settings.load(tmp_path)
+
+
+def test_mesh_files_are_dependencies_and_absolute_paths_are_refused(tmp_path):
+    """L3: the engine reads malha/elemento… from the model's folder, and only relative to it."""
+    (tmp_path / "el.txt").write_text("1")
+    deps, errors = jobs.collect_dependencies({"malha": {"elemento": "el.txt", "no": "nos.txt"}}, tmp_path)
+    assert [d.value for d in deps] == ["el.txt"] and "nos.txt" in errors[0]
+    deps, errors = jobs.collect_dependencies({"configuracaoInicial": {"pvtsimArq": str(tmp_path / "el.txt")}},
+                                             tmp_path)
+    assert not deps and errors

@@ -57,6 +57,7 @@ class JobService:
         self._lock = threading.RLock()
         self._stoppers: list[threading.Thread] = []  # threads stopping processes (joined on exit)
         self._sink_errors: dict[str, str] = {}  # job id -> why its log could not be written (disk full…)
+        self._unconfirmed: set[str] = set()  # WSL jobs whose stop the wrapper could not confirm
         self._load_history()
 
     # ---- history
@@ -297,6 +298,12 @@ class JobService:
         self._schedule()
         return job
 
+    def set_parallelism(self, count: int) -> None:
+        """More slots start queued jobs at once, not when a running one ends."""
+        with self._lock:
+            self.parallelism = count
+        self._schedule()
+
     def _schedule(self) -> None:
         """Start queued jobs while fewer than ``parallelism`` case × engine slots are busy."""
         started: list[tuple[Job, RunPlan]] = []
@@ -396,8 +403,9 @@ class JobService:
         wsl = self._wsl.get(job_id)
         if wsl is None:
             terminate(proc)
-        else:
-            stop_wsl(*wsl, proc)
+        elif not stop_wsl(*wsl, proc):
+            with self._lock:
+                self._unconfirmed.add(job_id)  # the Linux engine may outlive wsl.exe: said, not "cancelled"
 
     # ---- worker
 
@@ -527,7 +535,13 @@ class JobService:
                     t.start()
                 code = proc.wait()
                 for t in pumps:
-                    t.join(timeout=10)
+                    t.join(timeout=2)
+                if any(t.is_alive() for t in pumps):
+                    # a child the engine left holds the pipes open: its group goes too, then the pumps end
+                    # (the log files close only after them)
+                    _kill_leftovers(proc)
+                    for t in pumps:
+                        t.join(timeout=30)
             with self._lock:
                 self._procs.pop(job.id, None)
                 cancelled = job.id in self._cancel
@@ -545,7 +559,10 @@ class JobService:
             with self._lock:
                 sink_error = self._sink_errors.pop(job.id, None)
             if cancelled:
-                state, error = "cancelled", None
+                with self._lock:
+                    unconfirmed = job.id in self._unconfirmed
+                    self._unconfirmed.discard(job.id)
+                state, error = "cancelled", tr("run.err.stopUnconfirmed") if unconfirmed else None
             elif sig:
                 state, error = "failed", tr("run.err.signal", signal=sig)
             elif code != 0:
@@ -582,6 +599,17 @@ class JobService:
                     return
             error = str(e) if isinstance(e, (RunError, OSError)) else f"{type(e).__name__}: {e}"
             self._update(job, state="failed", error=error, finishedAt=_now())
+
+
+def _kill_leftovers(proc: subprocess.Popen[Any]) -> None:
+    """Processes of an ended engine's group (or tree) that still hold its output pipes."""
+    try:
+        if IS_WINDOWS:
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def _wsl_from_args(args: list[str]) -> tuple[list[str], str, str] | None:

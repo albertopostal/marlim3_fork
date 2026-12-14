@@ -58,7 +58,7 @@ FAILURE_RES = (
 # valid (Num4Main.cpp: "falha no caso"; networks: "Falha na Convergencia").
 CASE_FAILURE_RES = (
     re.compile(r"falha\s+no\s+caso[^\n]*", re.IGNORECASE),
-    re.compile(r"falha\s+na\s+converg[eê]ncia[^\n]*", re.IGNORECASE),
+    re.compile(r"Falha na Convergencia[^\n]*"),  # exactly as a network solution prints it (Num4Main.cpp)
 )
 
 #: state → (icon, colour role, i18n key). Colour is never the only signal: the icon (a semantic

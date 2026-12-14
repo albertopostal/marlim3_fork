@@ -231,6 +231,8 @@ def load(path: Path) -> Settings:
         text = Path(path).read_text(encoding="utf-8")
     except FileNotFoundError:
         return Settings()
+    except (OSError, UnicodeDecodeError) as e:  # unreadable, not UTF-8, a folder: defaults and a banner
+        raise SettingsError(f"{path}: {e}") from None
     try:
         data = json.loads(text)
     except ValueError as e:

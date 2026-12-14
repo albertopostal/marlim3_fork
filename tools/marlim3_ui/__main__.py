@@ -73,7 +73,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lang", choices=("pt-BR", "en"), help="override the interface language")
     parser.add_argument("--add-to-batch", nargs="+", metavar="MODEL", help="add models to the batch and open Simulação")
     parser.add_argument("--new-instance", action="store_true",
-                        help="do not hand the files over to a running Marlim 3")
+                        help="do not hand the files over to a running Marlim 3 (the two windows then share the "
+                             "run history without coordination: do not run the same model in both)")
     parser.add_argument("--smoke-test", action="store_true",
                         help="start, show the window, quit after a moment (exit code 0): checks a build")
     args = parser.parse_args(argv)

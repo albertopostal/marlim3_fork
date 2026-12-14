@@ -806,6 +806,7 @@
   "run.err.changed": "Files changed after they were checked: {path}",
   "run.err.clear": "Could not remove {path} of the previous run: {error}",
   "run.err.collision": "The output folder {output} overlaps {other}.",
+  "run.err.depAbsolute": "{pointer}: \"{value}\" is an absolute path; the engine reads files relative to the model's folder. Use a path relative to it.",
   "run.err.depInvalidJson": "Invalid JSON in dependency {path}: {error}",
   "run.err.depMissing": "Dependency not found: {pointer} ({value}) → {path}",
   "run.err.depPath": "Invalid dependency path at {pointer}",

@@ -100,7 +100,7 @@ class Services(QObject):
         settings_mod.save(s, self.settings_path)
         self.settings = s
         self.settings_error = None
-        self.jobs.parallelism = s.parallelism
+        self.jobs.set_parallelism(s.parallelism)  # raised: queued jobs start now
         self._draft_path.unlink(missing_ok=True)
         self.settingsChanged.emit()
         self.draftChanged.emit()

@@ -806,6 +806,7 @@
   "run.err.changed": "Arquivos mudaram após a verificação: {path}",
   "run.err.clear": "Não foi possível remover {path} da execução anterior: {error}",
   "run.err.collision": "A pasta de saída {output} se sobrepõe a {other}.",
+  "run.err.depAbsolute": "{pointer}: \"{value}\" é um caminho absoluto; o motor lê os arquivos relativos à pasta do modelo. Use um caminho relativo a ela.",
   "run.err.depInvalidJson": "JSON inválido na dependência {path}: {error}",
   "run.err.depMissing": "Dependência não encontrada: {pointer} ({value}) → {path}",
   "run.err.depPath": "Caminho de dependência inválido em {pointer}",
