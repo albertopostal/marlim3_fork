@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 from collections import OrderedDict
 import os
+import threading
+from typing import Any
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QObject, Qt, QTimer, QUrl, Signal
@@ -39,7 +41,8 @@ from .components.segmented import SegmentedControl
 from .edit.timeline import StaticModel, TimelineBar, with_timeline
 from ..core.jobs import Job
 from .widgets import (
-    ElidingComboBox, PaneSplitter, PaneRef, Panel, PanesButton, alive, context_menu, icon_button, remember_panes,
+    ElidingComboBox, PaneSplitter, PaneRef, Panel, PanesButton, alive, connect_while, context_menu, icon_button,
+    remember_panes,
 )
 
 LINES = ("production", "service")
@@ -153,15 +156,34 @@ class DatasetDetails(UnitAware, QWidget):
         self.tools = TableTools(self.view, "results.summary" if transposed else "results.data", dynamic=True,
                                 fit=transposed)
         lay.addWidget(self.view, 1)
+        self._converting = 0  # the latest conversion asked for (older ones are dropped)
         self.set_dataset(None)
 
     def apply_units(self) -> None:
-        self.model.set_dataset(us.shown_dataset(self.source) if self.source is not None else None)
+        self._show(self.source)
+
+    def _show(self, ds: dat.Dataset | None) -> None:
+        """The table in the units shown; a large one is converted on a worker (the window stays live)."""
+        self._converting += 1
+        if ds is None or len(ds.rows) * max(1, len(ds.columns)) <= CONVERT_ON_WORKER:
+            self.model.set_dataset(us.shown_dataset(ds) if ds is not None else None)
+            return
+        token, system = self._converting, us.current()
+        self.model.set_dataset(None)
+
+        def done(shown: dat.Dataset) -> None:
+            if token == self._converting and self.source is ds:
+                self.model.set_dataset(shown)
+                self.csv_btn.setEnabled(bool(shown.columns or shown.metrics))
+
+        self.csv_btn.setEnabled(False)
+        tasks.run(lambda: us.shown_dataset(ds, system), done, lambda e: services().error.emit(str(e)), owner=self)
 
     def set_dataset(self, ds: dat.Dataset | None, state_note: str = "") -> None:
         self.source = ds  # as the engine wrote it
-        self.model.set_dataset(us.shown_dataset(ds) if ds is not None else None)
-        self.csv_btn.setEnabled(ds is not None and bool(ds.columns or ds.metrics))
+        self._show(ds)
+        if self.model.ds is not None or ds is None:  # else enabled once converted
+            self.csv_btn.setEnabled(ds is not None and bool(ds.columns or ds.metrics))
         if ds is None:
             self.meta.setText("")
             self.partial.hide()
@@ -200,11 +222,14 @@ class DatasetDetails(UnitAware, QWidget):
         path, _ = QFileDialog.getSaveFileName(self, tr("results.csv"), Path(ds.file).with_suffix(".csv").name,
                                               "CSV (*.csv)")
         if path:
-            try:
+            def write() -> None:
                 with open(path, "w", encoding="utf-8", newline="") as fh:
                     fh.write(dat.to_csv(ds))  # the whole file, not just the visible curve/instant
-            except OSError as e:
-                services().error.emit(str(e))
+
+            tasks.run(write, None, lambda e: services().error.emit(str(e)))  # a large file takes seconds
+
+
+CONVERT_ON_WORKER = 200_000  # cells: a larger table is converted to the units shown off the GUI thread
 
 
 def _job_note(folder: Path) -> str:
@@ -376,7 +401,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         self.split.splitterMoved.connect(lambda *_a: _save_state(self.split, f"results.{self.mode}"))
         self.split.collapsedChanged.connect(lambda *_a: _save_state(self.split, f"results.{self.mode}"))
 
-        self.svc.toolStateChanged.connect(lambda: _tool_state(self))
+        connect_while(self, self.svc.toolStateChanged, lambda: _tool_state(self))
         _tool_state(self)
         self.retranslate()  # texts, tooltips and the cases
         if self.link is not None:
@@ -689,6 +714,7 @@ class _ModelLink(QObject):
             return runs.destination()
         engine = ws.svc.settings.default_engine()
         job = ws.svc.jobs.latest_for(doc.path, engine.id if engine else None)
+        job = job or ws.svc.jobs.latest_for(doc.path, None)  # run with another engine: its folder, not a stale one
         return Path(job.output) if job else results_mod.output_base(doc.path, ws.svc.settings.outputDirectory)
 
     def follow(self, force: bool = False) -> None:
@@ -796,6 +822,8 @@ class LiveRefresh(QObject):
             return
         if ws.link is not None and ws.link.model_folder() != ws.link.folder:
             ws.link.follow()  # another model, or its run moved the results
+        if tasks.pending(self.page) and self.signature is not None:
+            return  # the last load is still being read: no new one on top of it (seen again next tick)
         sig = _dat_signature(self.folders())
         if self.signature is not None and sig != self.signature:
             self.refresh()
@@ -1294,7 +1322,9 @@ class TrendsView(_ChartTab):
         self.finish_options(("results.xaxis", self.x_axis))
         self.x_axis.currentIndexChanged.connect(self.draw)
         self.positions: dict[str, list[list[rs.TrendPosition]]] = {line: [] for line in LINES}
-        self.loaded: OrderedDict[tuple[str, int], dat.Dataset] = OrderedDict()  # by file and time written
+        self.loaded: OrderedDict[tuple[Any, ...], dat.Dataset] = OrderedDict()  # by file, time and size
+        self._loaded_lock = threading.Lock()
+        self._missing: list[str] = []  # positions some compared case does not have
         self.chosen: dict[str, dict[str, list[str]]] = {line: {} for line in LINES}  # line -> position -> variables
         self.editing: dict[str, str | None] = {line: None for line in LINES}  # the position the list shows
         for line, box in self.boxes.items():  # the list edits one position: state first, then the drawing
@@ -1396,20 +1426,25 @@ class TrendsView(_ChartTab):
     def _datasets(self, positions: list[rs.TrendPosition]) -> list[dat.Dataset]:
         out = []
         for p in positions:
-            try:
-                key = (str(p.file), os.stat(p.file).st_mtime_ns)
-            except OSError:
-                key = (str(p.file), -1)
-            if key not in self.loaded:
-                self.loaded[key] = dat.read(p.file)
-                while len(self.loaded) > TREND_CACHE_SIZE:  # going back to an earlier model is instant
-                    self.loaded.popitem(last=False)
-            out.append(self.loaded[key])
+            partner = dat.split_trend_partner(p.file)
+            key = (str(p.file), rs.file_stamp(p.file), rs.file_stamp(partner) if partner else None)
+            with self._loaded_lock:  # read on workers: two draws may overlap
+                ds = self.loaded.get(key)
+                if ds is not None:
+                    self.loaded.move_to_end(key)  # least recently used goes first
+            if ds is None:
+                ds = dat.read_trend(p.file)
+                with self._loaded_lock:
+                    self.loaded[key] = ds
+                    while len(self.loaded) > TREND_CACHE_SIZE:  # going back to an earlier model is instant
+                        self.loaded.popitem(last=False)
+            out.append(ds)
         return out
 
     def draw(self) -> None:
         req = self.next_request()
         groups = []
+        missing: list[str] = []
         comparing = False
         for line in LINES:  # both lines load, so their variable lists fill; only chosen variables are drawn
             per_case = self.positions.get(line, [])
@@ -1424,7 +1459,9 @@ class TrendsView(_ChartTab):
             shown = [p for i, p in enumerate(first) if self.variables_at(line, _position_key(p))
                      or i == current or current == "*"]
             groups += [(line, p, rs.match_positions(per_case, p)) for p in shown]
+            missing += [f"{p.label} ({self.page.case_name(c)})" for p in shown for c in rs.unmatched(per_case, p)]
             comparing = comparing or sum(1 for c in per_case if c) > 1
+        self._missing = missing
         if not groups:
             self.reset_plots()
             self.details.set_dataset(None)
@@ -1507,7 +1544,10 @@ class TrendsView(_ChartTab):
         first = first or next((dss[0] for _l, _p, dss, _m in loaded if dss), None)
         note = _job_note(Path(first.file).parent) if first else ""
         self.details.set_dataset(first, note)
-        self.status.setText("" if n else tr("results.nothingToPlot"))
+        if n and self._missing:
+            self.status.setText(tr("results.trend.unmatched", names="; ".join(self._missing[:6])))
+        else:
+            self.status.setText("" if n else tr("results.nothingToPlot"))
 
 
 # ---------------------------------------------------------------- Perfis

@@ -152,7 +152,7 @@ def unit_of(name: str) -> str:
 
 
 def _number(text: str) -> float | None:
-    return dat.to_number(text.strip())
+    return dat.cell_number(text.strip())  # the engine writes nan for a case that failed
 
 
 def parse_table(text: str, file: str = "") -> ParametricTable:

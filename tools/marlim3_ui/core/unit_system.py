@@ -241,12 +241,25 @@ def shown_dataset(ds: dat.Dataset, system: UnitSystem | None = None) -> dat.Data
         head, sep, tail = c.name.rpartition(f"({c.unit})")
         name = f"{head}({units.label(to)}){tail}" if sep else c.name
         columns.append(replace(c, name=name, unit=units.label(to)))
-    rows = [[system.to_display(v, c.unit, dat.variable_name(c)) if to else v
-             for v, c, to in zip(row, ds.columns, convert)] + row[len(ds.columns):] for row in ds.rows]
+    rows = _converted_rows(ds, convert)
     metrics = [replace(m, value=system.to_display(m.value, u, m.label),
                        unit=f"({units.label(to)})" if m.unit.startswith("(") else units.label(to))
                if to else m for m, u, to in zip(ds.metrics, metric_units, metric_to)]
     return replace(ds, columns=columns, rows=rows, metrics=metrics)
+
+
+def _converted_rows(ds: dat.Dataset, convert: list[str | None]) -> list[list[float]]:
+    """The rows with each converted column through its ``a * x + b``, worked out once per column."""
+    width = len(ds.columns)
+    steps = [units.transform(c.unit, to, is_difference(c.unit, dat.variable_name(c))) if to and c.unit else None
+             for c, to in zip(ds.columns, convert)]
+    columns = [list(col) for col in zip(*(r[:width] for r in ds.rows))] if ds.rows else []
+    for j, step in enumerate(steps):
+        if step is None or j >= len(columns):
+            continue
+        a, b = step
+        columns[j] = [tidy(a * v + b, abs(a * v) + abs(b)) for v in columns[j]]
+    return [list(r) + row[width:] for r, row in zip(zip(*columns), ds.rows)] if columns else [list(r) for r in ds.rows]
 
 
 def key_of(pointer: str) -> str:

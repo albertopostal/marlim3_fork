@@ -249,6 +249,32 @@ def test_detach_moves_the_document_with_its_history(window, models, qtbot):
     new.docs.undo()
 
 
+def test_closed_second_window_ignores_app_wide_signals(window, models, qtbot):
+    """H2: a closed window's slots are dropped; app-wide signals raise nothing afterwards."""
+    window.open_path(models[0])
+    tab = window.open_path(models[1])
+    new = window.detach_tab(tab)
+    new.close()
+    new.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not shiboken6.isValid(new)
+    errors = []
+    old_hook, sys.excepthook = sys.excepthook, lambda *a: errors.append(a)
+    try:
+        svc = services()
+        svc.error.emit("x")
+        svc.notice.emit("x")
+        svc.progress.emit("tool", "x")
+        svc.jobsChanged.emit(None)
+        svc.toolStateChanged.emit()
+        svc.settingsChanged.emit()
+        svc.jobOutput.emit("id", "stdout", "x")
+        QApplication.processEvents()
+    finally:
+        sys.excepthook = old_hook
+    assert errors == []
+
+
 # ---------------------------------------------------------------- engine choice
 
 

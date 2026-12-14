@@ -323,6 +323,20 @@ def alive(obj) -> bool:
     return obj is not None and isValid(obj)
 
 
+def connect_while(owner: QObject, signal, fn) -> None:
+    """``signal.connect(fn)`` until ``owner`` is destroyed: an app-wide signal (``services()``) must not
+    call a lambda that holds a closed window (Qt drops bound methods by itself, not lambdas)."""
+    signal.connect(fn)
+
+    def gone(*_a) -> None:  # holds the signal and fn only, never owner
+        try:
+            signal.disconnect(fn)
+        except (RuntimeError, TypeError):
+            pass
+
+    owner.destroyed.connect(gone)
+
+
 def context_menu(widget: QWidget, builder) -> None:
     """Right-click on ``widget`` shows ``builder(pos)`` (a QMenu, or None for nothing).
 

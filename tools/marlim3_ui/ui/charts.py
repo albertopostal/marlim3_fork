@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
@@ -26,6 +28,14 @@ def series_style(n: int) -> design.SeriesStyle:
 def series_color(n: int) -> str:
     """The colour of the ``n``-th category in the current theme."""
     return design.color(n, tokens().name)
+
+
+DOWNSAMPLE_FROM = 5000  # points; fewer are drawn as they are
+
+
+def _ascending(xs) -> bool:
+    d = np.diff(np.asarray(xs, dtype=float))
+    return bool(len(d)) and bool(np.all(d[np.isfinite(d)] >= 0))
 
 
 def pen_style(dash: str | bool) -> Qt.PenStyle:
@@ -142,6 +152,11 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
                                 name=name, connect="finite", symbol=symbol, symbolSize=5,
                                 symbolBrush=color if symbol else None, symbolPen=color if symbol else None)
         curve.own_symbol = own  # the markers button adds and takes away only its own dots
+        if len(curve.xData) > DOWNSAMPLE_FROM and _ascending(curve.xData):
+            # a time series: draw only what is in view, at most a few points per pixel (peaks kept);
+            # copies and exports still take every sample (``xData``/``yData``)
+            curve.setDownsampling(auto=True, method="peak")
+            curve.setClipToView(True)
         if vb is self.getPlotItem().getViewBox():
             self.getPlotItem().addItem(curve)  # registers the named curve in the legend
         else:

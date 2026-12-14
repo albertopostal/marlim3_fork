@@ -789,6 +789,7 @@
   "results.timeUsed": "t={time} s ({diff} s)",
   "results.tplppl": "Marlim3 → TPL/PPL",
   "results.tplppl.tip": "Converts the results of the selected case to the TPL/PPL formats",
+  "results.trend.unmatched": "No matching position in: {names}",
   "results.variables": "Variables (Ctrl+click)",
   "results.variablesChosen": "{n} selected",
   "results.version": "Version",

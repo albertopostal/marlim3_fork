@@ -163,3 +163,9 @@ def test_a_standard_run_reads_its_cases_summaries_and_profiles(tmp_path: Path):
 
 def test_the_cases_file_is_a_result_file():
     assert dat.classify("relacaoAP.dat").kind == "parametric" == results.classify_dat("relacaoAP.dat")[0]
+
+
+def test_a_nan_result_is_a_failed_case_not_the_end_of_the_table():
+    t = pm.parse_table("a ; b ;1 ;2 ;nan ;3 ;4 ;5 ;", "x")
+    assert t.error is None and t.cases == 2 and t.failed == [True, False]
+    assert math.isnan(t.results["bhp"][0]) and t.results["bhp"][1] == 5

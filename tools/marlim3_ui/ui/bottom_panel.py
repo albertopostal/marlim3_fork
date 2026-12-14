@@ -27,7 +27,7 @@ from .edit.views import ProblemsView
 from ..app.services import services
 from .theme import mono_font
 from .table_tools import TableTools
-from .widgets import icon_button
+from .widgets import connect_while, icon_button
 
 LOG_TAIL = 64 * 1024
 LOG_SUFFIXES = (".log", ".txt")
@@ -63,7 +63,7 @@ class JobsList(QTreeWidget):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
         self.itemActivated.connect(lambda item, _c: self.showLog.emit(item.data(0, JOB_ROLE)))
-        self.svc.jobsChanged.connect(lambda *_: self.refresh())
+        connect_while(self, self.svc.jobsChanged, lambda *_: self.refresh())
         self.tools = TableTools(self, "jobs")
         self.refresh()
 
@@ -163,6 +163,14 @@ class LogTail(QWidget):
             self.view.clear()
             return
         self.label.setText(f"{Path(job.input).name} · {files[0]}")
+        try:
+            st = os.stat(files[0])
+            seen: tuple | None = (str(files[0]), st.st_size, st.st_mtime_ns)
+        except OSError:
+            seen = None
+        if seen is not None and seen == getattr(self, "_seen", None):
+            return  # the timer's tick: the log did not change
+        self._seen = seen
         try:
             text = read_tail(files[0], LOG_TAIL)
         except OSError as e:

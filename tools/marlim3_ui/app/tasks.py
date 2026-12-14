@@ -45,6 +45,7 @@ class TaskHandle(QObject):
         self.future: Future[Any] | None = None
         self.done = False
         self._orphan = False
+        self.owner = owner
         if owner is not None:
             owner.destroyed.connect(self._owner_gone)
 

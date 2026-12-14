@@ -81,7 +81,11 @@ Other behaviour:
 - Only one instance runs per user: launching again (or opening a `.mr3` from the file manager) opens the
   files in the running window (`--new-instance` opts out). The last session's tabs reopen at start.
 - Keys written as `null` by other tools (`"CondicaoContPocInjec": null,`) are removed when a file is
-  opened, line and comma included; a notice lists them and Ctrl+Z restores them.
+  opened, line and comma included; a notice lists them and Ctrl+Z restores them. A byte-order mark is
+  removed the same way: the engine refuses a model that starts with one.
+- Unsaved models are drafted every minute; after a crash, the next start offers to recover the drafts.
+  Saving warns before writing invalid JSON or over a read-only file; a file deleted outside the app keeps
+  its tab marked unsaved.
 - Every pane resizes and hides from the chevron in its header; a hidden pane leaves a small round button
   to bring it back. The **▥** button lists the panes of the current view. Sizes are remembered.
 - With no model open, the Models page lists the recent files (pinnable), the demos and the engine set-up.
@@ -176,11 +180,15 @@ A run:
 3. queues one job per case × engine (at most *parallelism* at a time; several engines write to sibling
    folders `<base>_<engine id>`);
 4. runs in the model's folder, so files it refers to are found, and starts the engine without a shell;
+   results are written in place: the files the previous run recorded in its manifest are moved to the
+   Recycle Bin (deleted where the drive has none) after confirmation, and nothing else is touched;
 5. derives the outcome: failure evidence (`FALHA`, `FATAL`, …) beats exit code 0, a confirmed stop is
-   "cancelled", partial results are kept.
+   "cancelled", partial results are kept; AP/VFP and network runs whose cases partly failed are
+   "completed with N failed cases".
 
-Jobs still running when the application closed come back as *not reconciled* until you confirm the old
-process ended. WSL engines (Windows only) run through `run-wsl.sh`.
+The engine outlives the interface: at the next start a job still running is recognised by its process id
+and start time (*started in an earlier session*, which can be stopped); one that ended meanwhile is judged
+by the files it left. WSL engines (Windows only) run through `run-wsl.sh`.
 
 ## Results
 
@@ -197,7 +205,10 @@ profiles** (*Perfis paramétricos*) (views that do not fit beside the tabs fold 
 them). Trends keeps different variables per position; Profiles has a time slider marked on the timeline and
 a fixed scale over the whole run. Steady-state cases open on the summary, a table of every value in
 `resumoPermanente.dat`. A folder of hundreds of files opens in a fraction of a second (only each file's
-header is read). Right-click a case for TPL/PPL output, written beside the input `.mr3`.
+header is read). Compared cases pair a trend position by its file name, then its label, then its length
+(within half a metre); a case without it is named under the chart. `nan` values are gaps, a line cut by a
+run still writing is left out, and a trend point at a fractional length (whose header and data the engine
+writes to two files, `TENDP-864.dat` and `TENDP-864.175.dat`) is read as one. Right-click a case for TPL/PPL output, written beside the input `.mr3`.
 
 **pT profiles** draws each line's pressure against its temperature (both at the cell centres, else both at
 the boundaries) at the instant of the time slider, as Profiles does, production and service on one chart
@@ -300,9 +311,12 @@ or *Field* (psi, °F, ft, bbl/d, STB/d, Mscf/d…), and any quantity can take an
 choice reaches every open window at once: the model's tables, the steady-state form, the fluids, the
 transient charts, the Library's tables, the results' charts and data tables, the parametric views and the
 pT tab's constant temperature. Models and library files stay in the engine's units: what is typed is
-converted when it is written, and a value can be typed with its own unit (`10 bar`, `50 °F`, `1,5 psi`),
-which wins over the one shown; a unit of another quantity is refused with a message. Pressures are
-absolute (no gauge units). A step (*Add* in the boundary conditions) is converted as a difference: 9 °F
+converted when it is written, and a value can be typed with its own unit (`10 bar`, `50 °F`, `1.5 psi`),
+which wins over the one shown; a unit of another quantity is refused with a message. Numbers always take a
+dot for decimals and a comma between list items (`1.5`, `[1, 2]`); `1,5` is not a number. Pressures are
+absolute (no gauge units), apart from the gas-lift calibration (`pressaoCalibracao`, kgf/cm² gauge; and
+`temperaturaCalibracao`, °C), whose units the interface sets over the engine's schema. A value whose shown
+text did not change keeps its stored value exactly. A step (*Add* in the boundary conditions) is converted as a difference: 9 °F
 more is 5 °C more. Copies and CSV files of tables and charts are in the units shown, their headers saying
 which. A unit chosen on a chart's axis (right-click › unit) is kept for that chart over the unit system.
 

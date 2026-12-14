@@ -137,7 +137,7 @@ jobs:
         run: uv sync --locked --group dev
 
       - name: Tests
-        run: uv run --no-sync pytest tests/test_ui_*.py -q --tb=short --durations=15
+        run: uv run --no-sync pytest tests/ -q --tb=short --durations=15
 
       - name: Reference screenshots
         if: success() || failure()
@@ -179,4 +179,4 @@ jobs:
 
       - name: Tests
         shell: bash
-        run: uv run --no-sync pytest tests/test_ui_*.py -q --tb=short --durations=15
+        run: uv run --no-sync pytest tests/ -q --tb=short --durations=15
