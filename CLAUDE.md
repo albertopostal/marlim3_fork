@@ -20,6 +20,7 @@
   text. Never bring `CLAUDE.md` into it. Pushing it updates the PR.
 - Keep files touched outside `tools/marlim3_ui` to a minimum; today they are
   `.github/workflows/ui.yml`, `.github/workflows/ui-installer.yml`,
+  `.github/workflows/build-test-release.yml` (only its `paths-ignore` for the interface),
   `tools/marlim3/_conversores/_conversor_marlim3_tplppl.py` and
   `tools/tests/test_conversor_tplppl.py`. Say so whenever a change adds another.
 - This session cannot open or edit the upstream PR (no GitHub access to

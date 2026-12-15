@@ -410,10 +410,13 @@ uv run --group build pyinstaller packaging/marlim3-ui.spec --noconfirm
 
 To ship an engine, put its executable in `dist/Marlim3-UI/engine/` (or set `MARLIM3_ENGINE` when
 building): at first start it becomes the default engine. The *Desktop UI portable* workflow
-(`.github/workflows/ui-installer.yml`) builds the Windows zip and the Linux tar.gz on `ui-v*` tags, weekly,
-on changes to the packaging, and by hand (choosing Windows, Linux or both). The executable is signed when
+(`.github/workflows/ui-installer.yml`) builds the Windows zip and the Linux tar.gz on `ui-v*` tags, on pull
+requests that change the packaging, and by hand (choosing Windows, Linux or both). The executable is signed when
 the repository has `WINDOWS_CERT_PFX` and `WINDOWS_CERT_PASSWORD`; otherwise SmartScreen asks once.
 
 The interface has its own version (`version` in this folder's `pyproject.toml`, released as `ui-v*`
-tags), shown in About with the repository's version. *Help › Check for updates at startup* is off by
+tags), shown in About with the repository's version. Its CI stays apart from the engine's: the *Desktop UI*
+workflow (`ui.yml`) runs the checks and Linux tests on pull requests that touch the interface or an engine
+file it reads, and adds Windows on `ui-v*` tags and manual runs; neither UI workflow has a schedule or runs
+on engine releases, and the engine's *Build, Test & Release* skips changes made only to the interface. *Help › Check for updates at startup* is off by
 default; when on, it asks the GitHub releases API once per start and downloads nothing.
