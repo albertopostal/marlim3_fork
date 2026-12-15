@@ -13,7 +13,8 @@ from marlim3_ui.core.presentation import CellError, parse_cell, parse_number
 
 REPO = Path(__file__).resolve().parents[3]
 # engine units with no common alternative: shown as they are
-FIXED = {"(gal/min)/(psi)", "g/(kg água)", "ppm", "kgf/(cm2.s)", "kg/(s.m)"}
+FIXED = {"(gal/min)/(psi)", "g/(kg água)", "ppm", "kgf/(cm2.s)", "kg/(s.m)",
+         "(kgf/cm2)^2/(sm3/d)", "(kgf/cm2)^2/(sm3/d)^2"}  # gas-well inflow coefficients: shown as they are
 
 
 def _schema_units() -> set[str]:
