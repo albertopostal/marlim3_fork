@@ -32,6 +32,7 @@
 - `resources.py` is the only module that names paths in the engine tree.
 - Checks, from `tools/marlim3_ui`: `ruff check .`, `PYTHONPATH=.. lint-imports`,
   `PYTHONPATH=.. python -m marlim3_ui.devtools.mypy_ratchet`,
+  `PYTHONPATH=.. mypy --strict -p marlim3_ui.core -p marlim3_ui.app` (CI runs it apart from the ratchet),
   `QT_QPA_PLATFORM=offscreen pytest`; the repository's `flake8` (root `.flake8`) is clean
   apart from `C901`.
 - Every i18n key goes in both `resources/i18n/pt-BR.json` and `en.json`.
