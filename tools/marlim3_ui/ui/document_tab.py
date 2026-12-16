@@ -37,6 +37,7 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QMessageBox, QSplitter, 
 
 from .live import Retranslatable, Themed
 from ..app.preferences import Preferences
+from ..core import jsonpointer as jp
 from ..core.i18n import tr
 from .controller import DocumentController
 from .document_parts import (  # noqa: F401 - VIEW_KEYS, DEFAULT_SIZES and reveal_in_folder are imported from here
@@ -44,6 +45,7 @@ from .document_parts import (  # noqa: F401 - VIEW_KEYS, DEFAULT_SIZES and revea
     reveal_in_folder,
 )
 from .edit.text_view import TextView
+from .edit.ducts_view import DuctsView, line_of
 from .edit.fluids_view import FluidsView
 from .edit.timeline import TimelineBar, with_timeline
 from .edit.output_view import OutputView
@@ -110,13 +112,16 @@ class _Slot(QWidget):
 
 
 def place_xy(tab, name: str) -> None:
-    """Tramo's XY and Ambiente go with the view: beside the form in Permanente, else in Tramo."""
+    """Tramo's XY and Ambiente go with the view: beside the form in Permanente, beside the table in Dutos,
+    else in Tramo."""
     split = tab.overview.split
-    if name == "steady" and tab.xy.parent() is split:
-        tab.overview_sizes = split.sizes()
-        tab.steady.slot_layout.addWidget(tab.xy)
+    host = {"steady": tab.steady, "ducts": tab.ducts}.get(name)
+    if host is not None and tab.xy.parent() is not host.slot:
+        if tab.xy.parent() is split:
+            tab.overview_sizes = split.sizes()
+        host.slot_layout.addWidget(tab.xy)
         tab.xy.show()
-    elif name != "steady" and tab.xy.parent() is not split:
+    elif host is None and tab.xy.parent() is not split:
         split.insertWidget(0, tab.xy)
         if len(tab.overview_sizes) == split.count() and sum(tab.overview_sizes) > 0:
             split.setSizes(tab.overview_sizes)
@@ -128,6 +133,19 @@ def _tree(tab) -> TreePanel:
     tree.setMinimumWidth(200)
     tree.menu_provider = lambda ptr: build_menu(tab, tab.docs, ptr, overview=False, goto_text=tab.goto_text)
     return tree
+
+
+def open_xy_item(tab, pointer: str) -> None:
+    """A double click in the XY: a duct opens in Dutos (its row current); equipment is edited beside the
+    plot in Tramo, and in Tabela from the other views."""
+    duct = tab.docs.model_pointer(pointer)
+    if line_of(duct) is not None and len(jp.split(duct)) == 2:  # the duct itself, not equipment on it
+        tab.show_view("ducts")
+        tab.ducts.show_duct(duct)
+    elif tab.current_view() == "overview":
+        tab.focus_edit(pointer)
+    else:
+        tab.open_table(pointer)
 
 
 def _file_gone(doc) -> bool:  # noqa: ANN001 - a Document or None
@@ -188,9 +206,8 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         # Views
         self.overview = OverviewView(self.docs, self.runs, self)
         self.xy = self.overview.full
-        # double click: edit beside the plot (in Permanente, which has no Edição: in Tabela)
-        self.overview.xy.open_table = lambda p: (self.focus_edit(p) if self.current_view() == "overview"
-                                                 else self.open_table(p))
+        # double click: a duct opens in Dutos; equipment is edited beside the plot (elsewhere: in Tabela)
+        self.overview.xy.open_table = lambda p: open_xy_item(self, p)
         self.overview.xy.menu_open_table = self.open_table
         self.overview.xy.menu_goto_text = self.goto_text
         self.table_view = _Slot()
@@ -202,6 +219,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.summary = SummaryView(self.docs, self.open_table)
         self.text = TextView(self.docs)
         self.sections = SectionsView(self.docs, self.open_table)
+        self.ducts = DuctsView(self.docs, self.open_table)  # Tramo's XY moves into it while it is shown
         self.fluids = FluidsView(self.docs, self.open_table)
         self.fluids_main, self.fluids_split = self.fluids.main, self.fluids.split
         self.text.reveal_in_tree = lambda ptr: self.docs.select(ptr, reveal=True)
@@ -228,7 +246,8 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.xy_split = self.xy.split
         self.memory = LayoutMemory(self, {"top": self.top, "overview": self.overview.split, "xy": self.xy.split,
                                           "work": self.work, "work_top": self.work_top, "text": self.text_split,
-                                          "steady": self.steady.split, "output": self.output_split,
+                                          "steady": self.steady.split, "ducts": self.ducts.split,
+                                          "output": self.output_split,
                                           "transients": self.transients_split,
                                           "fluids_main": self.fluids_main, "fluids_split": self.fluids_split})
         self.memory.restore()

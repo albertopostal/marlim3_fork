@@ -9,8 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox
 
 from ...app import preferences as pref
@@ -104,12 +103,6 @@ class FileTargets(_Window):
     def reveal_current(self) -> None:
         if self.current_tab() is not None:
             self.current_tab().files.reveal()
-
-    def open_model_folder(self) -> None:
-        """The folder of the open model (.mr3), in the system's file manager."""
-        path = self.docs.doc.path if self.docs.doc is not None else None
-        if path is not None:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
 
     def reload_current(self) -> None:
         self.docs.reload()
@@ -282,13 +275,9 @@ class AppTargets(_Window):
         self.notify(tr("notice.diagnosticsCopied"), "success")
 
     def about(self) -> None:
-        from ... import __version__
-        from ...app.identity import is_development
-        from ...resources import marlim3_version
+        from ..splash import about_html
 
-        dev = f" ({tr('about.development')})" if is_development() else ""
-        versions = tr("about.versions", ui=__version__, tools=marlim3_version())  # not the configured engine's
-        QMessageBox.about(self, tr("menu.about"), f"<b>Marlim 3</b>{dev}<br>{versions}<br>{tr('about.text')}")
+        QMessageBox.about(self, tr("menu.about"), about_html())  # the tools' version, not the configured engine's
 
 
 class CommandTargets(FileTargets, RunTargets, AppTargets):

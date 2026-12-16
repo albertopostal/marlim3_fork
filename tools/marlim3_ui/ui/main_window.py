@@ -28,7 +28,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QGuiApplication, QIcon
-from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QSplitter, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
 from ..app import preferences as pref
 from ..app.commands import DEMOS, RECENT
@@ -136,14 +136,14 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, Q
         self.models.addWidget(self.start)
         self.models.addWidget(self.documents)
         self.simulation = SimulationPage(self.docs, self)
-        self.results = ResultsPage(self.docs, self)  # Caso atual (the open model) and Múltiplos resultados
+        self._results: ResultsPage | None = None  # Caso atual and Múltiplos resultados: built when first used
         self.generator = GeneratorWindow(self.docs, self)  # Casos and AP / VFP
         self.library = LibraryPage(self.docs, self)  # profiles applied to models (Temperatura, Velocidade)
         self.tools = ToolsPage(self.docs, self)
         self.preferences = PreferencesDialog(self.docs, self)
         self.settings_page = self.preferences.page
         self.pages = QStackedWidget()
-        self._page_widgets = {"models": self.models, "simulation": self.simulation, "results": self.results,
+        self._page_widgets = {"models": self.models, "simulation": self.simulation, "results": QWidget(),
                               "generator": self.generator, "library": self.library, "tools": self.tools}
         for w in self._page_widgets.values():
             self.pages.addWidget(w)
@@ -201,11 +201,33 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, Q
 
     # ---- pages
 
+    @property
+    def results(self) -> ResultsPage:
+        """Resultados, built the first time it is shown or used: its charts are most of the window's
+        start-up time, and many sessions never open it."""
+        if self._results is None:
+            placeholder = self._page_widgets["results"]
+            shown = self.pages.currentWidget() is placeholder
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                self._results = ResultsPage(self.docs, self)
+            finally:
+                QApplication.restoreOverrideCursor()
+            self.pages.insertWidget(self.pages.indexOf(placeholder), self._results)
+            self._page_widgets["results"] = self._results
+            self.pages.removeWidget(placeholder)
+            placeholder.deleteLater()
+            if shown:
+                self.pages.setCurrentWidget(self._results)
+        return self._results
+
     def show_page(self, name: str) -> None:
         if name == "settings":
             self.open_preferences()
             return
         self.docs.flush()
+        if name == "results":
+            self.results  # noqa: B018 - built on first use
         self.pages.setCurrentWidget(self._page_widgets[name])
         self.activity.buttons[name].setChecked(True)
         if hasattr(self, "case_strip"):
