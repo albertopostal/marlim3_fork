@@ -539,6 +539,7 @@
   "mode.timeAdded": "Transient: tempo object added (tempoFinal = {final} s, dtmax = 1 s). Adjust it in /tempo.",
   "mode.unavailable": "Open a valid model to change it.",
   "nav.models": "Models",
+  "notice.applyingLook": "Applying the new look…",
   "notice.diagnosticsCopied": "Diagnostic information copied.",
   "notice.reloaded": "File reloaded: changed by another program.",
   "notice.saved": "Saved: {path}",

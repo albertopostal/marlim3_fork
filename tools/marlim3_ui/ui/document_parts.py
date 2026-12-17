@@ -171,18 +171,32 @@ class LayoutMemory(QObject):
 
     def __init__(self, tab, splitters: dict):
         super().__init__(tab)
-        self.tab, self.prefs, self.splitters = tab, tab.prefs, splitters
+        self.tab, self.prefs = tab, tab.prefs
+        self.splitters: dict = {}
         self.pending: dict = {}
         self.restoring = True
         for name, sp in splitters.items():
-            sp.splitterMoved.connect(self.save)
-            if isinstance(sp, PaneSplitter):
-                sp.collapsedChanged.connect(lambda key, on, name=name: self.collapsed(key, on, name))
+            self._watch(name, sp)
 
-    def restore(self) -> None:
+    def _watch(self, name: str, sp) -> None:
+        self.splitters[name] = sp
+        sp.splitterMoved.connect(self.save)
+        if isinstance(sp, PaneSplitter):
+            sp.collapsedChanged.connect(lambda key, on, name=name: self.collapsed(key, on, name))
+
+    def add(self, name: str, sp) -> None:
+        """A splitter of a view built after the tab (its first showing): its remembered state at once."""
+        self._watch(name, sp)
+        self.restore([name])
+        if self.tab.isVisible():
+            self.apply_sizes()
+
+    def restore(self, names=None) -> None:
         p = self.prefs
-        self.pending = {}
-        for name, sp in self.splitters.items():
+        if names is None:
+            self.pending = {}
+        for name in names if names is not None else list(self.splitters):
+            sp = self.splitters[name]
             sizes = p.get(pref.PANE_SIZES.of(name)) if p is not None else None
             collapsed = list(p.get(pref.PANE_COLLAPSED.of(name)) if p is not None else [])
             if isinstance(sp, PaneSplitter):
@@ -191,13 +205,11 @@ class LayoutMemory(QObject):
                         visible = p.get(pref.PANEL_VISIBLE.of(panel_name)) if p is not None else True
                         collapsed = [k for k in collapsed if k != key] + ([] if visible else [key])
             self.pending[name] = (sizes or DEFAULT_SIZES[name], collapsed)
-        self.restoring = True
-        for name, (_sizes, collapsed) in self.pending.items():
-            sp = self.splitters[name]
+            self.restoring = True
             if isinstance(sp, PaneSplitter):
                 for key in sp.panes:
                     sp.set_collapsed(key, key in collapsed)
-        self.restoring = False
+            self.restoring = False
 
     def apply_sizes(self) -> None:
         """The sizes put aside by ``restore``: called when the tab is shown."""

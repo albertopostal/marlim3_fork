@@ -28,7 +28,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QGuiApplication, QIcon
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QSplitter, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
 from ..app import preferences as pref
 from ..app.commands import DEMOS, RECENT
@@ -39,6 +39,7 @@ from ..core.i18n import tr
 from ..resources import app_icon_path
 from .active_document import ActiveDocument
 from .bottom_panel import BottomPanel
+from .busy import busy
 from .command_actions import CommandActions
 from .components.toast import Toast
 from .document_tab import DocumentTab
@@ -208,11 +209,8 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, Q
         if self._results is None:
             placeholder = self._page_widgets["results"]
             shown = self.pages.currentWidget() is placeholder
-            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-            try:
+            with busy():
                 self._results = ResultsPage(self.docs, self)
-            finally:
-                QApplication.restoreOverrideCursor()
             self.pages.insertWidget(self.pages.indexOf(placeholder), self._results)
             self._page_widgets["results"] = self._results
             self.pages.removeWidget(placeholder)

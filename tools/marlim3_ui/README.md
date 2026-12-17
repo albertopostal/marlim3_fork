@@ -86,6 +86,14 @@ Other behaviour:
   (*Opening X (2 of 5)…*). Start-up builds only what the first screen needs: **Results** is built the first
   time it is shown (its charts were most of the window's start-up time), and tables measure a sample of
   60 rows to fit their columns (Qt measured up to 1000 per column, set on the wrong header before).
+  A model tab builds *Tramo* and *Tabela* when it opens and each other view (*Regime permanente*, *Dutos*,
+  *Resumo*, *Texto*, *Seções*, *Fluidos*, *Saída*, *Transientes*) the first time it is shown, which
+  halves both the time to open a model and the time to change the theme with models open.
+- Changing the theme, high contrast, font size or density restyles every widget at once, which Qt
+  cannot interrupt (a few seconds with several models open). Meanwhile a notice says *Applying the new
+  look…* and the pointer is the slug-flow cursor (`resources/cursors/slugflow.ani`): on Windows the system
+  animates it even while the window does not answer; elsewhere it shows its first frame still. Changing the
+  language and building *Results* use the same cursor.
 - Keys written as `null` by other tools (`"CondicaoContPocInjec": null,`) are removed when a file is
   opened, line and comma included; a notice lists them and Ctrl+Z restores them. A byte-order mark is
   removed the same way: the engine refuses a model that starts with one.

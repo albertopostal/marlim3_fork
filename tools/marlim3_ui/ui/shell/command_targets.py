@@ -18,6 +18,7 @@ from ...core import i18n
 from ...core import results as results_mod
 from ...core.i18n import tr
 from .. import errors, live, theme
+from ..busy import busy
 from ..document_tab import DocumentTab
 from ..live import broadcast_theme
 from .host import Window as _Window
@@ -256,13 +257,15 @@ class AppTargets(_Window):
         self._reapply_theme()
 
     def _reapply_theme(self) -> None:
-        theme.apply(QApplication.instance(), self.prefs.get(pref.THEME), self.prefs.get(pref.FONT_SIZE),
-                    self.prefs.get(pref.DENSITY), self.prefs.get(pref.HIGH_CONTRAST))
-        broadcast_theme()  # every window and widget restyles itself
+        with busy(self, tr("notice.applyingLook")):  # restyling every widget takes seconds with cases open
+            theme.apply(QApplication.instance(), self.prefs.get(pref.THEME), self.prefs.get(pref.FONT_SIZE),
+                        self.prefs.get(pref.DENSITY), self.prefs.get(pref.HIGH_CONTRAST))
+            broadcast_theme()  # every window and widget restyles itself
 
     def set_language(self, code: str) -> None:
         self.prefs.set(pref.LANGUAGE, code)
-        live.set_language(code)  # every window and widget relabels itself, Qt's dialogs too
+        with busy():
+            live.set_language(code)  # every window and widget relabels itself, Qt's dialogs too
 
     def show_palette(self, query: str = "") -> None:
         if getattr(self, "command_palette", None) is None:

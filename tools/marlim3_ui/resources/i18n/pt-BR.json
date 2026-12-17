@@ -539,6 +539,7 @@
   "mode.timeAdded": "Transiente: objeto tempo incluído (tempoFinal = {final} s, dtmax = 1 s). Ajuste em /tempo.",
   "mode.unavailable": "Abra um modelo válido para mudar.",
   "nav.models": "Modelos",
+  "notice.applyingLook": "Aplicando a nova aparência…",
   "notice.diagnosticsCopied": "Informações de diagnóstico copiadas.",
   "notice.reloaded": "Arquivo recarregado: alterado por outro programa.",
   "notice.saved": "Salvo: {path}",
