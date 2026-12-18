@@ -60,7 +60,7 @@ from .run_controller import RunController
 from .tree_actions import build_menu
 from .components.segmented import SegmentedControl
 from .overview.responsive import TramoLayout
-from .widgets import Banner, BannerSlot, LazyRefresh, PaneSplitter
+from .widgets import Banner, BannerSlot, LazyRefresh, PaneSplitter, swap_in
 
 DEFAULT_VIEW = "overview"
 WORKBENCH_VIEWS = ("overview", "table")  # views that show Árvore, Edição and Ajuda Contextual
@@ -214,11 +214,7 @@ def build_view(tab, name: str) -> None:  # noqa: ANN001 - a DocumentTab
         return
     parts, splitters = _build_parts(tab, name)
     tab.__dict__.update(parts)
-    index = VIEWS.index(name)
-    placeholder = tab.views.widget(index)
-    tab.views.insertWidget(index, tab.view(name))
-    tab.views.removeWidget(placeholder)
-    placeholder.deleteLater()
+    swap_in(tab.views, VIEWS.index(name), tab.view(name))
     for key, sp in splitters.items():
         tab.memory.add(key, sp)
     view = parts[name]

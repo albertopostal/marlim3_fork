@@ -59,8 +59,9 @@ def prefs(tmp_path):
     for w in list(windows()):
         for t in w.documents.all_tabs():
             t.docs.doc = None
-        if hasattr(w, "generator"):
-            w.generator.ap.history.dirty = False  # nothing to ask on close
+        ap_page = getattr(w.built_page("generator"), "ap", None)  # built when first used
+        if ap_page is not None:
+            ap_page.history.dirty = False  # nothing to ask on close
         w.close()
         w.deleteLater()
     ctx.workspace.clear()
@@ -332,16 +333,59 @@ def test_session_restore_names_each_model_for_the_splash_screen_and_logs_its_tim
     assert [re.sub(r"opened in \d+\.\d\d s$", "", m) for m in timed] == [f"session: {m.name} " for m in models[:2]]
 
 
-def test_results_page_is_built_when_first_used(window):
-    from marlim3_ui.ui.results_page import ResultsPage
-
-    assert window._results is None  # most of the start-up time: not built until needed
+@pytest.mark.parametrize("name, kind", [("results", "ResultsPage"), ("generator", "GeneratorWindow"),
+                                        ("library", "LibraryPage"), ("tools", "ToolsPage")])
+def test_pages_are_built_when_first_used(window, name, kind):
+    assert window.built_page(name) is None  # most of the window's build time: not built until needed
     assert window.current_page() == "simulation"
-    window.show_page("results")
-    assert isinstance(window._results, ResultsPage) and window.pages.currentWidget() is window.results
-    assert window.current_page() == "results"
+    window.show_page(name)
+    page = window.built_page(name)
+    assert type(page).__name__ == kind and window.pages.currentWidget() is page is getattr(window, name)
+    assert window.current_page() == name
     window.show_page("simulation")
-    assert window.results is window._results  # once
+    assert getattr(window, name) is page and window.pages.indexOf(page) >= 0  # once, in its place
+    assert window.pages.count() == 6
+
+
+def test_a_page_used_from_code_is_built_without_being_shown(window, tmp_path):
+    assert window.built_page("results") is None
+    window.results.add_folders([tmp_path], quiet=True)  # dropped folders, a run's results…
+    assert window.built_page("results") is window.results and window.current_page() == "simulation"
+
+
+def test_a_placeholder_gives_way_in_place_shown_if_it_was_and_without_a_change_signal(qtbot):
+    import shiboken6
+    from PySide6.QtWidgets import QStackedWidget, QWidget
+
+    from marlim3_ui.ui.widgets import swap_in
+
+    stack = QStackedWidget()
+    qtbot.addWidget(stack)
+    first, slot, last = QWidget(), QWidget(), QWidget()
+    for w in (first, slot, last):
+        stack.addWidget(w)
+    stack.setCurrentWidget(slot)
+    changes = []
+    stack.currentChanged.connect(changes.append)
+    built = QWidget()
+    swap_in(stack, 1, built)
+    assert [stack.widget(i) for i in range(stack.count())] == [first, built, last]
+    assert stack.currentWidget() is built and not changes  # the same page, for whoever listens
+    other = QWidget()
+    swap_in(stack, 2, other)  # one not shown: what is shown stays
+    assert stack.currentWidget() is built and stack.widget(2) is other and not changes
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not shiboken6.isValid(slot) and not shiboken6.isValid(last)
+
+
+def test_preferences_are_built_when_first_opened(window):
+    assert window._preferences is None
+    window.set_theme(theme.LIGHT)  # Preferências shows the theme: nothing to refill before it exists
+    window.set_theme(theme.DARK)
+    assert window._preferences is None
+    window.open_preferences()
+    assert window.preferences.isVisible() and window.settings_page is window.preferences.page
+    window.preferences.close()
 
 
 def test_model_tab_views_are_built_when_first_shown(window, models):
@@ -1598,6 +1642,8 @@ def test_edit_table_keeps_spreadsheet_paste_and_remembers_columns_per_path(windo
 
 
 def test_generator_header_menu_keeps_its_items_and_adds_the_table_ones(window):
+    window.show_page("generator")  # built when first shown: its columns fit the header once laid out
+    QApplication.processEvents()
     gen = window.generator.cases
     header = gen.grid.horizontalHeader()
     menu = gen.grid_tools.build_menu(header.sectionViewportPosition(0) and None or header.rect().center())

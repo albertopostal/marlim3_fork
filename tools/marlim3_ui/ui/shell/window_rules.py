@@ -103,8 +103,7 @@ class WindowRules(Window):
         ``True`` when closing may go on."""
         if not self._confirm_unsaved_tabs():
             return False
-        generator = getattr(self, "generator", None)
-        ap_page = getattr(generator, "ap", None)
+        ap_page = getattr(self.built_page("generator"), "ap", None)  # never shown: no AP file to ask about
         return ap_page is None or ap_page.maybe_close()
 
     def _confirm_unsaved_tabs(self) -> bool:

@@ -85,20 +85,24 @@ Other behaviour:
   before the heavy modules load, and then names each model of the last session as it reopens
   (*Opening X (2 of 5)…*). It is up a fraction of a second after the launch: Qt's splash screen (6.12) waits
   a second when shown, for a window Qt maps only after that wait, and ours skips the wait. Start-up builds
-  only what the first screen needs: **Results** is built the first time it is shown (its charts were most of
-  the window's start-up time), and tables measure a sample of 60 rows to fit their columns (Qt measured up
-  to 1000 per column, set on the wrong header before). A model tab builds *Tramo* and *Tabela* when it opens
-  and each other view (*Regime permanente*, *Dutos*, *Resumo*, *Texto*, *Seções*, *Fluidos*, *Saída*,
-  *Transientes*) the first time it is shown, which halves both the time to open a model and the time to
-  change the theme with models open.
-- Changing the theme, high contrast, font size or density restyles every widget at once, which Qt cannot
-  interrupt: under a second with three models open, about one with every view and *Results* built. The
+  only what the first screen needs: **Results**, **Parametrization/VFP**, **Library** and **Tools** are built
+  the first time they are shown or used, and **Preferences** the first time it opens. In Results, *Multiple
+  results* waits until it is chosen or given folders, and each view (*Trends*, *Profiles*…) until it has
+  cases to show. The window is built in a fifth of the time (300 widgets where there were 1,500), a start
+  with three models takes two seconds instead of almost three, and Results opens at once (it took two and a
+  half seconds). Tables measure a sample of 60 rows to fit their columns (Qt measured up to 1000 per column,
+  set on the wrong header before). A model tab builds *Tramo* and *Tabela* when it opens and each other view
+  (*Regime permanente*, *Dutos*, *Resumo*, *Texto*, *Seções*, *Fluidos*, *Saída*, *Transientes*) the first
+  time it is shown, which halves both the time to open a model and the time to change the theme with models
+  open.
+- Changing the theme, high contrast, font size or density restyles every widget built so far at once, which
+  Qt cannot interrupt: about a third of a second with three models open, under half a second with every
+  view of a model and *Results* opened as well (what was never opened is not built, so not restyled). The
   stylesheet is cleared before the new one is set: replacing it, Qt restyles each widget once per ancestor,
   which took four seconds with three models and ten with everything built, for the same result. Meanwhile a
   notice says *Applying the new look…* and the pointer is the slug-flow cursor
   (`resources/cursors/slugflow.ani`): on Windows the system animates it even while the window does not
-  answer; elsewhere it shows its first frame still. Changing the language and building *Results* use the
-  same cursor.
+  answer; elsewhere it shows its first frame still. Changing the language uses the same cursor.
 - Keys written as `null` by other tools (`"CondicaoContPocInjec": null,`) are removed when a file is
   opened, line and comma included; a notice lists them and Ctrl+Z restores them. A byte-order mark is
   removed the same way: the engine refuses a model that starts with one.
@@ -391,7 +395,7 @@ Each start logs how long it took, once the window is ready: the time each phase 
 launch of the process (from the start of `main()` where the system does not say when that was: macOS).
 
 ```text
-start-up: ready in 2.97 s (python 0.13, qt 0.23, services 0.24, splash 0.26, theme 0.26, imports 0.52, window 1.45, 3 models 2.96; seconds since the launch)
+start-up: ready in 1.92 s (python 0.10, qt 0.20, services 0.22, splash 0.24, theme 0.25, imports 0.48, window 0.65, 3 models 1.92; seconds since the launch)
 ```
 
 *python* is the interpreter and the first imports, *qt* PySide6 and the application object, *services* the
