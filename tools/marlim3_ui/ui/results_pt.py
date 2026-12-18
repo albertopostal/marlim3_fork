@@ -12,9 +12,10 @@ centres, else both at the boundaries). Over the curves, both dashed:
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QLineEdit, QSlider, QWidget
 
 from ..app import preferences as pref
@@ -25,11 +26,11 @@ from ..core import results_service as rs
 from ..core import unit_system as us
 from ..core.i18n import tr
 from . import tasks
-from .charts import MultiAxisPlot, pen_style
+from .charts import KeptCurves, MultiAxisPlot, pen_style
 from .design import charts as design
 from .library_page import default_library
 from .live import UnitAware
-from .results_page import LINES, _ChartTab, _form
+from .results_page import LINES, SliderFollow, _ChartTab, _form
 from .theme import tokens
 from .widgets import ElidingComboBox, alive
 
@@ -102,9 +103,9 @@ class PTProfilesView(UnitAware, _ChartTab):
         row.addWidget(self.slider, 1)
         row.addWidget(self.time_label)
         self.chart.layout().insertWidget(0, bar)
-        self._slider_timer = QTimer(self, singleShot=True, interval=150)
-        self._slider_timer.timeout.connect(self.draw)
+        self.follow = SliderFollow(self.draw)  # the chart moves with the slider
         self.slider.valueChanged.connect(self._slider_moved)
+        self.kept = KeptCurves(self.plot, self.plot2)  # moving the instant only replaces the curves' data
         self.indexes: dict[str, list[tuple[rs.CaseFolder, dict[str, dat.ProfileIndex]]]] = {line: [] for line in LINES}
         self.times: list[float] = []
         self.constant_lines: list[pg.InfiniteLine] = []  # drawn on each chart shown
@@ -128,7 +129,7 @@ class PTProfilesView(UnitAware, _ChartTab):
     def _slider_moved(self, _v: int) -> None:
         if self.times:
             self.time_label.setText(f"{self.times[self.slider.value()]:.1f} s")
-        self._slider_timer.start()
+        self.follow.moved()
 
     def _hydrate_changed(self) -> None:
         services().prefs.set(pref.RESULTS_PT_HYDRATE, self.hydrate.currentData() or "")
@@ -191,6 +192,7 @@ class PTProfilesView(UnitAware, _ChartTab):
     def draw(self) -> None:
         req = self.next_request()
         if not self.times:
+            self.follow.drawing(req, reading=False)
             self.reset_plots()
             self.finish_plots()
             self.details.set_dataset(None)
@@ -203,6 +205,7 @@ class PTProfilesView(UnitAware, _ChartTab):
         hydrate_path = self.hydrate.currentData()
         cache = self.page.cache
         self.status.setText(tr("results.loading"))
+        self.follow.drawing(req, reading=True)
 
         def work():
             out = []
@@ -225,9 +228,17 @@ class PTProfilesView(UnitAware, _ChartTab):
         def done(result) -> None:
             if req != self._request or not alive(self):
                 return  # an older answer never replaces the current choice
-            self._render(*result, wanted_time, comparing)
+            try:
+                self._render(*result, wanted_time, comparing)
+            finally:
+                self.follow.done(req)
 
-        tasks.run(work, done, lambda e: self.status.setText(str(e)), owner=self)
+        def failed(e: BaseException) -> None:
+            if req == self._request and alive(self):
+                self.status.setText(str(e))
+                self.follow.done(req)
+
+        tasks.run(work, done, failed, owner=self)
 
     def _render(self, loaded, hydrate: lib.Profile | None, error: str | None, wanted_time: float,
                 comparing: bool) -> None:
@@ -236,9 +247,7 @@ class PTProfilesView(UnitAware, _ChartTab):
         first = next(((ds, cols) for _l, _c, _t, ds, cols in pairs if cols is not None), None)
         t_unit = first[0].columns[first[1][0]].unit if first else HYDRATE_T
         p_unit = first[0].columns[first[1][1]].unit if first else HYDRATE_P
-        self.reset_plots(tr("results.pt.temperature"), t_unit)
-        self.constant_lines = []
-        n = 0
+        curves: list[tuple[Any, ...]] = []  # chart, xs, ys, unit, name, colour, dash, marker
         for line, case, t, ds, cols in pairs:
             if cols is None:
                 notes.append(tr("results.pt.noColumns", case=self.page.case_name(case), line=tr("xy." + line)))
@@ -247,20 +256,31 @@ class PTProfilesView(UnitAware, _ChartTab):
             parts = [self.page.case_name(case)] if comparing else []
             if abs(t - wanted_time) > 1e-9:
                 parts.append(tr("results.timeUsed", time=f"{t:.1f}", diff=f"{t - wanted_time:+.1f}"))
-            style = self.curve_style(n, case, 0, comparing)
+            style = self.curve_style(len(curves), case, 0, comparing)
             dashed = "dot" if line == "service" and not self.stacked() else style.dash  # dashes: hydrate, constant
-            self.target(line).add_curve([r[ti] for r in ds.rows], [r[pi] for r in ds.rows], ds.columns[pi].unit,
-                                        self.curve_name(line, parts), style.color, dashed=dashed,
-                                        symbol=self.symbol() or style.symbol)
-            n += 1
-        plots = [self.plot] + ([self.plot2] if self.plot2.isVisible() else [])
-        for plot in plots:
-            self._overlays(plot, hydrate, t_unit, p_unit)
-            plot.getPlotItem().setLabel("left", tr("results.pt.pressure"), units=p_unit or None)
-        self.finish_plots()
+            curves.append((self.target(line), [r[ti] for r in ds.rows], [r[pi] for r in ds.rows], ds.columns[pi].unit,
+                           self.curve_name(line, parts), style.color, dashed, self.symbol() or style.symbol))
+        layout = (self.stacked(), tuple(self.enabled_lines()), t_unit, p_unit, tr("results.pt.temperature"),
+                  tr("results.pt.pressure"),
+                  tuple((id(c[0]), MultiAxisPlot.axis_key(c[3], c[4]), *c[5:]) for c in curves),
+                  (hydrate.name, tuple(hydrate.points())) if hydrate is not None else None,
+                  (self.constant.isChecked(), self.constant_t.value(), self.t_shown, self.constant_name.text()))
+        if self.kept.same(layout):  # only the instant moved: the curves take its data, the overlays stay
+            self.kept.update([(xs, ys, name) for _p, xs, ys, _u, name, *_look in curves])
+        else:
+            self.reset_plots(tr("results.pt.temperature"), t_unit)
+            self.constant_lines = []
+            drawn = [(plot, plot.add_curve(xs, ys, unit, name, color, dashed=dash, symbol=symbol))
+                     for plot, xs, ys, unit, name, color, dash, symbol in curves]
+            plots = [self.plot] + ([self.plot2] if self.plot2.isVisible() else [])
+            for plot in plots:
+                self._overlays(plot, hydrate, t_unit, p_unit)
+                plot.getPlotItem().setLabel("left", tr("results.pt.pressure"), units=p_unit or None)
+            self.finish_plots()
+            self.kept.keep(layout, drawn)
         firsts = [ds for _l, _c, _t, ds, cols in pairs if cols is not None]
         self.details.set_dataset(firsts[0] if firsts else None)
-        self.status.setText("; ".join(notes) if notes else ("" if n else tr("results.nothingToPlot")))
+        self.status.setText("; ".join(notes) if notes else ("" if curves else tr("results.nothingToPlot")))
 
     def _overlays(self, plot: MultiAxisPlot, hydrate: lib.Profile | None, t_unit: str, p_unit: str) -> None:
         """The hydrate curve and the constant temperature line, dashed, in the units of the profiles."""

@@ -326,6 +326,67 @@ def test_profiles_fixed_scale_holds_the_whole_run_range(window, model, qtbot):
     assert at(3) != fixed
 
 
+def _write_instants(out: Path, times=(0, 10, 20)) -> Path:
+    """Profiles as the engine writes them: one ``PERFISP-<t>.dat`` per instant, pressure and temperature."""
+    out.mkdir(parents=True, exist_ok=True)
+    head = ("Comprimento (m) Fronteira F; Comprimento (m) Centro Volume C; Tempo (s) ; Pressao (bar) C;"
+            " Temperatura (C) C;\n")
+    for t in times:
+        rows = "".join(f"{s} ; {s + 5} ; {t} ; {150 - s / 50 + t} ; {60 - s / 100 + t / 10} ; \n"
+                       for s in range(0, 500, 100))
+        (out / f"PERFISP-{t}.dat").write_text(f"# Passo de tempo = {t}\n" + head + rows)
+    return out
+
+
+def test_moving_the_instant_replaces_the_curves_data_and_keeps_the_chart(window, tmp_path, qtbot):
+    """Perfis: the time slider moves the curves in place (axes, legend and zoom stay); another choice of
+    variables draws the chart again."""
+    ws = window.results.folders
+    window.show_results([_write_instants(tmp_path / "inst")])
+    ws.show_view("profiles")
+    view = ws.profiles
+    view.fixed_range.setChecked(False)
+    qtbot.waitUntil(lambda: len(view.times) == 3 and bool(view.plot.named_curves()), timeout=5000)
+    variables = view.boxes["production"].variables
+    for i in range(variables.count()):
+        variables.item(i).setSelected(True)
+    qtbot.waitUntil(lambda: len(view.plot.named_curves()) == 2, timeout=5000)
+    curves, axes, generation = view.plot.named_curves(), list(view.plot._axes), view.plot.generation
+    assert len(axes) == 1  # bar on the left, °C on the right
+    view.slider.setValue(2)
+    qtbot.waitUntil(lambda: list(curves[0].getData()[1])[:1] == [170], timeout=5000)  # P at 20 s: 150 + 20
+    assert list(curves[1].getData()[1])[:1] == [62]  # T at 20 s: 60 + 2
+    assert view.plot.named_curves() == curves and view.plot._axes == axes and view.plot.generation == generation
+    variables.item(1).setSelected(False)
+    qtbot.waitUntil(lambda: len(view.plot.named_curves()) == 1, timeout=5000)
+    assert view.plot.generation > generation  # another choice: drawn again
+
+
+def test_the_chart_follows_the_slider_while_it_moves():
+    """Each move draws at once; while a drawing is still read from the files, only the latest position is drawn
+    when it is done (not one drawing per position passed, and no waiting for the slider to stop)."""
+    from marlim3_ui.ui.results_page import SliderFollow
+
+    calls = []
+    follow = SliderFollow(lambda: calls.append(1))
+    follow.moved()
+    assert len(calls) == 1  # at once
+    follow.drawing(5, reading=True)
+    follow.moved()
+    follow.moved()
+    assert len(calls) == 1  # being read: the latest position waits for it
+    follow.done(4)  # an older drawing, replaced by 5
+    assert len(calls) == 1
+    follow.done(5)
+    assert len(calls) == 2 and not follow.reading  # the latest position, once
+    follow.done(5)
+    assert len(calls) == 2
+    follow.drawing(6, reading=True)
+    follow.drawing(7, reading=False)  # drawn without reading (another choice): nothing waits for 6
+    follow.moved()
+    assert len(calls) == 3
+
+
 # ---------------------------------------------------------------- Importar pasta…
 
 
@@ -587,6 +648,7 @@ def test_pt_profiles_draw_pressure_against_temperature_with_a_hydrate_curve_and_
     assert view.plot.getPlotItem().getAxis("bottom").labelText == main_window_tr("results.pt.temperature")
     view.slider.setValue(2)  # the time slider, as in Perfis
     qtbot.waitUntil(lambda: list(view.plot.named_curves()[0].getData()[0])[:1] == [62], timeout=5000)
+    assert view.plot.named_curves()[0] is curve  # the same curve, its data replaced
     assert view.hydrate.itemText(1) == "Envoltória"
     view.hydrate.setCurrentIndex(1)
     qtbot.waitUntil(lambda: len(view.plot.named_curves()) == 2, timeout=5000)
@@ -594,6 +656,9 @@ def test_pt_profiles_draw_pressure_against_temperature_with_a_hydrate_curve_and_
     assert hydrate.opts["pen"].style() == Qt.PenStyle.DashLine
     hx, hy = hydrate.getData()
     assert list(hx) == [0, 20] and list(hy) == pytest.approx([9.80665, 98.0665])  # kgf/cm² as bar, the profile's unit
+    view.slider.setValue(0)
+    qtbot.waitUntil(lambda: list(view.plot.named_curves()[0].getData()[0])[:1] == [60], timeout=5000)
+    assert view.plot.named_curves()[1] is hydrate  # the hydrate curve stays while the instant moves
     assert prefs.get(pref.RESULTS_PT_HYDRATE).endswith("Envoltória.json")  # remembered
     assert not view.constant_lines and not view.constant_t.isEnabled()
     view.constant.setChecked(True)

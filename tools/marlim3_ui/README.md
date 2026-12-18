@@ -242,7 +242,8 @@ results** (*Múltiplos resultados*), which takes folders and files to compare ca
 profiles** (*Perfis paramétricos*) (views that do not fit beside the tabs fold into a menu at the end), with
 **Refresh** and **Refresh automatically** (on by default: a transient run's results appear while it writes
 them). Trends keeps different variables per position; Profiles has a time slider marked on the timeline and
-a fixed scale over the whole run. Steady-state cases open on the summary, a table of every value in
+a fixed scale over the whole run. The chart follows the slider while it moves (dragged or held with an arrow
+key), and the curves only take each instant's data: the axes, the legend and any zoom stay. Steady-state cases open on the summary, a table of every value in
 `resumoPermanente.dat`. A folder of hundreds of files opens in a fraction of a second (only each file's
 header is read). Compared cases pair a trend position by its file name, then its label, then its length
 (within half a metre); a case without it is named under the chart. `nan` values are gaps, a line cut by a

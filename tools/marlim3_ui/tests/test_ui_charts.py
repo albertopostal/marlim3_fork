@@ -169,3 +169,29 @@ def test_png_export_is_twice_the_size_and_svg_is_not(request, tmp_path):
 
     renderer = QSvgRenderer(str(svg))
     assert renderer.isValid() and renderer.viewBoxF().size().toTuple() == (1200, 700)
+
+
+def test_kept_curves_take_new_data_and_names_in_place_until_the_chart_is_cleared(request):
+    """A profile's next instant replaces the curves' data and names (in the legend too) without building the
+    chart again; the extra axes build no pyqtgraph menu (5 ms each, never shown: the chart has its own)."""
+    _qt()
+    request.getfixturevalue("app")
+    qtbot = request.getfixturevalue("qtbot")
+    from marlim3_ui.ui.charts import KeptCurves, MultiAxisPlot
+
+    plot = MultiAxisPlot(legend_top=True)
+    qtbot.addWidget(plot)
+    kept = KeptCurves(plot)
+    p = plot.add_curve([0, 1], [5, 6], "bar", "P", "#000000")
+    t = plot.add_curve([0, 1], [50, 60], "C", "T", "#000000")
+    plot.finish()
+    assert plot._extra and all(vb.menu is None for vb in plot._extra)
+    kept.keep(("bar", "C"), [(plot, p), (plot, t)])
+    assert kept.same(("bar", "C")) and not kept.same(("bar",))
+    axes = list(plot._axes)
+    kept.update([([0, 1], [7, 8], "P · t=2.0 s"), ([0, 1], [70, 80], "T")])
+    assert list(p.getData()[1]) == [7, 8] and list(t.getData()[1]) == [70, 80]
+    assert p.name() == "P · t=2.0 s" and plot.legend.getLabel(p).text == "P · t=2.0 s"
+    assert plot._axes == axes and plot.named_curves() == [p, t]  # the same chart, the same axes
+    plot.reset()
+    assert not kept.same(("bar", "C"))  # cleared: those curves are gone

@@ -10,6 +10,7 @@ import json
 from collections import OrderedDict
 import os
 import threading
+from collections.abc import Callable
 from typing import Any
 from pathlib import Path
 
@@ -29,7 +30,7 @@ from ..core import results_service as rs
 from ..core import unit_system as us
 from ..core.i18n import tr
 from . import icons, tasks
-from .charts import MultiAxisPlot, series_style
+from .charts import KeptCurves, MultiAxisPlot, series_style
 from .plotting import save_image_dialog
 from .run_controller import export_tplppl
 from ..app.services import services
@@ -1614,6 +1615,36 @@ class TrendsView(_ChartTab):
 # ---------------------------------------------------------------- Perfis
 
 
+class SliderFollow:
+    """The chart follows a time slider while it moves: each move draws at once, unless a drawing is still being
+    read from the files; then the slider's latest position is drawn when that one is done (never one drawing for
+    every position passed, and never a wait for the slider to stop)."""
+
+    def __init__(self, draw: Callable[[], None]):
+        self._draw = draw
+        self.reading = 0  # the drawing (request number) being read, 0 when none
+        self.again = False
+
+    def moved(self) -> None:
+        if self.reading:
+            self.again = True
+        else:
+            self._draw()
+
+    def drawing(self, req: int, reading: bool) -> None:
+        """Drawing ``req`` starts at the slider's position; ``reading``: it reads files first (``done`` follows)."""
+        self.reading, self.again = (req if reading else 0), False
+
+    def done(self, req: int) -> None:
+        """Drawing ``req`` is on the chart (or failed): if the slider moved meanwhile, draw where it is now."""
+        if req != self.reading:
+            return
+        self.reading = 0
+        if self.again:
+            self.again = False
+            self._draw()
+
+
 class ProfilesView(_ChartTab):
     def __init__(self, page: ResultsWorkspace):
         super().__init__(page, legend_top=True)
@@ -1640,9 +1671,9 @@ class ProfilesView(_ChartTab):
         row.addWidget(self.slider, 1)
         row.addWidget(self.time_label)
         self.chart.layout().insertWidget(0, bar)
-        self._slider_timer = QTimer(self, singleShot=True, interval=150)
-        self._slider_timer.timeout.connect(self.draw)
+        self.follow = SliderFollow(self.draw)  # the chart moves with the slider
         self.slider.valueChanged.connect(self._slider_moved)
+        self.kept = KeptCurves(self.plot, self.plot2)  # moving the instant only replaces the curves' data
         self.indexes: dict[str, list[tuple[rs.CaseFolder, dict[str, dat.ProfileIndex]]]] = {
             line: [] for line in LINES}
         self.times: list[float] = []
@@ -1661,7 +1692,7 @@ class ProfilesView(_ChartTab):
     def _slider_moved(self, _v: int) -> None:
         if self.times:
             self.time_label.setText(f"{self.times[self.slider.value()]:.1f} s")
-        self._slider_timer.start()
+        self.follow.moved()
 
     def reload(self) -> None:
         cases = self.page.results.selected()
@@ -1704,6 +1735,7 @@ class ProfilesView(_ChartTab):
     def draw(self) -> None:
         req = self.next_request()
         if not self.times:
+            self.follow.drawing(req, reading=False)
             self.reset_plots()
             self.details.set_dataset(None)
             return
@@ -1716,6 +1748,7 @@ class ProfilesView(_ChartTab):
         self.status.setText(tr("results.scanning") if fixed else tr("results.loading"))
         indexes = {line: list(self.indexes.get(line, [])) for line in wanted}
         ranges_of = self.page.ranges
+        self.follow.drawing(req, reading=True)
 
         def work():
             out = []
@@ -1738,14 +1771,21 @@ class ProfilesView(_ChartTab):
         def done(loaded) -> None:
             if req != self._request or not alive(self):
                 return  # an older, slower answer never replaces the current selection (A32)
-            self._render(loaded, wanted_time, wanted, comparing)
+            try:
+                self._render(loaded, wanted_time, wanted, comparing)
+            finally:
+                self.follow.done(req)
 
-        tasks.run(work, done, lambda e: self.status.setText(str(e)), owner=self)
+        def failed(e: BaseException) -> None:
+            if req == self._request and alive(self):
+                self.status.setText(str(e))
+                self.follow.done(req)
+
+        tasks.run(work, done, failed, owner=self)
 
     def _render(self, loaded, wanted_time, wanted, comparing) -> None:
-        self.reset_plots(tr("results.lengthAxis"), "m")
-        n = 0
         notes = []
+        curves: list[tuple[Any, ...]] = []  # chart, xs, ys, unit, name, colour, dash, marker
         held: dict[int, tuple[MultiAxisPlot, dict[str, tuple[float, float]]]] = {}  # per chart: unit -> range
         for line, case, t, ds, ranges in loaded:
             variables = wanted.get(line, [])
@@ -1776,23 +1816,32 @@ class ProfilesView(_ChartTab):
                     parts.append(tr("results.timeUsed", time=f"{t:.1f}", diff=f"{t - wanted_time:+.1f}"))
                 xs = [r[xi] for r in ds.rows]
                 ys = [r[yi] for r in ds.rows]
-                style = self.curve_style(n, case, k, comparing)  # past six series: dashes, then markers
-                plot.add_curve(xs, ys, ds.columns[yi].unit, self.curve_name(line, parts), style.color,
-                               dashed="dash" if dashed else style.dash, symbol=self.symbol() or style.symbol)
-                n += 1
+                style = self.curve_style(len(curves), case, k, comparing)  # past six series: dashes, then markers
+                unit = ds.columns[yi].unit
+                curves.append((plot, xs, ys, unit, self.curve_name(line, parts), style.color,
+                               "dash" if dashed else style.dash, self.symbol() or style.symbol))
                 if var in ranges:  # the whole run's span of this variable, on its unit's axis
                     units = held.setdefault(id(plot), (plot, {}))[1]
-                    unit = ds.columns[yi].unit
                     lo, hi = ranges[var]
                     old = units.get(unit)
                     units[unit] = (lo, hi) if old is None else (min(old[0], lo), max(old[1], hi))
-        self.finish_plots()
-        for plot, units in held.values():
-            plot.fix_y(units)
+        layout = (self.stacked(), tuple(self.enabled_lines()), tr("results.lengthAxis"),
+                  tuple((id(c[0]), MultiAxisPlot.axis_key(c[3], c[4]), *c[5:]) for c in curves),
+                  tuple((id(plot), tuple(sorted(units.items()))) for plot, units in held.values()))
+        if self.kept.same(layout):  # only the instant moved: the curves take its data
+            self.kept.update([(xs, ys, name) for _p, xs, ys, _u, name, *_look in curves])
+        else:
+            self.reset_plots(tr("results.lengthAxis"), "m")
+            drawn = [(plot, plot.add_curve(xs, ys, unit, name, color, dashed=dash, symbol=symbol))
+                     for plot, xs, ys, unit, name, color, dash, symbol in curves]
+            self.finish_plots()
+            for plot, units in held.values():
+                plot.fix_y(units)
+            self.kept.keep(layout, drawn)
         first = loaded[0][3] if loaded else None
         note = _job_note(Path(first.file).parent) if first else ""
         self.details.set_dataset(first, note)
-        self.status.setText("; ".join(notes) if notes else ("" if n else tr("results.nothingToPlot")))
+        self.status.setText("; ".join(notes) if notes else ("" if curves else tr("results.nothingToPlot")))
 
 
 # ---------------------------------------------------------------- Resumo permanente
