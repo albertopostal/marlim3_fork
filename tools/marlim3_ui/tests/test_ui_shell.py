@@ -24,11 +24,13 @@ pytest.importorskip("pyqtgraph")
 shiboken6 = pytest.importorskip("shiboken6")
 
 from PySide6.QtCore import QEvent, QPoint, QSettings, QStandardPaths, Qt  # noqa: E402
+from PySide6.QtGui import QAction  # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QMessageBox  # noqa: E402
 
 from marlim3_ui.app import preferences as pref  # noqa: E402
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
 from marlim3_ui.ui import document_tab, icons, main_window, single_instance, theme  # noqa: E402
+from marlim3_ui.ui.document_tabs import PendingTab  # noqa: E402
 from marlim3_ui.ui.main_window import MainWindow, windows  # noqa: E402
 from marlim3_ui.ui.shell.file_menus import fill_demos  # noqa: E402
 from marlim3_ui.ui.services import Services, services  # noqa: E402
@@ -311,26 +313,84 @@ def test_session_restores_open_tabs(window, models, prefs, qtbot):
         window.close_tab(t)
     again = MainWindow(prefs)
     assert again.restore_session() == 2
-    assert [t.path for t in again.documents.all_tabs()] == models[:2]
+    assert [t.path for t in again.documents.entries()] == models[:2]
     prefs.setValue("ui/restoreSession", False)
-    for t in again.documents.all_tabs():
+    for t in again.documents.entries():
         again.close_tab(t)
     assert again.restore_session() == 0
 
 
-def test_session_restore_names_each_model_for_the_splash_screen_and_logs_its_time(window, models, prefs, caplog):
-    for p in models[:2]:
-        window.open_path(p)
-    window.save_session()
-    for t in window.documents.all_tabs():
-        window.close_tab(t)
+def test_session_restore_opens_the_model_shown_names_it_for_the_splash_screen_and_logs_its_time(
+        window, models, prefs, caplog):
+    window.prefs.set(pref.SESSION_FILES, [str(p) for p in models])
     again = MainWindow(prefs)
     steps = []
     with caplog.at_level(logging.INFO, logger="marlim3_ui"):
-        assert again.restore_session(step=lambda n, total, name: steps.append((n, total, name))) == 2
-    assert steps == [(1, 2, models[0].name), (2, 2, models[1].name)]
+        assert again.restore_session(step=steps.append) == 3
+    assert steps == [models[2].name]  # the last one, shown; the others open when first shown
     timed = [m for m in caplog.messages if m.startswith("session: ")]
-    assert [re.sub(r"opened in \d+\.\d\d s$", "", m) for m in timed] == [f"session: {m.name} " for m in models[:2]]
+    assert [re.sub(r"opened in \d+\.\d\d s$", "", m) for m in timed] == [f"session: {models[2].name} "]
+    assert [type(e) for e in again.documents.entries()] == [PendingTab, PendingTab, document_tab.DocumentTab]
+
+
+def _restored(prefs, paths):
+    window = MainWindow(prefs)
+    window.resize(1400, 850)
+    window.show()
+    window.prefs.set(pref.SESSION_FILES, [str(p) for p in paths])
+    assert window.restore_session() == len(paths)
+    return window
+
+
+def test_a_restored_tab_opens_its_model_in_its_place_when_first_shown(prefs, models):
+    window = _restored(prefs, models)
+    docs = window.documents
+    assert [docs.tabText(i) for i in range(3)] == [p.name for p in models]
+    assert docs.tabToolTip(0) == str(models[0]) and docs.currentIndex() == 2
+    assert window.workspace.session_paths() == [str(p) for p in models]  # in their order, opened or not
+    seen = []
+    docs.currentChanged.connect(lambda _i: seen.append(window.current_tab()))
+    docs.setCurrentIndex(0)
+    tab = docs.tab(0)
+    assert isinstance(tab, document_tab.DocumentTab) and tab.path == models[0]
+    assert seen == [tab]  # whoever hears of the change sees the model, never the tab standing for it
+    assert window.docs.controller is tab.docs and tab.view_bar.isVisible()
+    assert isinstance(docs.entry(1), PendingTab) and docs.count() == 3
+    assert window.recent_files()[0] == str(models[0])  # opened: a recent file again
+
+
+def test_a_restored_tab_closes_without_opening_its_model_and_opens_it_when_used(prefs, models, monkeypatch):
+    window = _restored(prefs, models)
+    docs = window.documents
+    loaded = []
+    load = window.load
+    monkeypatch.setattr(window, "load", lambda path: loaded.append(path.name) or load(path))
+    docs.bar.closeRequested.emit(0)  # ×: nothing to save, nothing opened
+    assert [e.path for e in docs.entries()] == models[1:] and window.workspace.closed == [str(models[0])]
+    assert loaded == []
+    tab = window.open_path(models[1], focus=False)  # its file opened again: the tab opens it, in place
+    assert docs.tab(0) is tab and tab.path == models[1] and docs.currentIndex() == 1 and loaded == ["b.mr3"]
+    window.reopen_closed()
+    assert isinstance(docs.entry(2), document_tab.DocumentTab) and docs.entry(2).path == models[0]
+    window.close_others(docs.tab(2))  # closing never opens a model first
+    assert docs.entries() == [docs.tab(0)] and loaded == ["b.mr3", "a.mr3"]
+
+
+def test_the_tab_menu_of_a_restored_tab_opens_its_model(prefs, models):
+    window = _restored(prefs, models)
+    menu = window.build_tab_menu(0)
+    assert menu is not None and window.documents.tab(0).path == models[0] and window.documents.currentIndex() == 2
+    assert menu.findChild(QAction, "tab.run") is not None
+    menu.deleteLater()
+
+
+def test_a_restored_tab_whose_model_no_longer_opens_goes_and_the_tab_shown_stays(prefs, models):
+    window = _restored(prefs, models)
+    models[0].unlink()
+    window.documents.setCurrentIndex(0)
+    assert [e.path for e in window.documents.entries()] == models[1:]
+    assert window.current_tab().path == models[2] and window.banner.isVisible()
+    assert isinstance(window.documents.entry(0), PendingTab)  # its neighbour still waits
 
 
 @pytest.mark.parametrize("name, kind", [("results", "ResultsPage"), ("generator", "GeneratorWindow"),

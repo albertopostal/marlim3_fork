@@ -80,21 +80,28 @@ Other behaviour:
 - Opening a file that is already open focuses its tab, in whichever window. Dragging a tab off the tab bar
   moves it to a new window with its undo history.
 - Only one instance runs per user: launching again (or opening a `.mr3` from the file manager) opens the
-  files in the running window (`--new-instance` opts out). The last session's tabs reopen at start.
-- A **splash screen** shows what *Help › About* says (versions and description) from the first moment,
-  before the heavy modules load, and then names each model of the last session as it reopens
-  (*Opening X (2 of 5)…*). It is up a fraction of a second after the launch: Qt's splash screen (6.12) waits
-  a second when shown, for a window Qt maps only after that wait, and ours skips the wait. Start-up builds
-  only what the first screen needs: **Results**, **Parametrization/VFP**, **Library** and **Tools** are built
-  the first time they are shown or used, and **Preferences** the first time it opens. In Results, *Multiple
-  results* waits until it is chosen or given folders, and each view (*Trends*, *Profiles*…) until it has
-  cases to show. The window is built in a fifth of the time (300 widgets where there were 1,500), a start
-  with three models takes two seconds instead of almost three, and Results opens at once (it took two and a
-  half seconds). Tables measure a sample of 60 rows to fit their columns (Qt measured up to 1000 per column,
-  set on the wrong header before). A model tab builds *Tramo* and *Tabela* when it opens and each other view
-  (*Regime permanente*, *Dutos*, *Resumo*, *Texto*, *Seções*, *Fluidos*, *Saída*, *Transientes*) the first
-  time it is shown, which halves both the time to open a model and the time to change the theme with models
-  open.
+  files in the running window (`--new-instance` opts out). The last session's tabs reopen at start: the
+  model shown opens then, each other one the first time its tab is shown or used (until then the tab holds
+  only the file's name, and closing it opens nothing).
+- A **splash screen** shows what *Help › About* says (versions and description) from the first moment, before
+  the heavy modules load, and then names the model of the last session that opens (*Opening X…*). It is up a
+  fraction of a second after the launch: Qt's splash screen (6.12) waits a second when shown, for a window Qt
+  maps only after that wait, and ours skips the wait. The schema validator (*jsonschema*, with what it imports
+  a twentieth of a second, most of a second on a first start on Windows) loads with the first model, not
+  before the splash screen. Start-up builds only what the first screen needs: **Results**,
+  **Parametrization/VFP**, **Library** and **Tools** are built the first time they are shown or used, and
+  **Preferences** the first time it opens. In Results, *Multiple results* waits until it is chosen or given
+  folders, and each view (*Trends*, *Profiles*…) until it has cases to show. The window is built in a fifth of
+  the time (300 widgets where there were 1,500), Results opens at once (it took two and a half seconds), and a
+  start that reopens three or six models takes under a second (three took almost three seconds). Tables
+  measure a sample of 60 rows to fit their columns (Qt measured up to 1000 per column, set on the wrong header
+  before). A model tab builds *Tramo* and *Tabela* when it opens and each other view (*Regime permanente*,
+  *Dutos*, *Resumo*, *Texto*, *Seções*, *Fluidos*, *Saída*, *Transientes*) the first time it is shown, which
+  halves both the time to open a model and the time to change the theme with models open. The parts of a tab
+  are built in their place, the containers first: Qt styles a filled widget again, all of it, each time it
+  moves into another parent (the application's style sheet), and putting the parts together one level at a
+  time styled each widget eleven times (under four now). A model opens in a fifth of a second (0.43 s before;
+  offscreen on Linux).
 - Changing the theme, high contrast, font size or density restyles every widget built so far at once, which
   Qt cannot interrupt: about a third of a second with three models open, under half a second with every
   view of a model and *Results* opened as well (what was never opened is not built, so not restyled). The
@@ -395,13 +402,14 @@ Each start logs how long it took, once the window is ready: the time each phase 
 launch of the process (from the start of `main()` where the system does not say when that was: macOS).
 
 ```text
-start-up: ready in 1.92 s (python 0.10, qt 0.20, services 0.22, splash 0.24, theme 0.25, imports 0.48, window 0.65, 3 models 1.92; seconds since the launch)
+start-up: ready in 0.96 s (python 0.11, qt 0.17, services 0.19, splash 0.21, theme 0.21, imports 0.46, window 0.64, model (3 tabs) 0.92; seconds since the launch)
 ```
 
 *python* is the interpreter and the first imports, *qt* PySide6 and the application object, *services* the
 log, preferences and engines, *splash* the splash screen on screen, *theme* the styling, *imports* the
-charts and model tabs, *window* the main window shown, then the models of the last session (*3 models*; one
-line each, `session: X.mr3 opened in 0.40 s`) and those given on the command line (*1 file*), and *ready*
+charts and model tabs, *window* the main window shown, then the model of the last session that opens
+(*model*, *model (3 tabs)* when the session had more, which open when first shown; its time is logged as
+`session: X.mr3 opened in 0.25 s`) and the files given on the command line (*1 file*), and *ready*
 the first moment the window can take input. `--smoke-test` prints the same line; the Windows portable build
 in CI shows it from the log.
 

@@ -139,10 +139,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.smoke_test:
         QTimer.singleShot(1500, app.quit)
     else:
-        opened = window.restore_session(step=lambda n, total, name: splash.step(tr(
-            "splash.opening", name=name, n=n, total=total)))
-        if opened:
-            clock.mark(f"{opened} models" if opened > 1 else "1 model")
+        restored = window.restore_session(step=lambda name: splash.step(tr("splash.opening", name=name)))
+        if restored:  # the model shown; the other tabs open theirs when first shown
+            clock.mark("model" if restored == 1 else f"model ({restored} tabs)")
     splash.finish(window)
     QTimer.singleShot(0, lambda: _started(clock, args.smoke_test))  # when the event loop starts: the window is up
     autosave = None

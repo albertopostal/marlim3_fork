@@ -163,8 +163,9 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, P
         self.docs.changed.connect(self._update_status_bar)  # after the Problemas list refreshed
         self.docs.selectionChanged.connect(lambda *_: self.command_bar.update_crumb())
         self.docs.pathChanged.connect(self.command_bar.update_crumb)
+        self.documents.pendingShown.connect(self.opened)
         self.documents.currentChanged.connect(self._current_changed)
-        self.documents.bar.closeRequested.connect(lambda i: self.close_tab(self.documents.tab(i)))
+        self.documents.bar.closeRequested.connect(lambda i: self.close_tab(self.documents.entry(i)))
         self.documents.bar.detachRequested.connect(self._detach_index)
         self.documents.bar.menuRequested.connect(self._tab_menu)
         self.workspace.recentChanged.connect(self.start.refresh)

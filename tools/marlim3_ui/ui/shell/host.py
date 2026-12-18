@@ -52,6 +52,7 @@ if TYPE_CHECKING:
         focus_tab: Any
         show_results: Any
         open_path: Any
+        load: Any
         # built when first used (PageHost)
         built_page: Any
         activity: Any
