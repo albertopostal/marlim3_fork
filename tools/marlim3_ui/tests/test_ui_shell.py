@@ -5,9 +5,13 @@ Run: ``QT_QPA_PLATFORM=offscreen uv run pytest tests/test_ui_shell.py``
 
 from __future__ import annotations
 
+import logging
 import os
+import re
+import subprocess
 import sys
 import shutil
+import time
 import uuid
 from pathlib import Path
 
@@ -313,7 +317,7 @@ def test_session_restores_open_tabs(window, models, prefs, qtbot):
     assert again.restore_session() == 0
 
 
-def test_session_restore_names_each_model_for_the_splash_screen(window, models, prefs):
+def test_session_restore_names_each_model_for_the_splash_screen_and_logs_its_time(window, models, prefs, caplog):
     for p in models[:2]:
         window.open_path(p)
     window.save_session()
@@ -321,8 +325,11 @@ def test_session_restore_names_each_model_for_the_splash_screen(window, models, 
         window.close_tab(t)
     again = MainWindow(prefs)
     steps = []
-    assert again.restore_session(step=lambda n, total, name: steps.append((n, total, name))) == 2
+    with caplog.at_level(logging.INFO, logger="marlim3_ui"):
+        assert again.restore_session(step=lambda n, total, name: steps.append((n, total, name))) == 2
     assert steps == [(1, 2, models[0].name), (2, 2, models[1].name)]
+    timed = [m for m in caplog.messages if m.startswith("session: ")]
+    assert [re.sub(r"opened in \d+\.\d\d s$", "", m) for m in timed] == [f"session: {m.name} " for m in models[:2]]
 
 
 def test_results_page_is_built_when_first_used(window):
@@ -414,6 +421,44 @@ def test_splash_screen_says_what_the_about_box_says():
     splash.step("Abrindo x.mr3 (1 de 2)…")
     assert splash.message() == "Abrindo x.mr3 (1 de 2)…" and not splash.pixmap().isNull()
     splash.close()
+
+
+def test_the_splash_screen_shows_at_once():
+    """Qt 6.12's splash screen waited a second when shown, for a window Qt maps only after that wait."""
+    from marlim3_ui.ui.design.tokens import LIGHT_TOKENS
+    from marlim3_ui.ui.splash import Splash
+
+    splash = Splash()
+    started = time.perf_counter()
+    splash.show()
+    assert time.perf_counter() - started < 0.5 and splash.isVisible()
+    splash.step("x")
+    assert splash.grab().toImage().pixelColor(40, 3).name() == LIGHT_TOKENS.accent  # still painted by Qt
+    splash.close()
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="a Linux display-less start")
+def test_the_smoke_test_starts_the_app_and_prints_the_start_up_times(tmp_path):
+    home = tmp_path / "home"
+    (home / "runtime").mkdir(parents=True, mode=0o700)
+    env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
+           "XDG_DATA_HOME": str(home / "data"), "XDG_CACHE_HOME": str(home / "cache"),
+           "XDG_RUNTIME_DIR": str(home / "runtime"), "QT_QPA_PLATFORM": "offscreen",
+           "PYTHONPATH": str(Path(__file__).resolve().parents[2])}
+    done = subprocess.run([sys.executable, "-m", "marlim3_ui", "--smoke-test"], env=env, cwd=tmp_path,
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-2000:]
+    line = next((t for t in done.stdout.splitlines() if t.startswith("start-up: ")), done.stdout)
+    m = re.fullmatch(r"start-up: ready in (\d+\.\d\d) s \((.+); seconds since (the launch|the start of main\(\))\)",
+                     line)
+    assert m, line
+    marks = dict((name, float(t)) for name, t in (part.rsplit(" ", 1) for part in m[2].split(", ")))
+    phases = ["qt", "services", "splash", "theme", "imports", "window"]
+    assert list(marks) == (["python", *phases] if m[3] == "the launch" else phases)
+    assert list(marks.values()) == sorted(marks.values()) and marks["window"] <= float(m[1])
+    assert marks["splash"] - marks["services"] < 0.6  # a second more before Splash skipped Qt's wait
+    log = home / "data" / "Marlim3" / "Marlim 3" / "logs" / "marlim3-ui.log"
+    assert line in log.read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------- single instance

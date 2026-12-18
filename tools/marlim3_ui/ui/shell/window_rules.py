@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -70,7 +71,7 @@ class WindowRules(Window):
         """Reopen the tabs of the previous session. Returns how many opened.
 
         ``step(n, total, name)`` is told before each model opens (the splash screen names it); the window
-        is repainted between models, without taking input meanwhile."""
+        is repainted between models, without taking input meanwhile. The log has the time each one took."""
         if not self.restore_enabled():
             return 0
         paths = [p for p in self.prefs.get(pref.SESSION_FILES) if Path(p).is_file()]
@@ -78,8 +79,10 @@ class WindowRules(Window):
         for n, p in enumerate(paths, 1):
             if step is not None:
                 step(n, len(paths), Path(p).name)
+            started = time.perf_counter()
             if self.open_path(p, focus=False) is not None:
                 opened += 1
+                log.info("session: %s opened in %.2f s", Path(p).name, time.perf_counter() - started)
             if step is not None:
                 QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
         if opened:

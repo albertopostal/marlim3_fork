@@ -25,7 +25,7 @@ engine's at the repository root. Run it from `tools/`, so `marlim3_ui` is import
 cd tools
 uv run --project marlim3_ui python -m marlim3_ui [a.mr3 b.mr3 ...] [--theme system|dark|light] [--lang pt-BR|en]
 uv run --project marlim3_ui python -m marlim3_ui --add-to-batch a.mr3 b.mr3
-uv run --project marlim3_ui python -m marlim3_ui --smoke-test   # start, show the window, quit (checks a build)
+uv run --project marlim3_ui python -m marlim3_ui --smoke-test   # start, show the window, print the start-up times, quit (checks a build)
 ```
 
 Portable Windows and Linux builds are produced by CI (see *Builds* below): unzip and run, nothing is
@@ -83,17 +83,22 @@ Other behaviour:
   files in the running window (`--new-instance` opts out). The last session's tabs reopen at start.
 - A **splash screen** shows what *Help › About* says (versions and description) from the first moment,
   before the heavy modules load, and then names each model of the last session as it reopens
-  (*Opening X (2 of 5)…*). Start-up builds only what the first screen needs: **Results** is built the first
-  time it is shown (its charts were most of the window's start-up time), and tables measure a sample of
-  60 rows to fit their columns (Qt measured up to 1000 per column, set on the wrong header before).
-  A model tab builds *Tramo* and *Tabela* when it opens and each other view (*Regime permanente*, *Dutos*,
-  *Resumo*, *Texto*, *Seções*, *Fluidos*, *Saída*, *Transientes*) the first time it is shown, which
-  halves both the time to open a model and the time to change the theme with models open.
-- Changing the theme, high contrast, font size or density restyles every widget at once, which Qt
-  cannot interrupt (a few seconds with several models open). Meanwhile a notice says *Applying the new
-  look…* and the pointer is the slug-flow cursor (`resources/cursors/slugflow.ani`): on Windows the system
-  animates it even while the window does not answer; elsewhere it shows its first frame still. Changing the
-  language and building *Results* use the same cursor.
+  (*Opening X (2 of 5)…*). It is up a fraction of a second after the launch: Qt's splash screen (6.12) waits
+  a second when shown, for a window Qt maps only after that wait, and ours skips the wait. Start-up builds
+  only what the first screen needs: **Results** is built the first time it is shown (its charts were most of
+  the window's start-up time), and tables measure a sample of 60 rows to fit their columns (Qt measured up
+  to 1000 per column, set on the wrong header before). A model tab builds *Tramo* and *Tabela* when it opens
+  and each other view (*Regime permanente*, *Dutos*, *Resumo*, *Texto*, *Seções*, *Fluidos*, *Saída*,
+  *Transientes*) the first time it is shown, which halves both the time to open a model and the time to
+  change the theme with models open.
+- Changing the theme, high contrast, font size or density restyles every widget at once, which Qt cannot
+  interrupt: under a second with three models open, about one with every view and *Results* built. The
+  stylesheet is cleared before the new one is set: replacing it, Qt restyles each widget once per ancestor,
+  which took four seconds with three models and ten with everything built, for the same result. Meanwhile a
+  notice says *Applying the new look…* and the pointer is the slug-flow cursor
+  (`resources/cursors/slugflow.ani`): on Windows the system animates it even while the window does not
+  answer; elsewhere it shows its first frame still. Changing the language and building *Results* use the
+  same cursor.
 - Keys written as `null` by other tools (`"CondicaoContPocInjec": null,`) are removed when a file is
   opened, line and comma included; a notice lists them and Ctrl+Z restores them. A byte-order mark is
   removed the same way: the engine refuses a model that starts with one.
@@ -376,11 +381,25 @@ generator paste cell blocks from Excel or LibreOffice. Choices are remembered pe
 
 ## Logs and unexpected errors
 
-The interface logs to `marlim3-ui.log` in its data folder (Windows `%APPDATA%\Marlim3\Marlim3 UI\logs`,
-Linux `~/.local/share/Marlim3/Marlim3 UI/logs`, macOS `~/Library/Application Support/Marlim3/Marlim3 UI/logs`),
+The interface logs to `marlim3-ui.log` in its data folder (Windows `%APPDATA%\Marlim3\Marlim 3\logs`, Linux
+`~/.local/share/Marlim3/Marlim 3/logs`, macOS `~/Library/Application Support/Marlim3/Marlim 3/logs`),
 rotating at 2 MB with four older copies; `MARLIM3_UI_LOG=DEBUG` gives more detail. An unhandled exception
 opens the *Unexpected error* dialog with the traceback, *Copy details* and *Open logs folder*. *Help ›
 Copy diagnostic information* gives versions, platform, screen, engines and the log file.
+
+Each start logs how long it took, once the window is ready: the time each phase ended, counted from the
+launch of the process (from the start of `main()` where the system does not say when that was: macOS).
+
+```text
+start-up: ready in 2.97 s (python 0.13, qt 0.23, services 0.24, splash 0.26, theme 0.26, imports 0.52, window 1.45, 3 models 2.96; seconds since the launch)
+```
+
+*python* is the interpreter and the first imports, *qt* PySide6 and the application object, *services* the
+log, preferences and engines, *splash* the splash screen on screen, *theme* the styling, *imports* the
+charts and model tabs, *window* the main window shown, then the models of the last session (*3 models*; one
+line each, `session: X.mr3 opened in 0.40 s`) and those given on the command line (*1 file*), and *ready*
+the first moment the window can take input. `--smoke-test` prints the same line; the Windows portable build
+in CI shows it from the log.
 
 ## Code layout
 
