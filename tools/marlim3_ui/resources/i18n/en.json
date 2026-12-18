@@ -791,7 +791,6 @@
   "results.refresh.tip": "Reads the result files again",
   "results.removeCase": "Remove from list",
   "results.removeCase.tip": "Takes the selected case out of the list and the charts; no file is deleted. To only hide it, uncheck its box",
-  "results.scanning": "Reading every instant…",
   "results.selectedCount": "{count} of {total} checked — checked ones are drawn",
   "results.selectedTitle": "Selected case",
   "results.tab.parametric": "Parametric analysis",

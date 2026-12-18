@@ -109,9 +109,10 @@ def test_profile_ranges_cover_every_instant(tmp_path):
     values = [150 - s / 50 + 10 * math.sin(t / 7000) for t in INSTANTS for s in range(0, 5000, 250)]
     assert ranges["Pressao (bar) C"] == pytest.approx((min(values), max(values)))
     assert ranges["Tempo (s)"] == (0, 50000)
-    cache = rs.ProfileRanges()
-    assert cache.get(out / "PERFISP-0.dat") is cache.get(out / "PERFISP-0.dat")  # read once
-    assert cache.get(tmp_path / "missing.dat") == {}
+    assert rs.profile_ranges(tmp_path / "missing.dat") == {}
+    store = rs.ProfileStore()
+    case = rs.CaseFolder(out, sorted(out.iterdir()))
+    assert store.profiles(case, "production").ranges == ranges and store.reads == 1
 
 
 # ---------------------------------------------------------------- Resultados and Múltiplos casos
@@ -360,6 +361,35 @@ def test_moving_the_instant_replaces_the_curves_data_and_keeps_the_chart(window,
     variables.item(1).setSelected(False)
     qtbot.waitUntil(lambda: len(view.plot.named_curves()) == 1, timeout=5000)
     assert view.plot.generation > generation  # another choice: drawn again
+
+
+def test_profiles_are_read_once_and_kept_until_their_files_change(window, tmp_path, qtbot):
+    """Perfis and Perfis pT read each profile file once: a step is drawn at once from memory, going to another view,
+    Atualizar and a run writing on read only what is new or changed."""
+    from marlim3_ui.ui import tasks
+
+    ws = window.results.folders
+    out = _write_instants(tmp_path / "inst")
+    window.show_results([out])
+    ws.show_view("profiles")
+    view = ws.profiles
+    qtbot.waitUntil(lambda: len(view.times) == 3 and bool(view.plot.named_curves()), timeout=5000)
+    assert ws.store.reads == 3
+    curve = view.plot.named_curves()[0]
+    view.slider.setValue(2)
+    assert list(curve.getData()[1])[:1] == [170]  # drawn at once (P at 20 s), no file read
+    ws.show_view("pt")
+    qtbot.waitUntil(lambda: len(ws.pt.times) == 3 and bool(ws.pt.plot.named_curves()), timeout=5000)
+    ws.show_view("profiles")
+    ws.refresh()  # Atualizar, nothing changed
+    qtbot.waitUntil(lambda: not tasks.pending(ws), timeout=5000)
+    assert ws.store.reads == 3  # Perfis pT and Atualizar read nothing again
+    _write_instants(out, times=(30,))  # the run writes another instant
+    ws.refresh()
+    qtbot.waitUntil(lambda: len(view.times) == 4, timeout=5000)
+    assert ws.store.reads == 4  # only the new file
+    ws._remove(ws.results.cases[0])
+    assert len(ws.store) == 0  # a case removed is forgotten
 
 
 def test_the_chart_follows_the_slider_while_it_moves():

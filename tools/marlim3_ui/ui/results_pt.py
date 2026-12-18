@@ -30,7 +30,7 @@ from .charts import KeptCurves, MultiAxisPlot, pen_style
 from .design import charts as design
 from .library_page import default_library
 from .live import UnitAware
-from .results_page import LINES, SliderFollow, _ChartTab, _form
+from .results_page import LINES, SliderFollow, _ChartTab, _form, profile_picks, show_instants
 from .theme import tokens
 from .widgets import ElidingComboBox, alive
 
@@ -106,8 +106,9 @@ class PTProfilesView(UnitAware, _ChartTab):
         self.follow = SliderFollow(self.draw)  # the chart moves with the slider
         self.slider.valueChanged.connect(self._slider_moved)
         self.kept = KeptCurves(self.plot, self.plot2)  # moving the instant only replaces the curves' data
-        self.indexes: dict[str, list[tuple[rs.CaseFolder, dict[str, dat.ProfileIndex]]]] = {line: [] for line in LINES}
+        self.indexes: dict[str, list[tuple[rs.CaseFolder, rs.ProfileSet]]] = {line: [] for line in LINES}
         self.times: list[float] = []
+        self.hydrate_read: tuple[Any, lib.Profile | None, str | None] | None = None  # (file and stamp), curve, error
         self.constant_lines: list[pg.InfiniteLine] = []  # drawn on each chart shown
         self.retranslate()
 
@@ -144,6 +145,19 @@ class PTProfilesView(UnitAware, _ChartTab):
             w.setEnabled(self.constant.isChecked())
         self.draw()
 
+    def hydrate_profile(self) -> tuple[lib.Profile | None, str | None]:
+        """The hydrate curve chosen, read again only when its file changes, and the error reading it."""
+        path = self.hydrate.currentData()
+        if not path:
+            return None, None
+        key = (path, rs.file_stamp(Path(path)))
+        if self.hydrate_read is None or self.hydrate_read[0] != key:
+            try:
+                self.hydrate_read = (key, lib.load_profile(Path(path)), None)
+            except (OSError, ValueError) as e:
+                self.hydrate_read = (key, None, str(e))
+        return self.hydrate_read[1], self.hydrate_read[2]
+
     def fill_hydrates(self) -> None:
         """The library's hydrate curves (read again with the cases: a curve saved meanwhile appears)."""
         current = self.hydrate.currentData() if self.hydrate.count() else services().prefs.get(pref.RESULTS_PT_HYDRATE)
@@ -161,17 +175,17 @@ class PTProfilesView(UnitAware, _ChartTab):
         self.fill_hydrates()
         cases = self.page.results.selected()
         req = self.next_load()
+        store = self.page.store  # shared with Perfis: what one read, the other has
         self.status.setText(tr("results.indexing") if cases else tr("results.noneSelected"))
 
         def work():
-            return {line: [(c, rs.index_profiles(c.of("profile", line))) for c in cases] for line in LINES}
+            return {line: [(c, store.profiles(c, line)) for c in cases] for line in LINES}
 
         def done(per_line) -> None:
             if req != self._load or not alive(self):
                 return
-            self.indexes = {line: [(c, idx) for c, idx in per_case if idx] for line, per_case in per_line.items()}
-            times = sorted({i.time for line in LINES for _c, idx in self.indexes[line]
-                            for pi in idx.values() for i in pi.instants})
+            self.indexes = {line: [(c, ps) for c, ps in per_case if ps.indexes] for line, per_case in per_line.items()}
+            times = sorted({t for line in LINES for _c, ps in self.indexes[line] for t in ps.times})
             current = self.times[self.slider.value()] if self.times else None
             self.times = times
             self.slider.blockSignals(True)
@@ -200,45 +214,16 @@ class PTProfilesView(UnitAware, _ChartTab):
         wanted_time = self.times[self.slider.value()]
         if self.page.tabs.currentWidget() is self:
             self.page.timeline.canvas.set_cursor(wanted_time)
-        indexes = {line: list(self.indexes.get(line, [])) for line in self.enabled_lines()}
-        comparing = any(len(per_case) > 1 for per_case in indexes.values())
-        hydrate_path = self.hydrate.currentData()
-        cache = self.page.cache
-        self.status.setText(tr("results.loading"))
-        self.follow.drawing(req, reading=True)
+        sets = {line: list(self.indexes.get(line, [])) for line in self.enabled_lines()}
+        comparing = any(len(per_case) > 1 for per_case in sets.values())
+        hydrate, error = self.hydrate_profile()
+        picks = profile_picks(sets, wanted_time)
 
-        def work():
-            out = []
-            for line, per_case in indexes.items():
-                for case, idx in per_case:
-                    pairs = [(f, i.time) for f, pi in idx.items() for i in pi.instants]
-                    if not pairs:
-                        continue
-                    t = rs.nearest_instant(sorted({p[1] for p in pairs}), wanted_time)
-                    f = next(Path(p) for p, tt in pairs if tt == t)
-                    out.append((line, case, t, cache.get(f, t)))
-            hydrate, error = None, None
-            if hydrate_path:
-                try:
-                    hydrate = lib.load_profile(Path(hydrate_path))
-                except (OSError, ValueError) as e:
-                    error = str(e)
-            return out, hydrate, error
+        def show(datasets: list[dat.Dataset]) -> None:
+            loaded = [(p.line, p.case, p.time, ds) for p, ds in zip(picks, datasets)]
+            self._render(loaded, hydrate, error, wanted_time, comparing)
 
-        def done(result) -> None:
-            if req != self._request or not alive(self):
-                return  # an older answer never replaces the current choice
-            try:
-                self._render(*result, wanted_time, comparing)
-            finally:
-                self.follow.done(req)
-
-        def failed(e: BaseException) -> None:
-            if req == self._request and alive(self):
-                self.status.setText(str(e))
-                self.follow.done(req)
-
-        tasks.run(work, done, failed, owner=self)
+        show_instants(self, req, picks, show)
 
     def _render(self, loaded, hydrate: lib.Profile | None, error: str | None, wanted_time: float,
                 comparing: bool) -> None:

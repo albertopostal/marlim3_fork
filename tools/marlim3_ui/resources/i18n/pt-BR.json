@@ -791,7 +791,6 @@
   "results.refresh.tip": "Lê de novo os arquivos de resultado",
   "results.removeCase": "Remover da lista",
   "results.removeCase.tip": "Tira o caso selecionado da lista e dos gráficos; os arquivos não são apagados. Para só escondê-lo, desmarque a caixa",
-  "results.scanning": "Lendo todos os instantes…",
   "results.selectedCount": "{count} de {total} marcada(s) — as marcadas aparecem nos gráficos",
   "results.selectedTitle": "Caso selecionado",
   "results.tab.parametric": "Análise paramétrica",

@@ -243,11 +243,15 @@ profiles** (*Perfis paramétricos*) (views that do not fit beside the tabs fold 
 **Refresh** and **Refresh automatically** (on by default: a transient run's results appear while it writes
 them). Trends keeps different variables per position; Profiles has a time slider marked on the timeline and
 a fixed scale over the whole run. The chart follows the slider while it moves (dragged or held with an arrow
-key), and the curves only take each instant's data: the axes, the legend and any zoom stay. Steady-state cases open on the summary, a table of every value in
-`resumoPermanente.dat`. A folder of hundreds of files opens in a fraction of a second (only each file's
-header is read). Compared cases pair a trend position by its file name, then its label, then its length
-(within half a metre); a case without it is named under the chart. `nan` values are gaps, a line cut by a
-run still writing is left out, and a trend point at a fractional length (whose header and data the engine
+key), and the curves only take each instant's data: the axes, the legend and any zoom stay. Profiles and pT
+profiles read each profile file once and keep its numbers in memory until the file changes (1,000 instants of
+100 cells and ten variables: about a second, 12 MB): moving the slider reads nothing, and going back to the
+view, **Refresh** and a run writing on read only the files that are new or changed. Past 256 MB of numbers
+(about 800 MB of files), the instants shown longest ago are read again when shown. Steady-state cases open on
+the summary, a table of every value in `resumoPermanente.dat`. A folder of hundreds of trend files opens in a
+fraction of a second (only each file's header is read). Compared cases pair a trend position by its file
+name, then its label, then its length (within half a metre); a case without it is named under the chart.
+`nan` values are gaps, a line cut by a run still writing is left out, and a trend point at a fractional length (whose header and data the engine
 writes to two files, `TENDP-864.dat` and `TENDP-864.175.dat`) is read as one. Right-click a case for TPL/PPL output, written beside the input `.mr3`.
 
 **pT profiles** draws each line's pressure against its temperature (both at the cell centres, else both at

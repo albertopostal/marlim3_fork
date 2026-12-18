@@ -9,15 +9,19 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import io
 import math
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from collections.abc import Iterator
+
+if TYPE_CHECKING:  # numpy is imported where profiles are read: start-up never pays for it
+    import numpy as np
+    from numpy.typing import NDArray
 
 NAME_RE = re.compile(r"^(?:(TEND|PERFIS)([PG])|(resumoPermanente)|(tabelaGenericaAP|relacaoAP))(?:-(.*))?\.dat$",
                      re.IGNORECASE)
@@ -106,6 +110,30 @@ class ProfileIndex:
     incomplete_rows: int
     encoding: str
     error: str | None = None
+
+
+@dataclass
+class ProfileValues:
+    """Every instant of a PERFIS file in numbers (``read_profile_values``)."""
+
+    index: ProfileIndex
+    values: list[NDArray[np.float64]]  # per instant: its rows (rows x columns), as ``load_instant`` reads them
+    bad: list[int]  # per instant: the engine's nan and inf cells (NaN in ``values``)
+    ranges: dict[str, tuple[float, float]]  # as ``profile_ranges``: each column's finite span over the file
+    at: dict[float, int] = field(default_factory=dict)  # each time's first instant
+
+    def __post_init__(self) -> None:
+        for k, inst in enumerate(self.index.instants):
+            self.at.setdefault(inst.time, k)
+
+    @property
+    def nbytes(self) -> int:
+        """The memory its numbers take (the instants of a file read at once share one array)."""
+        arrays: dict[int, int] = {}
+        for v in self.values:
+            whole = v if v.base is None else v.base
+            arrays[id(whole)] = whole.nbytes
+        return sum(arrays.values())
 
 
 # ---------------------------------------------------------------- identity and helpers
@@ -491,12 +519,8 @@ def _decode_head(data: bytes) -> tuple[str, str, bool]:
 # ---------------------------------------------------------------- profile index
 
 
-def index_profile(text: str, file: str = "", encoding: str = "utf-8") -> ProfileIndex:
-    """Index every instant of a PERFIS text without building rows.
-
-    Consecutive rows sharing one time value form an instant.
-    """
-    src = text[1:] if text.startswith("\ufeff") else text
+def _profile_head(src: str, file: str, encoding: str) -> tuple[ProfileIndex, int]:
+    """The metadata and columns of a PERFIS text (no instants yet), and where its rows start (-1: no header)."""
     md = Metadata()
     columns: list[Column] = []
     header_end = -1
@@ -528,10 +552,21 @@ def index_profile(text: str, file: str = "", encoding: str = "utf-8") -> Profile
                          encoding, error)
     if header_end < 0:
         index.partial = True
+    else:
+        index.time_column = next((i for i, c in enumerate(columns) if is_time_column(c.name)), -1)
+    return index, header_end
+
+
+def index_profile(text: str, file: str = "", encoding: str = "utf-8") -> ProfileIndex:
+    """Index every instant of a PERFIS text without building rows.
+
+    Consecutive rows sharing one time value form an instant.
+    """
+    src = text[1:] if text.startswith("\ufeff") else text
+    index, header_end = _profile_head(src, file, encoding)
+    if header_end < 0:
         return index
-    width = len(columns)
-    t = next((i for i, c in enumerate(columns) if is_time_column(c.name)), -1)
-    index.time_column = t
+    width, t, md = len(index.columns), index.time_column, index.metadata
     current: Instant | None = None
     truncated = bool(src) and not src.endswith(("\n", "\r"))
     for raw, start, nxt in _lines(src, header_end):
@@ -565,6 +600,19 @@ def index_profile_file(path: str | Path) -> ProfileIndex:
     return index_profile(text, str(path), enc)
 
 
+def _instant_rows(text: str, inst: Instant, width: int) -> tuple[list[list[float]], int]:
+    """The readable rows of one indexed instant, and their nan or inf cells."""
+    rows: list[list[float]] = []
+    bad_cells = 0
+    for raw, _s, _n in _lines(text[: inst.end], inst.start):
+        values = split_fields(raw.strip())
+        row, bad = _row(values) if len(values) == width else (None, 0)
+        if row is not None:
+            bad_cells += bad
+            rows.append(row)
+    return rows, bad_cells
+
+
 def load_instant(path: str | Path, time: float) -> Dataset:
     """Rows of exactly one instant of a PERFIS file (the header is re-read)."""
     path = Path(path)
@@ -581,13 +629,112 @@ def load_instant(path: str | Path, time: float) -> Dataset:
         ds.partial = True
         ds.error = ds.error or f"Instant {time} not found"
         return ds
-    for raw, _s, _n in _lines(text[: inst.end], inst.start):
-        values = split_fields(raw.strip())
-        row, bad = _row(values) if len(values) == len(ds.columns) else (None, 0)
-        if row is not None:
-            ds.bad_cells += bad
-            ds.rows.append(row)
+    ds.rows, ds.bad_cells = _instant_rows(text, inst, len(ds.columns))
     ds.metadata.time = time
+    return ds
+
+
+_PLAIN = b"0123456789.eE+-; \t\r\n"  # all that rows of plain numbers hold
+
+
+def _plain_values(src: str, header_end: int, index: ProfileIndex) -> ProfileValues | None:
+    """The rows of a PERFIS text read at once (numpy), when they are plain numbers; None when anything needs the
+    line-by-line reading: another character (comma decimals, Fortran exponents, nan, comments), a row of another
+    width, an unreadable or infinite number, an unterminated last line. What it gives is what that reading gives."""
+    import numpy as np
+
+    body = src[header_end:]
+    if not body.endswith("\n") or not body.isascii() or body.encode("ascii").translate(None, _PLAIN):
+        return None
+    width = len(index.columns)
+    rows: list[list[str]] = []
+    spans: list[tuple[int, int]] = []  # each row's line in ``src``: where it starts, where the next one does
+    pos = header_end
+    for line in body[:-1].split("\n"):
+        nxt = pos + len(line) + 1
+        fields = line.split(";")
+        if len(fields) > 1 and not fields[-1].strip():
+            fields.pop()
+        if len(fields) == width:
+            rows.append(fields)
+            spans.append((pos, nxt))
+        elif line.strip():
+            return None
+        pos = nxt
+    if not rows:
+        return None
+    try:
+        values = np.array(rows, dtype=float)
+    except ValueError:
+        return None
+    if not np.isfinite(values).all():
+        return None
+    times = values[:, index.time_column]
+    cuts = [0, *(np.flatnonzero(times[1:] != times[:-1]) + 1).tolist(), len(rows)]
+    parts = []
+    for a, b in zip(cuts, cuts[1:]):
+        index.instants.append(Instant(float(times[a]), spans[a][0], spans[b - 1][1], b - a))
+        parts.append(values[a:b])
+    index.partial = bool(index.incomplete_rows)  # rows before the header
+    ranges = {c.name: (float(lo), float(hi)) for c, lo, hi in zip(index.columns, values.min(0), values.max(0))}
+    return ProfileValues(index, parts, [0] * len(parts), ranges)
+
+
+def read_profile_values(path: str | Path) -> ProfileValues:
+    """Every instant of a PERFIS file, read once: its index (as ``index_profile_file``), the rows of each
+    instant (as ``load_instant``) and each column's span (as ``profile_ranges``)."""
+    path = Path(path)
+    try:
+        data = path.read_bytes()
+    except OSError as e:
+        return ProfileValues(ProfileIndex(str(path), "unknown", [], [], Metadata(), -1, True, 0, "utf-8", str(e)),
+                             [], [], {})
+    return profile_values(path, data)
+
+
+def profile_values(path: str | Path, data: bytes) -> ProfileValues:
+    """``read_profile_values`` of a file already read (``data``, its bytes). Rows of plain numbers, as the engine
+    writes them, are read at once (numpy); anything else is read line by line."""
+    import numpy as np
+
+    path = Path(path)
+    text, enc = decode(data)
+    index, header_end = _profile_head(text, str(path), enc)
+    if header_end >= 0 and index.time_column >= 0:
+        plain = _plain_values(text, header_end, index)
+        if plain is not None:
+            return plain
+    index = index_profile(text, str(path), enc)
+    width = len(index.columns)
+    values, bad = [], []
+    for inst in index.instants:
+        rows, n = _instant_rows(text, inst, width)
+        values.append(np.array(rows, dtype=float).reshape(len(rows), width))
+        bad.append(n)
+    ds = parse(text, str(path), kind="profile", encoding=enc)
+    ranges: dict[str, tuple[float, float]] = {}
+    for j, col in enumerate(ds.columns):
+        finite = [r[j] for r in ds.rows if j < len(r) and math.isfinite(r[j])]
+        if finite:
+            ranges[col.name] = (min(finite), max(finite))
+    return ProfileValues(index, values, bad, ranges)
+
+
+def instant_dataset(path: str | Path, pv: ProfileValues, time: float) -> Dataset:
+    """One instant of a file read by ``read_profile_values``, as ``load_instant(path, time)`` gives it."""
+    path = Path(path)
+    idx = pv.index
+    md = replace(idx.metadata, fields=dict(idx.metadata.fields), lines=list(idx.metadata.lines))
+    ds = Dataset(str(path), md.label or path.name, "profile", idx.line, list(idx.columns), metadata=md,
+                 partial=idx.partial, incomplete_rows=idx.incomplete_rows,
+                 profile_times=[i.time for i in idx.instants], error=idx.error, encoding=idx.encoding)
+    k = pv.at.get(time, -1)
+    if k < 0:
+        ds.partial = True
+        ds.error = ds.error or f"Instant {time} not found"
+        return ds
+    ds.rows, ds.bad_cells = pv.values[k].tolist(), pv.bad[k]
+    md.time = time
     return ds
 
 
