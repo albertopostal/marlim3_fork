@@ -139,6 +139,51 @@ def test_ducts_service_line_switch(window, model):
     assert tab.ducts.lines.value() == "service" and tab.ducts.note.text() == ""
 
 
+def test_ducts_line_start_and_service_line_on(window, model):
+    """The row over the table: the start of the line shown (with modoXY) and, on the service line, linhaGas."""
+    from marlim3_ui.core import unit_system as us
+    from marlim3_ui.ui.live import broadcast_units
+    tab, m = _ducts(window, model)
+    start = tab.ducts.start
+    x, y = start.fields["xProdInicio"], start.fields["yProdInicio"]
+    assert x.isVisibleTo(start) and y.isVisibleTo(start) and not start.fields["xServInicio"].isVisibleTo(start)
+    assert x.isEnabled() and not start.hint.isVisibleTo(start)  # modoXY is on: the start is read
+    assert not start.service_box.isVisibleTo(start)  # the production line is always on
+    assert x.text() == "" and x.placeholderText() == "0"  # not in the model: its default, greyed
+    assert start.labels["xProdInicio"].text() == "x (m)" and "xProdInicio" in x.toolTip()
+    x.setText("-150")
+    x.setModified(True)
+    x.commit()
+    assert tab.docs.value["configuracaoInicial"]["xProdInicio"] == -150
+    QApplication.processEvents()
+    m = tab.ducts.table.model
+    assert m.data(m.index(0, _col(m, i18n.tr("ducts.length")))) == "250"  # (-150, 0) → (0, 200)
+    tab.ducts.set_line("service")
+    serv = start.fields["xServInicio"]
+    assert serv.isVisibleTo(start) and not x.isVisibleTo(start)
+    assert start.service_box.isVisibleTo(start) and start.service.isChecked()
+    start.service.click()  # off: one undo step, and the note says what that means
+    assert tab.docs.value["configuracaoInicial"]["linhaGas"] is False
+    assert not start.service.isChecked() and tab.ducts.note.text() == i18n.tr("ducts.serviceOff")
+    tab.docs.undo()
+    assert tab.docs.value["configuracaoInicial"]["linhaGas"] is True and start.service.isChecked()
+    us.set_current(us.UnitSystem(us.FIELD))
+    try:
+        broadcast_units()
+        assert start.labels["xServInicio"].text() == "x (ft)"
+        serv.setText("100")
+        serv.setModified(True)
+        serv.commit()
+        assert tab.docs.value["configuracaoInicial"]["xServInicio"] == pytest.approx(30.48)
+    finally:
+        us.set_current(us.UnitSystem())
+        broadcast_units()
+    assert serv.text() == "30.48" and start.labels["xServInicio"].text() == "x (m)"
+    assert tab.docs.set_values([("/configuracaoInicial/modoXY", False)])  # angles: the start is not read
+    assert not serv.isEnabled() and start.hint.isVisibleTo(start) and start.hint.text() == i18n.tr("ducts.start.xyOnly")
+    assert start.service.isEnabled()
+
+
 def test_double_click_on_a_duct_in_tramo_opens_ducts_at_its_row(window, model):
     tab = window.open_path(model)
     assert tab.current_view() == "overview"

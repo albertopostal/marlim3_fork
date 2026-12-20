@@ -161,22 +161,27 @@ reached; afterwards it reads *Last run completed in …* with the run's duration
   red**, with a warning icon and the schema's message in the tooltip (the fluid options of Fluids mark their
   labels the same way). Nothing stops a run: the engine is still the judge. Right-click › *Restore default
   value* writes the default.
-- **Ducts**: `dutosProducao` (or, with the *Service line* switch, `dutosServico`) in Editing's table,
-  beside the Flowline XY and ambient charts, which follow every edit. A read-only **Length** column follows
+- **Ducts**: `dutosProducao` (or `dutosServico`, picked with *Production line* / *Service line*) in Editing's
+  table, beside the Flowline XY and ambient charts, which follow every edit. A row over the table holds the line's
+  **start** (`xProdInicio`/`yProdInicio`, or `xServInicio`/`yServInicio`), editable when the geometry comes
+  from XY coordinates (`modoXY`), the only mode that reads it, and, on the service line, **Service line on**
+  (`linhaGas`): off, its ducts are neither drawn nor simulated. A read-only **Length** column follows
   the coordinates (`xCoor`/`yCoor`) or the angle: the length the XY draws, from the coordinates in XY mode
   or the sum of the discretization's cells. **Expand nested objects** shows `condicoesIniciais` as one column
   per member (`tempExterna`, `velExterna`…) and `discretizacao` as one column per field (`nCelulas`,
   `comprimento`), each cell the list of its groups' values (typing it needs one value per group). A double
   click on another nested object opens it in Table. Rules in `ui/edit/ducts_view.py`.
-- **Steady state**: the Flowline XY and ambient charts beside four sections. **Settings**: service line,
-  XY mode and line origins, annulus–tubing coupling steps (`acopColAnulPermForte`), production time.
+- **Steady state**: the Flowline XY and ambient charts beside five sections. **Geometry**: service line
+  (`linhaGas`), XY mode (`modoXY`) and, in XY mode, the line origins. **Selected settings**: annulus–tubing
+  coupling steps (`acopColAnulPermForte`), production time (`Formacao.TempoProducao`).
   **Fluids**: the fluid model, PVT file, fluid type and the production fluids (API, GOR, gas density,
   BSW). **Flow model**: *Use the drift-flux model* (`tipoModeloDrift`); on, one slip correlation for every
   flow pattern (`correlacoesPorArranjo`); off, a vertical and a horizontal black-box model and a transition
   angle, applied to every production duct's `correlacaoMR2` after a confirmation with the count.
   **Boundary conditions**: every pressure, temperature and flow rate of the separator, IPRs, gas
   injection, sources and injector in one table, filtered by kind, edited in place or several at once
-  (= value, + value, × factor). Every change is one undo step. Rules in `core/steady.py`.
+  (= value, + value, × factor). Every change is one undo step. On a transient model a banner says that most
+  of these settings apply to steady-state runs only, with *Switch to steady state*. Rules in `core/steady.py`.
 - **Output**: two panes. **Profiles**: the instants of `perfilProducao.tempo` and `perfilServico.tempo`
   from a sampling plan, rows of *From (s)* and *Every (s)*, so the rate can change over time (read back
   from the model, or 600 s proposed for a transient model without one); a preview of the instants and
@@ -242,11 +247,16 @@ results** (*Múltiplos resultados*), which takes folders and files to compare ca
 profiles** (*Perfis paramétricos*) (views that do not fit beside the tabs fold into a menu at the end), with
 **Refresh** and **Refresh automatically** (on by default: a transient run's results appear while it writes
 them). Trends keeps different variables per position; Profiles has a time slider marked on the timeline and
-a fixed scale over the whole run. Steady-state cases open on the summary, a table of every value in
-`resumoPermanente.dat`. A folder of hundreds of files opens in a fraction of a second (only each file's
-header is read). Compared cases pair a trend position by its file name, then its label, then its length
-(within half a metre); a case without it is named under the chart. `nan` values are gaps, a line cut by a
-run still writing is left out, and a trend point at a fractional length (whose header and data the engine
+a fixed scale over the whole run. The chart follows the slider while it moves (dragged or held with an arrow
+key), and the curves only take each instant's data: the axes, the legend and any zoom stay. Profiles and pT
+profiles read each profile file once and keep its numbers in memory until the file changes (1,000 instants of
+100 cells and ten variables: about a second, 12 MB): moving the slider reads nothing, and going back to the
+view, **Refresh** and a run writing on read only the files that are new or changed. Past 256 MB of numbers
+(about 800 MB of files), the instants shown longest ago are read again when shown. Steady-state cases open on
+the summary, a table of every value in `resumoPermanente.dat`. A folder of hundreds of trend files opens in a
+fraction of a second (only each file's header is read). Compared cases pair a trend position by its file
+name, then its label, then its length (within half a metre); a case without it is named under the chart.
+`nan` values are gaps, a line cut by a run still writing is left out, and a trend point at a fractional length (whose header and data the engine
 writes to two files, `TENDP-864.dat` and `TENDP-864.175.dat`) is read as one. Right-click a case for TPL/PPL output, written beside the input `.mr3`.
 
 **pT profiles** draws each line's pressure against its temperature (both at the cell centres, else both at

@@ -1,4 +1,5 @@
-"""Modelos › Permanente: XY beside the steady-state form; settings, fluids, flow model, boundary conditions.
+"""Modelos › Permanente: XY beside the steady-state form; geometry, selected settings, fluids, flow model,
+boundary conditions.
 
 Run: ``QT_QPA_PLATFORM=offscreen uv run pytest tests/test_ui_steady.py``
 """
@@ -21,6 +22,8 @@ from PySide6.QtCore import QSettings, QStandardPaths, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
+from marlim3_ui.core import i18n  # noqa: E402
+from marlim3_ui.core import steady as st  # noqa: E402
 from marlim3_ui.ui import theme  # noqa: E402
 from marlim3_ui.ui.main_window import MainWindow, windows  # noqa: E402
 from marlim3_ui.ui.services import Services, services  # noqa: E402
@@ -87,7 +90,11 @@ def test_permanente_holds_the_xy_and_gives_it_back(tab):
 
 
 def test_settings_and_fluids_write_the_model(tab):
-    s = tab.steady.settings
+    geo, s = tab.steady.geometry_settings, tab.steady.selected_settings
+    assert tab.steady.sections[:2] == (geo, s)  # the geometry apart from the selected settings
+    assert (geo.title.text(), s.title.text()) == (i18n.tr("steady.geometry"), i18n.tr("steady.selected"))
+    assert list(geo.fields) == [path for path, _kind in st.GEOMETRY] and "xProdInicio" in geo.fields
+    assert list(s.fields) == ["Avancado/acopColAnulPermForte", "Formacao/TempoProducao"]
     assert "(" in s.labels["Formacao/TempoProducao"].text()  # its unit, from the schema
     assert s.fields["Avancado/acopColAnulPermForte"].placeholderText() == "0"  # the default, greyed
     field = s.fields["Formacao/TempoProducao"]
@@ -95,16 +102,31 @@ def test_settings_and_fluids_write_the_model(tab):
     field.setModified(True)
     field.commit()
     assert _saved(tab)["initialConfig"]["formation"]["productionTime"] == 30  # English keys kept
-    assert s.fields["xProdInicio"].isVisibleTo(s)  # modoXY is on
-    s.fields["modoXY"].click()
+    assert geo.fields["xProdInicio"].isVisibleTo(geo)  # modoXY is on
+    assert geo.fields["xServInicio"].isVisibleTo(geo) == (_saved(tab)["initialConfig"].get("gasLine") is True)
+    geo.fields["modoXY"].click()
     assert _saved(tab)["initialConfig"]["xyMode"] is False
-    assert not s.fields["xProdInicio"].isVisibleTo(s)
+    assert not geo.fields["xProdInicio"].isVisibleTo(geo)
     f = tab.steady.fluids
     item = f.table.item(0, 2)  # RGO of fluid 0
     item.setText("120")
     assert _saved(tab)["productionFluid"][0]["gor"] == 120
     f.mode.buttons["table"].click()
     assert _saved(tab)["initialConfig"]["flashTableFluidModel"] is True
+
+
+def test_a_transient_model_is_told_most_settings_are_for_steady_runs_only(tab):
+    from marlim3_ui.core import run_mode as rm
+    steady = tab.steady
+    assert not steady.notice.isVisibleTo(steady)  # a steady-state model
+    assert tab.docs.set_values(rm.regime_changes(tab.docs.model, "transient"))
+    for _ in range(5):
+        QApplication.processEvents()
+    assert steady.notice.isVisibleTo(steady) and steady.notice_text.text() == i18n.tr("steady.transient")
+    assert i18n.catalogue("en")["steady.transient"] == ("This model runs in transient mode. Most of the settings "
+                                                        "below apply to steady-state runs only.")
+    steady.to_steady.click()
+    assert rm.regime(tab.docs.model) == "steady"
 
 
 def test_flow_model_drift_and_black_box(tab, monkeypatch):

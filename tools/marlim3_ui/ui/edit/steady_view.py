@@ -1,8 +1,9 @@
 """Modelos › Permanente: Tramo's XY and Ambiente beside a short form of what a steady-state run uses
 (rules in ``core/steady.py``), in place of Árvore and Edição.
 
-* **Configurações**: service line, XY mode and the line origins, the annulus–tubing coupling steps and
-  the production time.
+* **Geometria**: the service line, XY mode and the line origins (shown with XY mode; the service
+  line's while it is on).
+* **Configurações selecionadas**: the annulus–tubing coupling steps and the production time.
 * **Fluidos**: the fluid model (as in the command bar), the PVT file, the fluid type and the production
   fluids (API, RGO, gas density, BSW).
 * **Modelo de escoamento**: the drift model with one slip correlation for every flow pattern, or
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..live import Retranslatable, UnitAware
+from ...core import geometry
 from ...core import jsonpointer as jp
 from ...core import run_mode as rm
 from ...core import steady as st
@@ -139,17 +141,19 @@ class NumberField(QLineEdit):
         write(self.docs, st.set_changes(model, self.pointer, v))
 
 
-# ---------------------------------------------------------------- Configurações
+# ---------------------------------------------------------------- Geometria, Configurações selecionadas
 
 
 class SettingsSection(Retranslatable, Panel):
-    def __init__(self, docs, parent: QWidget | None = None):
-        super().__init__(tr("steady.settings"), parent)
-        self.docs = docs
+    """A form of ``configuracaoInicial`` keys, ``(path, kind)`` as in ``st.GEOMETRY`` and ``st.SELECTED``."""
+
+    def __init__(self, docs, title_key: str, settings: tuple[tuple[str, str], ...], parent: QWidget | None = None):
+        super().__init__(tr(title_key), parent)
+        self.docs, self.title_key, self.settings = docs, title_key, settings
         self.form = _form()
         self.labels: dict[str, QLabel] = {}
         self.fields: dict[str, QWidget] = {}
-        for path, kind in st.SETTINGS:
+        for path, kind in settings:
             pointer = st.setting_pointer(path)
             if kind == "bool":
                 box = QCheckBox()
@@ -170,23 +174,23 @@ class SettingsSection(Retranslatable, Panel):
             write(self.docs, st.set_changes(model, pointer, on))
 
     def refresh(self, model: dict[str, Any]) -> None:
-        service = st.value(model, st.setting_pointer("linhaGas")) is True
-        xy = st.value(model, st.setting_pointer("modoXY")) is True
-        for path, _kind in st.SETTINGS:
+        service = st.value(model, st.setting_pointer(st.SERVICE_LINE)) is True
+        xy = st.value(model, st.setting_pointer(st.XY_MODE)) is True
+        for path, _kind in self.settings:
             v = st.value(model, st.setting_pointer(path))
             field = self.fields[path]
             if isinstance(field, QCheckBox):
                 field.setChecked(v is True)
             elif isinstance(field, NumberField):
                 field.show_value(v)
-            needs_xy = path.endswith("Inicio")
-            visible = (not needs_xy or xy) and (not path.startswith(("xServ", "yServ")) or service)
+            line = next((ln for ln, keys in st.START.items() if path in keys), None)  # a line's origin
+            visible = line is None or (xy and (line == geometry.PRODUCTION or service))
             field.setVisible(visible)
             self.labels[path].setVisible(visible)
 
     def retranslate(self) -> None:
-        self.title.setText(tr("steady.settings"))
-        for path, _kind in st.SETTINGS:
+        self.title.setText(tr(self.title_key))
+        for path, _kind in self.settings:
             pointer = st.setting_pointer(path)
             unit = shown_unit(self.docs, pointer)
             text = tr("steady.s." + path.split("/")[-1])
@@ -664,11 +668,12 @@ class SteadyView(Retranslatable, UnitAware, LazyRefresh, QWidget):
         self.to_steady.clicked.connect(self.make_steady)
         nl.addWidget(self.notice_text, 1)
         nl.addWidget(self.to_steady)
-        self.settings = SettingsSection(docs)
+        self.geometry_settings = SettingsSection(docs, "steady.geometry", st.GEOMETRY)
+        self.selected_settings = SettingsSection(docs, "steady.selected", st.SELECTED)
         self.fluids = FluidSection(docs)
         self.flow = FlowModelSection(docs)
         self.boundary = BoundarySection(docs)
-        self.sections = (self.settings, self.fluids, self.flow, self.boundary)
+        self.sections = (self.geometry_settings, self.selected_settings, self.fluids, self.flow, self.boundary)
         form = QWidget()
         fl = QVBoxLayout(form)
         fl.setContentsMargins(0, 0, 4, 0)

@@ -57,6 +57,7 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
         self._views: dict[str, pg.ViewBox] = {}
         self._axes: list[pg.AxisItem] = []
         self._extra: list[pg.ViewBox] = []
+        self.generation = 0  # counts the clearings (``reset``): curves kept from before one are gone
         pi.getViewBox().sigResized.connect(self._sync)
         self.apply_theme()
 
@@ -85,12 +86,11 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
 
     def reset(self, x_label: str = "", x_unit: str = "") -> None:
         pi = self.getPlotItem()
+        self.generation += 1
         for vb in self._extra:
             for item in list(vb.addedItems):
                 vb.removeItem(item)
             pi.scene().removeItem(vb)
-            if getattr(vb, "menu", None) is not None:
-                vb.menu.deleteLater()  # pyqtgraph's menu of an extra axis: gone with the axis
         for ax in self._axes:
             pi.layout.removeItem(ax)
             pi.scene().removeItem(ax)
@@ -122,9 +122,7 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
             pi.setLabel("left", "", units=None)  # the unit set again below: its display unit follows the hint
             pi.setLabel("left", "", units=unit or None)
             return self._views[key]
-        vb = pg.ViewBox()
-        if getattr(vb, "menu", None) is not None:
-            vb.menu.setParent(self, vb.menu.windowFlags())  # never shown; owned by the chart
+        vb = pg.ViewBox(enableMenu=False)  # the chart has its own menu: pyqtgraph's (5 ms an axis) is never built
         ax = UnitAxis("right", "y")
         ax.owner = self
         ax.hint = hint  # Mscf/d for a gas rate, not STB/d
@@ -166,6 +164,16 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
             curve.setLogMode(False, True)
         return curve
 
+    def rename(self, curve: pg.PlotDataItem, name: str) -> None:
+        """Give ``curve`` another name, in the legend too."""
+        if curve.name() == name:
+            return
+        curve.opts["name"] = name
+        label = self.legend.getLabel(curve)
+        if label is not None:
+            label.setText(name)
+            self.legend.updateSize()
+
     def fix_y(self, ranges: dict[str, tuple[float, float]]) -> None:
         """Hold each unit's Y axis at ``ranges[unit]`` (min, max), padded a little, instead of fitting the
         curves shown. On a log axis only positive ranges can be held."""
@@ -190,3 +198,34 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
             vb.enableAutoRange()
         self.getPlotItem().getViewBox().enableAutoRange()
         self._sync()
+
+
+class KeptCurves:
+    """The curves a chart tab drew last, and what they were drawn for (``layout``: the charts, axes, colours,
+    dashes and markers of each curve, and whatever else changes the drawing).
+
+    When the next drawing has the same layout (only the instant moved, the usual case of a time slider), the
+    curves take the new data and names in place: the axes, the legend and the zoom stay, and nothing is built
+    again (10 curves on 7 axes: about a quarter of the time). Clearing a chart (``MultiAxisPlot.reset``)
+    forgets them.
+    """
+
+    def __init__(self, *plots: MultiAxisPlot):
+        self.plots = plots
+        self.layout: object = None
+        self.curves: list[tuple[MultiAxisPlot, pg.PlotDataItem]] = []
+        self.generations: tuple[int, ...] = ()
+
+    def same(self, layout: object) -> bool:
+        return (self.layout is not None and layout == self.layout
+                and tuple(p.generation for p in self.plots) == self.generations)
+
+    def keep(self, layout: object, curves: list[tuple[MultiAxisPlot, pg.PlotDataItem]]) -> None:
+        self.layout, self.curves = layout, curves
+        self.generations = tuple(p.generation for p in self.plots)
+
+    def update(self, data: list[tuple[object, object, str]]) -> None:
+        """``(xs, ys, name)`` per kept curve, in the order they were drawn."""
+        for (plot, curve), (xs, ys, name) in zip(self.curves, data):
+            curve.setData(xs, ys)
+            plot.rename(curve, name)

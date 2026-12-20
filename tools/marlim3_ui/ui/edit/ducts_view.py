@@ -1,5 +1,9 @@
 """Dutos: the ducts of the production line (or of the service line) as a table, beside Tramo's XY.
 
+A row over the table holds the start of the line shown (``xProdInicio``/``yProdInicio`` or
+``xServInicio``/``yServInicio``, editable with ``modoXY``, the only mode that reads them) and, on the
+service line, *Service line on* (``linhaGas``).
+
 The table is Edição's (``TablePanel``) on ``dutosProducao`` / ``dutosServico``, with two changes:
 
 * a read-only **length** column after the coordinates (``xCoor``/``yCoor``) or the angle: the length the
@@ -16,11 +20,12 @@ import json
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QSplitter, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QSplitter, QToolButton, QVBoxLayout, QWidget
 
-from ..live import Retranslatable
+from ..live import Retranslatable, UnitAware
 from ...core import geometry
 from ...core import jsonpointer as jp
+from ...core import steady as st
 from ...core import unit_system as us
 from ...core.i18n import tr
 from ...core.jsondoc import Node
@@ -30,6 +35,8 @@ from .. import icons
 from ..components.segmented import SegmentedControl
 from ..overview.table_view import PAGE_SIZE, Layout, TableModel, TablePanel, build_layout
 from ..theme import tokens
+from ..widgets import help_tooltip
+from .steady_view import NumberField, model_of, shown_unit, write
 
 LINES = {geometry.PRODUCTION: "dutosProducao", geometry.SERVICE: "dutosServico"}
 LENGTH = "\0length"  # the first key of the computed length column's path
@@ -263,8 +270,97 @@ class DuctsTable(TablePanel):
             self.open_table(node.pointer)  # an object inside a duct: Tabela, at that object
 
 
+class LineStart(Retranslatable, UnitAware, QWidget):
+    """The row over the table: *Service line on* (``linhaGas``, on the service line only) and the start of
+    the line shown, disabled unless the geometry comes from XY coordinates (``modoXY``)."""
+
+    def __init__(self, docs, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.docs = docs
+        self.line = geometry.PRODUCTION
+        self.labelled: object = None  # the schema the labels were written with (its units and help)
+        self.service = QCheckBox()
+        self.service.clicked.connect(self._service)
+        self.service_box = QWidget()  # the box and the gap after it, hidden together
+        sl = QHBoxLayout(self.service_box)
+        sl.setContentsMargins(0, 0, 16, 0)
+        sl.addWidget(self.service)
+        self.start_label = QLabel()
+        self.labels: dict[str, QLabel] = {}
+        self.fields: dict[str, NumberField] = {}
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        lay.addWidget(self.service_box)
+        lay.addWidget(self.start_label)
+        for keys in st.START.values():
+            for key in keys:
+                self.labels[key], self.fields[key] = QLabel(), NumberField(docs, st.setting_pointer(key))
+                self.fields[key].setMaximumWidth(120)
+                lay.addSpacing(6)
+                lay.addWidget(self.labels[key])
+                lay.addWidget(self.fields[key])
+        self.hint = QLabel(objectName="muted", wordWrap=True)  # wraps rather than widen a narrow window
+        lay.addSpacing(10)
+        lay.addWidget(self.hint, 1)
+        docs.changed.connect(self.refresh)
+        self.retranslate()
+        self.refresh()  # built when Dutos is first shown, the model already open
+
+    def set_line(self, line: str) -> None:
+        self.line = line
+        self.refresh()
+
+    def _service(self, on: bool) -> None:
+        model = model_of(self.docs)
+        if model is not None:
+            write(self.docs, st.set_changes(model, st.setting_pointer(st.SERVICE_LINE), on))
+
+    def refresh(self) -> None:
+        model = model_of(self.docs)
+        self.setEnabled(model is not None)
+        if model is None:
+            return
+        if self.docs.schema is not self.labelled:
+            self.retranslate()
+        xy = st.value(model, st.setting_pointer(st.XY_MODE)) is True
+        self.service.setChecked(st.value(model, st.setting_pointer(st.SERVICE_LINE)) is True)
+        self.service_box.setVisible(self.line == geometry.SERVICE)
+        for key, field in self.fields.items():
+            shown = key in st.START[self.line]
+            field.show_value(st.value(model, st.setting_pointer(key)))
+            for w in (field, self.labels[key]):
+                w.setVisible(shown)
+                w.setEnabled(xy)
+        self.start_label.setEnabled(xy)
+        self.hint.setVisible(not xy)
+
+    def apply_units(self) -> None:
+        self.labelled = None  # labels and values in the units now shown
+        self.refresh()
+
+    def retranslate(self) -> None:
+        self.labelled = self.docs.schema
+        pointer = st.setting_pointer(st.SERVICE_LINE)
+        self.service.setText(tr("ducts.serviceOn"))
+        self.service.setToolTip(help_tooltip(self.docs.help_for(pointer), pointer))
+        self.start_label.setText(tr("ducts.start"))
+        self.hint.setText(tr("ducts.start.xyOnly"))
+        for key, field in self.fields.items():
+            pointer = st.setting_pointer(key)
+            unit, axis = shown_unit(self.docs, pointer), key[0]  # x or y
+            self.labels[key].setText(f"{axis} ({unit})" if unit else axis)
+            help_ = self.docs.help_for(pointer)
+            tip = help_tooltip(help_, pointer)
+            self.labels[key].setToolTip(tip)
+            field.setToolTip(tip)
+            field.setAccessibleName(f"{tr('ducts.start')} {axis}")
+            field.setPlaceholderText(help_.default_text or "" if help_ is not None else "")  # its default, greyed
+
+
 class DuctsView(Retranslatable, QWidget):
-    """Dutos: the line switch and the expand button over the table │ ``slot`` (Tramo's XY, moved here)."""
+    """Dutos: the line switch and the expand button, the line's start (``LineStart``), then the table │
+    ``slot`` (Tramo's XY, moved here)."""
 
     def __init__(self, docs, open_table, parent: QWidget | None = None):
         super().__init__(parent)
@@ -294,6 +390,8 @@ class DuctsView(Retranslatable, QWidget):
         bar.addSpacing(12)
         bar.addWidget(self.note, 1)
         lay.addLayout(bar)
+        self.start = LineStart(docs)
+        lay.addWidget(self.start)
         self.table = DuctsTable(docs)
         self.table.open_table = open_table
         self.table.setMinimumWidth(320)
@@ -339,6 +437,7 @@ class DuctsView(Retranslatable, QWidget):
         if line != self.table.line:
             self.table.line = line
             self.lines.set_value(line)
+            self.start.set_line(line)
             self.table.refresh(keep_page=False)
             self._note()
 

@@ -10,7 +10,8 @@ import json
 from collections import OrderedDict
 import os
 import threading
-from typing import Any
+from collections.abc import Callable
+from typing import Any, NamedTuple
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QObject, Qt, QTimer, QUrl, Signal
@@ -29,7 +30,7 @@ from ..core import results_service as rs
 from ..core import unit_system as us
 from ..core.i18n import tr
 from . import icons, tasks
-from .charts import MultiAxisPlot, series_style
+from .charts import KeptCurves, MultiAxisPlot, series_style
 from .plotting import save_image_dialog
 from .run_controller import export_tplppl
 from ..app.services import services
@@ -330,8 +331,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         self.mode = "linked" if linked else "folders"
         self.svc = services()
         self.results = rs.ResultSet()
-        self.cache = rs.ProfileCache()
-        self.ranges = rs.ProfileRanges()  # Perfis › escala fixa: each file's span over the whole run
+        self.store = rs.ProfileStore()  # Perfis and Perfis pT: each profile file read once, kept until it changes
         self._auto_added: set[str] = set()
         self.defaulted_for: tuple = ()  # the cases the view was last chosen for (``_default_view``)
         lay = QVBoxLayout(self)
@@ -475,7 +475,6 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         self.svc.prefs.set(pref.RESULTS_RECENT, recent[:pref.MAX_RECENT])
         if not found and not missing and not quiet:
             self.svc.notice.emit(tr("results.noDat"))
-        self.cache.clear()
         self._render_cases()
 
     def show_folders(self, folders: list[Path]) -> None:
@@ -510,8 +509,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
             self.add_folders([Path(folder)])
 
     def refresh(self) -> None:
-        self.results.refresh()
-        self.cache.clear()  # "Atualizar" invalidates loaded profiles
+        self.results.refresh()  # the profiles read stay, unless their files changed (``rs.ProfileStore``)
         self._render_cases()
 
     def _tplppl(self) -> None:
@@ -528,6 +526,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         current = self.cases_list.currentItem().data(Qt.ItemDataRole.UserRole) if self.cases_list.currentItem() else None
         self.cases_list.clear()
         names = rs.case_names(self.results.cases)
+        self.store.retain(c.key for c in self.results.cases)  # the profiles of cases no longer here are forgotten
         for n, case in enumerate(self.results.cases):
             text = f"{names[rs.case_key(case)]}\n{case.path}\n{tr('results.files', count=len(case.files))}"
             item = QListWidgetItem(swatch(n), text)  # the case's colour on the charts when cases are compared
@@ -768,8 +767,6 @@ class _ModelLink(QObject):
             return
         self.folder = folder
         ws.results.cases = []  # another case replaces it (not a removal: nothing to keep out)
-        if force:
-            ws.cache.clear()  # otherwise kept: entries are keyed by file and time written, so going back is instant
         ws.cases_hint.setText("")
         if folder is not None:
             ws.folder_edit.setText(str(folder))
@@ -1614,6 +1611,83 @@ class TrendsView(_ChartTab):
 # ---------------------------------------------------------------- Perfis
 
 
+class SliderFollow:
+    """The chart follows a time slider while it moves: each move draws at once, unless a drawing is still being
+    read from the files; then the slider's latest position is drawn when that one is done (never one drawing for
+    every position passed, and never a wait for the slider to stop)."""
+
+    def __init__(self, draw: Callable[[], None]):
+        self._draw = draw
+        self.reading = 0  # the drawing (request number) being read, 0 when none
+        self.again = False
+
+    def moved(self) -> None:
+        if self.reading:
+            self.again = True
+        else:
+            self._draw()
+
+    def drawing(self, req: int, reading: bool) -> None:
+        """Drawing ``req`` starts at the slider's position; ``reading``: it reads files first (``done`` follows)."""
+        self.reading, self.again = (req if reading else 0), False
+
+    def done(self, req: int) -> None:
+        """Drawing ``req`` is on the chart (or failed): if the slider moved meanwhile, draw where it is now."""
+        if req != self.reading:
+            return
+        self.reading = 0
+        if self.again:
+            self.again = False
+            self._draw()
+
+
+class Pick(NamedTuple):
+    """What a profile chart shows of one case and line: the instant nearest the slider's, and its file."""
+
+    line: str
+    case: rs.CaseFolder
+    profiles: rs.ProfileSet
+    time: float
+    file: Path
+
+
+def profile_picks(sets: dict[str, list[tuple[rs.CaseFolder, rs.ProfileSet]]], wanted: float) -> list[Pick]:
+    """Per line and case, its own instant nearest ``wanted`` (no interpolation)."""
+    return [Pick(line, case, ps, t, ps.where[t]) for line, per_case in sets.items() for case, ps in per_case
+            if (t := ps.nearest(wanted)) is not None]
+
+
+def show_instants(view: Any, req: int, picks: list[Pick], show: Callable[[list[dat.Dataset]], None]) -> None:
+    """The instants of ``picks`` to ``show`` (``view``: a profile chart, its drawing ``req``): at once when their
+    files are in memory (``rs.ProfileStore``), else read in a worker, the slider following (``SliderFollow``)."""
+    store = view.page.store
+    ready = [store.peek(p.case, p.file, p.time) for p in picks]
+    if all(ds is not None for ds in ready):
+        view.follow.drawing(req, reading=False)
+        show(ready)
+        return
+    view.status.setText(tr("results.loading"))
+    view.follow.drawing(req, reading=True)
+
+    def work():
+        return [store.get(p.case, p.file, p.time) for p in picks]
+
+    def done(loaded) -> None:
+        if req != view._request or not alive(view):
+            return  # an older, slower answer never replaces the current selection (A32)
+        try:
+            show(loaded)
+        finally:
+            view.follow.done(req)
+
+    def failed(e: BaseException) -> None:
+        if req == view._request and alive(view):
+            view.status.setText(str(e))
+            view.follow.done(req)
+
+    tasks.run(work, done, failed, owner=view)
+
+
 class ProfilesView(_ChartTab):
     def __init__(self, page: ResultsWorkspace):
         super().__init__(page, legend_top=True)
@@ -1640,11 +1714,10 @@ class ProfilesView(_ChartTab):
         row.addWidget(self.slider, 1)
         row.addWidget(self.time_label)
         self.chart.layout().insertWidget(0, bar)
-        self._slider_timer = QTimer(self, singleShot=True, interval=150)
-        self._slider_timer.timeout.connect(self.draw)
+        self.follow = SliderFollow(self.draw)  # the chart moves with the slider
         self.slider.valueChanged.connect(self._slider_moved)
-        self.indexes: dict[str, list[tuple[rs.CaseFolder, dict[str, dat.ProfileIndex]]]] = {
-            line: [] for line in LINES}
+        self.kept = KeptCurves(self.plot, self.plot2)  # moving the instant only replaces the curves' data
+        self.indexes: dict[str, list[tuple[rs.CaseFolder, rs.ProfileSet]]] = {line: [] for line in LINES}
         self.times: list[float] = []
 
     def retranslate(self) -> None:
@@ -1661,24 +1734,23 @@ class ProfilesView(_ChartTab):
     def _slider_moved(self, _v: int) -> None:
         if self.times:
             self.time_label.setText(f"{self.times[self.slider.value()]:.1f} s")
-        self._slider_timer.start()
+        self.follow.moved()
 
     def reload(self) -> None:
         cases = self.page.results.selected()
         req = self.next_load()
+        store = self.page.store
         self.status.setText(tr("results.indexing") if cases else tr("results.noneSelected"))
 
-        def work():
-            # headers + instants of both lines, no body
-            return {line: [(c, rs.index_profiles(c.of("profile", line))) for c in cases] for line in LINES}
+        def work():  # every profile file of both lines, read once (again only when it changes)
+            return {line: [(c, store.profiles(c, line)) for c in cases] for line in LINES}
 
         def done(per_line) -> None:
             if req != self._load or not alive(self):
                 return
             self.indexes = per_line
             # One slider for both lines; each line then uses its own nearest instant.
-            times = sorted({i.time for line in LINES for _c, idx in per_line[line]
-                            for pi in idx.values() for i in pi.instants})
+            times = sorted({t for line in LINES for _c, ps in per_line[line] for t in ps.times})
             current = self.times[self.slider.value()] if self.times else None
             self.times = times
             self.slider.blockSignals(True)
@@ -1689,12 +1761,9 @@ class ProfilesView(_ChartTab):
             self.time_label.setText(f"{times[self.slider.value()]:.1f} s" if times else "")
             for line in self.boxes:
                 cols: list[str] = []
-                for _c, idx in per_line[line]:
-                    for pi in idx.values():
-                        for c in pi.columns:
-                            if (not dat.is_time_column(c.name) and not dat.is_length_column(c.name)
-                                    and c.name not in cols):
-                                cols.append(c.name)
+                for _c, ps in per_line[line]:
+                    cols += [name for name in ps.columns if not dat.is_time_column(name)
+                             and not dat.is_length_column(name) and name not in cols]
                 self.fill_line(line, cols)
             self.status.setText("" if times else tr("results.noProfiles"))
             self.draw()
@@ -1704,6 +1773,7 @@ class ProfilesView(_ChartTab):
     def draw(self) -> None:
         req = self.next_request()
         if not self.times:
+            self.follow.drawing(req, reading=False)
             self.reset_plots()
             self.details.set_dataset(None)
             return
@@ -1712,40 +1782,18 @@ class ProfilesView(_ChartTab):
             self.page.timeline.canvas.set_cursor(wanted_time)  # the instant on the timeline
         wanted = {line: self.selected_variables(line) for line in self.enabled_lines()}
         comparing = any(len(self.indexes.get(line, [])) > 1 for line in wanted)
-        fixed = self.fixed_range.isChecked()
-        self.status.setText(tr("results.scanning") if fixed else tr("results.loading"))
-        indexes = {line: list(self.indexes.get(line, [])) for line in wanted}
-        ranges_of = self.page.ranges
+        fixed = self.fixed_range.isChecked()  # the spans of the whole run, read with the files
+        picks = profile_picks({line: self.indexes.get(line, []) for line in wanted}, wanted_time)
 
-        def work():
-            out = []
-            for line, per_case in indexes.items():
-                for case, idx in per_case:
-                    pairs = [(f, i.time) for f, pi in idx.items() for i in pi.instants]
-                    if not pairs:
-                        continue
-                    t = rs.nearest_instant(sorted({p[1] for p in pairs}), wanted_time)  # per case and line
-                    f = next(Path(p) for p, tt in pairs if tt == t)
-                    ranges: dict[str, tuple[float, float]] = {}
-                    if fixed:  # every instant of every file of the case and line
-                        for name in idx:
-                            for col, (lo, hi) in ranges_of.get(Path(name)).items():
-                                old = ranges.get(col)
-                                ranges[col] = (lo, hi) if old is None else (min(old[0], lo), max(old[1], hi))
-                    out.append((line, case, t, self.page.cache.get(f, t), ranges))  # only the requested instant
-            return out
-
-        def done(loaded) -> None:
-            if req != self._request or not alive(self):
-                return  # an older, slower answer never replaces the current selection (A32)
+        def show(datasets: list[dat.Dataset]) -> None:
+            loaded = [(p.line, p.case, p.time, ds, p.profiles.ranges if fixed else {}) for p, ds in zip(picks, datasets)]
             self._render(loaded, wanted_time, wanted, comparing)
 
-        tasks.run(work, done, lambda e: self.status.setText(str(e)), owner=self)
+        show_instants(self, req, picks, show)
 
     def _render(self, loaded, wanted_time, wanted, comparing) -> None:
-        self.reset_plots(tr("results.lengthAxis"), "m")
-        n = 0
         notes = []
+        curves: list[tuple[Any, ...]] = []  # chart, xs, ys, unit, name, colour, dash, marker
         held: dict[int, tuple[MultiAxisPlot, dict[str, tuple[float, float]]]] = {}  # per chart: unit -> range
         for line, case, t, ds, ranges in loaded:
             variables = wanted.get(line, [])
@@ -1776,23 +1824,32 @@ class ProfilesView(_ChartTab):
                     parts.append(tr("results.timeUsed", time=f"{t:.1f}", diff=f"{t - wanted_time:+.1f}"))
                 xs = [r[xi] for r in ds.rows]
                 ys = [r[yi] for r in ds.rows]
-                style = self.curve_style(n, case, k, comparing)  # past six series: dashes, then markers
-                plot.add_curve(xs, ys, ds.columns[yi].unit, self.curve_name(line, parts), style.color,
-                               dashed="dash" if dashed else style.dash, symbol=self.symbol() or style.symbol)
-                n += 1
+                style = self.curve_style(len(curves), case, k, comparing)  # past six series: dashes, then markers
+                unit = ds.columns[yi].unit
+                curves.append((plot, xs, ys, unit, self.curve_name(line, parts), style.color,
+                               "dash" if dashed else style.dash, self.symbol() or style.symbol))
                 if var in ranges:  # the whole run's span of this variable, on its unit's axis
                     units = held.setdefault(id(plot), (plot, {}))[1]
-                    unit = ds.columns[yi].unit
                     lo, hi = ranges[var]
                     old = units.get(unit)
                     units[unit] = (lo, hi) if old is None else (min(old[0], lo), max(old[1], hi))
-        self.finish_plots()
-        for plot, units in held.values():
-            plot.fix_y(units)
+        layout = (self.stacked(), tuple(self.enabled_lines()), tr("results.lengthAxis"),
+                  tuple((id(c[0]), MultiAxisPlot.axis_key(c[3], c[4]), *c[5:]) for c in curves),
+                  tuple((id(plot), tuple(sorted(units.items()))) for plot, units in held.values()))
+        if self.kept.same(layout):  # only the instant moved: the curves take its data
+            self.kept.update([(xs, ys, name) for _p, xs, ys, _u, name, *_look in curves])
+        else:
+            self.reset_plots(tr("results.lengthAxis"), "m")
+            drawn = [(plot, plot.add_curve(xs, ys, unit, name, color, dashed=dash, symbol=symbol))
+                     for plot, xs, ys, unit, name, color, dash, symbol in curves]
+            self.finish_plots()
+            for plot, units in held.values():
+                plot.fix_y(units)
+            self.kept.keep(layout, drawn)
         first = loaded[0][3] if loaded else None
         note = _job_note(Path(first.file).parent) if first else ""
         self.details.set_dataset(first, note)
-        self.status.setText("; ".join(notes) if notes else ("" if n else tr("results.nothingToPlot")))
+        self.status.setText("; ".join(notes) if notes else ("" if curves else tr("results.nothingToPlot")))
 
 
 # ---------------------------------------------------------------- Resumo permanente

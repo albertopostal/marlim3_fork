@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -107,17 +109,173 @@ def test_profile_index_and_instant_loading(tmp_path):  # A31
     assert results_service.nearest_instant([1.53, 3.25], 3.0) == 3.25
 
 
-def test_profile_cache_is_lru_of_eight(tmp_path):
-    cache = results_service.ProfileCache()
-    files = []
-    for i in range(10):
-        f = tmp_path / f"PERFISP-{i}.dat"
-        f.write_text(PROFILE)
-        files.append(f)
-        cache.get(f, 1.53)
-    assert len(cache) == 8
-    cache.clear()
-    assert len(cache) == 0
+ENGINE_HEAD = ("# Passo de tempo = 0 # Posicao ANM= 0 # data e hora 1/1/2026 # Versao 3.1 # arquivo = C:/x/caso.mr3\n"
+               " Comprimento (m) Fronteira F; Comprimento (m) Centro Volume C; Tempo (s) ; Pressao (bar) C;"
+               " Temperatura (C) C; id do duto; Elevacao (m) F; Elevacao (m) C;\n")
+
+
+def _engine_rows(t, cells=3, fmt="{:20.13g}"):
+    """Rows as the engine writes them: each value padded, then " ; "."""
+    def row(s):
+        values = (s * 10, s * 10 + 5, t, 150 - s / 7 + t / 3, 60.25 - s, 1, -s * 1.5, -s * 1.5 - 0.75)
+        return " ; ".join(fmt.format(v) for v in values) + " ; \n"
+
+    return "".join(row(s) for s in range(cells))
+
+
+PLAIN_PROFILES = {  # read at once (numpy)
+    "engine": ENGINE_HEAD + _engine_rows(10) + "\n",
+    "crlf": (ENGINE_HEAD + _engine_rows(10)).replace("\n", "\r\n"),
+    "several instants": ENGINE_HEAD + _engine_rows(0) + _engine_rows(1.5) + _engine_rows(3.25),
+    "a time again later": ENGINE_HEAD + _engine_rows(0) + _engine_rows(1) + _engine_rows(0),
+    "no last separator": PROFILE.replace(" ;\n", "\n"),
+    "exponents": ENGINE_HEAD + _engine_rows(1e5, fmt="{:.6e}") + "  \n\t\n",
+    "rows before the header": "1 ; 2 ;\n" + PROFILE,
+    "small": PROFILE,
+}
+CAREFUL_PROFILES = {  # read line by line, as before
+    "comma decimals": PROFILE.replace("1.53", "1,53"),
+    "fortran exponents": PROFILE.replace("120", "1.2D+02"),
+    "nan cell": PROFILE.replace("118", "nan"),
+    "nan time": PROFILE.replace("0 ; 50 ; 3.25", "0 ; 50 ; nan"),
+    "overflow": PROFILE.replace("121", "1e400"),
+    "cut last line": PROFILE[:-4],
+    "comment between rows": PROFILE.replace("100 ; 150 ; 1.53", "# x\n100 ; 150 ; 1.53"),
+    "short row": PROFILE.replace("100 ; 150 ; 1.53 ; 118 ;", "100 ; 1.53 ; 118 ;"),
+    "empty cell": PROFILE.replace("118 ;", " ;"),
+    "two numbers in a cell": PROFILE.replace("118", "11 8"),
+    "no time column": "# Tempo (s) = 7\nComprimento (m) F; Pressao (bar) C;\n0 ; 1 ;\n10 ; 2 ;\n",
+    "header only": ENGINE_HEAD,
+    "no header": "# x\n",
+    "accented header": PROFILE.replace("Pressao", "Pressão"),
+}
+
+
+def _same(a, b):
+    """Datasets, indexes and rows equal, NaN equal to NaN."""
+    return repr(a) == repr(b)
+
+
+@pytest.mark.parametrize("name", [*PLAIN_PROFILES, *CAREFUL_PROFILES])
+def test_profile_values_read_at_once_match_the_line_by_line_reading(tmp_path, monkeypatch, name):
+    plain = name in PLAIN_PROFILES
+    f = tmp_path / "PERFISP-1.dat"
+    f.write_bytes((PLAIN_PROFILES if plain else CAREFUL_PROFILES)[name].encode("utf-8"))
+    index = dat.index_profile_file(f)
+    times = [i.time for i in index.instants]
+    loaded = [dat.load_instant(f, t) for t in times]
+    ds = dat.read(f)
+    ranges = {}
+    for j, col in enumerate(ds.columns):  # what the fixed scale read before: every row, finite values
+        values = [r[j] for r in ds.rows if j < len(r) and math.isfinite(r[j])]
+        if values:
+            ranges[col.name] = (min(values), max(values))
+    if plain:  # the line-by-line reading is not used
+        monkeypatch.setattr(dat, "index_profile", lambda *a: pytest.fail("read line by line"))
+    pv = dat.read_profile_values(f)
+    assert _same(pv.index, index)
+    assert [_same(dat.instant_dataset(f, pv, t), want) for t, want in zip(times, loaded)] == [True] * len(times)
+    assert pv.ranges == ranges
+    monkeypatch.undo()
+    missing = dat.instant_dataset(f, pv, 99.0)
+    assert _same(missing, dat.load_instant(f, 99.0)) and missing.error and missing.partial
+    assert pv.nbytes == sum(len(r) for d in loaded for r in d.rows) * 8
+
+
+def test_profile_values_of_a_missing_file(tmp_path):
+    f = tmp_path / "PERFISP-1.dat"
+    pv = dat.read_profile_values(f)
+    assert pv.index.partial and pv.index.error and pv.values == [] and pv.ranges == {}
+    assert _same(dat.instant_dataset(f, pv, 0.0), dat.load_instant(f, 0.0))
+
+
+def _case(folder, *times, line="P"):
+    folder.mkdir(parents=True, exist_ok=True)
+    for t in times:
+        (folder / f"PERFIS{line}-{t}.dat").write_text(ENGINE_HEAD + _engine_rows(t))
+    return results_service.CaseFolder(folder, sorted(folder.iterdir(), key=lambda p: dat.natural_key(p.name)))
+
+
+def test_profile_store_reads_each_file_once_until_it_changes(tmp_path):
+    run = _case(tmp_path / "c", 0, 10, 20)
+    store = results_service.ProfileStore()
+    ps = store.profiles(run, "production")
+    assert ps.times == [0, 10, 20] and ps.where[10] == run.path / "PERFISP-10.dat" and store.reads == 3
+    assert ps.ranges["Pressao (bar) C"] == pytest.approx((150 - 2 / 7, 150 + 20 / 3))  # the whole run, every file
+    assert ps.nearest(14) == 10 and ps.nearest(15) == 10 and ps.nearest(16) == 20 and ps.nearest(-5) == 0
+    assert "Tempo (s)" in ps.columns and len(ps.columns) == 8
+    assert store.profiles(run, "production") is ps and store.reads == 3  # nothing changed: nothing read
+    assert store.profiles(run, "service").times == [] and store.reads == 3
+    f = run.path / "PERFISP-10.dat"
+    shown = store.peek(run, f, 10)  # in memory: no file read
+    assert _same(shown, dat.load_instant(f, 10)) and store.reads == 3
+    st = f.stat()
+    f.write_text(ENGINE_HEAD + _engine_rows(10, cells=4))
+    os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))  # a coarse clock: the same time, another size
+    (run.path / "PERFISP-30.dat").write_text(ENGINE_HEAD + _engine_rows(30))  # a run writing on
+    run.files.append(run.path / "PERFISP-30.dat")
+    ps = store.profiles(run, "production")
+    assert store.reads == 5 and ps.times == [0, 10, 20, 30]  # only the changed and the new file
+    assert len(store.peek(run, f, 10).rows) == 4
+    assert store.peek(run, f, 99) is not None and store.peek(run, f, 99).error  # not an instant of the file
+    store.retain([])
+    assert len(store) == 0 and store.memory_used == 0 and store.peek(run, f, 10) is None
+
+
+def test_profile_store_gives_back_memory_past_its_budget(tmp_path):
+    run = _case(tmp_path / "c", *range(6))
+    one = dat.read_profile_values(run.files[0]).nbytes
+    store = results_service.ProfileStore(memory=2 * one)
+    ps = store.profiles(run, "production")
+    assert ps.times == list(range(6)) and store.reads == 6 and store.memory_used == 2 * one
+    first = run.files[0]
+    assert store.peek(run, first, 0) is None  # given back: the files read last are kept
+    assert store.peek(run, run.files[5], 5) is not None
+    shown = store.get(run, first, 0)  # read again, and kept
+    assert _same(shown, dat.load_instant(first, 0)) and store.reads == 7
+    assert store.peek(run, first, 0) is not None and store.memory_used == 2 * one
+    assert store.peek(run, run.files[4], 4) is None  # the least recently used one gave its place
+    other = _case(tmp_path / "d", 0)
+    store.profiles(other, "production")
+    store.retain([other.key])  # the first run is no longer shown
+    assert len(store) == 1 and store.peek(run, run.files[5], 5) is None and store.memory_used == one
+    tiny = results_service.ProfileStore(memory=one // 2)  # not even one file fits: each instant is read when shown
+    tiny.profiles(run, "production")
+    assert tiny.memory_used == 0 and tiny.peek(run, first, 0) is None
+    assert _same(tiny.get(run, first, 0), shown) and tiny.memory_used == 0
+
+
+def test_two_views_asking_at_once_read_the_files_once(tmp_path, monkeypatch):
+    run = _case(tmp_path / "c", *range(6))
+    real = results_service._file_bytes
+    monkeypatch.setattr(results_service, "_file_bytes", lambda p: time.sleep(0.02) or real(p))
+    store = results_service.ProfileStore()
+    sets = []
+    views = [threading.Thread(target=lambda: sets.append(store.profiles(run, "production"))) for _ in range(2)]
+    for v in views:
+        v.start()
+    for v in views:
+        v.join()
+    assert store.reads == 6 and sets[0] is sets[1] and sets[0].times == list(range(6))
+
+
+def test_profile_store_reads_ahead_where_opening_files_is_slow(tmp_path, monkeypatch):
+    run = _case(tmp_path / "c", *range(12))
+    readers = []  # the thread opening each file
+    real = results_service._file_bytes
+
+    def slow(path):  # a network folder: each file takes 10 ms to open
+        readers.append(threading.current_thread())
+        time.sleep(0.01)
+        return real(path)
+
+    monkeypatch.setattr(results_service, "_file_bytes", slow)
+    store = results_service.ProfileStore()
+    ps = store.profiles(run, "production")
+    assert ps.times == list(range(12)) and store.reads == 12
+    here = threading.current_thread()
+    assert readers[:8] == [here] * 8 and here not in readers[8:]  # then read ahead by other threads
+    assert _same(store.peek(run, run.files[11], 11), dat.load_instant(run.files[11], 11))
 
 
 def test_result_set_accumulates_without_duplicates(tmp_path):  # A29
@@ -191,19 +349,6 @@ def test_cut_last_line_of_a_profile_is_not_data(tmp_path):
     idx = dat.index_profile_file(f)
     assert idx.partial and [i.time for i in idx.instants] == [0, 5] and idx.instants[1].rows == 1
     assert dat.load_instant(f, 5).rows == [[5, 0, 98.7]]
-
-
-def test_cache_keys_see_a_rewrite_with_the_same_time(tmp_path):
-    f = tmp_path / "PERFISP-1.dat"
-    f.write_text("Tempo (s);Comprimento (m);P (bar) F\n0;0;1;\n")
-    st = f.stat()
-    cache = results_service.ProfileCache()
-    assert cache.get(f, 0).rows == [[0, 0, 1]]
-    f.write_text("Tempo (s);Comprimento (m);P (bar) F\n0;0;12;\n")
-    import os
-
-    os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))  # a coarse clock: the same time, another size
-    assert cache.get(f, 0).rows == [[0, 0, 12]]
 
 
 def test_mixed_encodings_decode_line_by_line():

@@ -14,6 +14,7 @@ requires-python = ">=3.12"
 dependencies = [
     "pyside6>=6.8",
     "pyqtgraph>=0.13.7",
+    "numpy>=1.25",  # reading profiles (core/dat.py); pyqtgraph needs it too
     "jsonschema>=4.0.0",
 ]
 

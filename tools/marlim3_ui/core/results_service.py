@@ -9,18 +9,21 @@ from __future__ import annotations
 
 from typing import Any
 
-import math
+import bisect
 import os
 import threading
-from collections import OrderedDict
+import time
+from collections import OrderedDict, deque
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import dat
 from .results import find_dat_files
 
-PROFILE_CACHE_SIZE = 8
-PROFILE_INDEX_WORKERS = 4
+PROFILE_MEMORY = 256 * 2**20  # bytes of profile values kept (1,000 instants of 100 cells x 16 columns: 13 MB)
+PROFILE_READ_THREADS = 4  # where opening files is slow, the next ones are read ahead by these threads...
+PROFILE_READ_AHEAD = 8  # ...this many files ahead
 
 
 def _parametric(ident: dat.Identity) -> bool:
@@ -246,13 +249,6 @@ def file_stamp(path: Path) -> tuple[int, int]:
 # ---------------------------------------------------------------- profiles
 
 
-@dataclass
-class ProfileEntry:
-    index: dat.ProfileIndex
-    case: CaseFolder
-    mtime_ns: int
-
-
 def nearest_instant(times: list[float], wanted: float) -> float | None:
     """Closest real instant (no interpolation); ties go to the earlier time."""
     if not times:
@@ -260,73 +256,220 @@ def nearest_instant(times: list[float], wanted: float) -> float | None:
     return min(times, key=lambda t: (abs(t - wanted), t))
 
 
-class ProfileCache:
-    """LRU of loaded profile instants (at most eight); ``clear`` on refresh."""
-
-    def __init__(self, size: int = PROFILE_CACHE_SIZE):
-        self.size = size
-        self._data: OrderedDict[tuple[Any, ...], dat.Dataset] = OrderedDict()
-        self._lock = threading.Lock()
-
-    def get(self, path: Path, time: float) -> dat.Dataset:
-        key = (_key(path), file_stamp(path), time)
-        with self._lock:
-            if key in self._data:
-                self._data.move_to_end(key)
-                return self._data[key]
-        ds = dat.load_instant(path, time)
-        with self._lock:
-            self._data[key] = ds
-            self._data.move_to_end(key)
-            while len(self._data) > self.size:
-                self._data.popitem(last=False)
-        return ds
-
-    def clear(self) -> None:
-        with self._lock:
-            self._data.clear()
-
-    def __len__(self) -> int:
-        return len(self._data)
-
-
 def profile_ranges(path: Path) -> dict[str, tuple[float, float]]:
     """Minimum and maximum of each column of a PERFIS file over all its instants (the whole run)."""
-    ds = dat.read(path)
-    out: dict[str, tuple[float, float]] = {}
-    for j, col in enumerate(ds.columns):
-        values = [r[j] for r in ds.rows if j < len(r) and math.isfinite(r[j])]
-        if values:
-            out[col.name] = (min(values), max(values))
+    return dat.read_profile_values(path).ranges
+
+
+@dataclass
+class _Read:
+    """A profile file as last read: its stamp then (``file_stamp``), index and spans, and its numbers while they
+    are kept in memory (``ProfileStore``)."""
+
+    path: Path
+    stamp: tuple[int, int]
+    index: dat.ProfileIndex
+    ranges: dict[str, tuple[float, float]]
+    values: dat.ProfileValues | None
+
+
+@dataclass
+class ProfileSet:
+    """The profile files of one case and line, as ``ProfileStore.profiles`` last read them."""
+
+    indexes: dict[Path, dat.ProfileIndex] = field(default_factory=dict)
+    times: list[float] = field(default_factory=list)  # every instant, sorted
+    where: dict[float, Path] = field(default_factory=dict)  # each instant's first file
+    ranges: dict[str, tuple[float, float]] = field(default_factory=dict)  # each column's span over the whole run
+    columns: list[str] = field(default_factory=list)  # every column name, in the files' order
+
+    @classmethod
+    def of(cls, reads: list[_Read]) -> ProfileSet:
+        out = cls()
+        seen: set[str] = set()
+        for r in reads:
+            out.indexes[r.path] = r.index
+            for inst in r.index.instants:
+                out.where.setdefault(inst.time, r.path)
+            for col, (lo, hi) in r.ranges.items():
+                old = out.ranges.get(col)
+                out.ranges[col] = (lo, hi) if old is None else (min(old[0], lo), max(old[1], hi))
+            for c in r.index.columns:
+                if c.name not in seen:
+                    seen.add(c.name)
+                    out.columns.append(c.name)
+        out.times = sorted(out.where)
+        return out
+
+    def nearest(self, wanted: float) -> float | None:
+        """As ``nearest_instant`` over ``times``, found by halving."""
+        i = bisect.bisect_left(self.times, wanted)
+        return nearest_instant(self.times[max(0, i - 1): i + 1], wanted)
+
+
+def _file_bytes(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None  # read again where it is parsed, which tells why
+
+
+def _stamps(folder: Path) -> dict[str, tuple[int, int]]:
+    """``file_stamp`` of every file of ``folder``, from one listing."""
+    out: dict[str, tuple[int, int]] = {}
+    try:
+        with os.scandir(folder) as it:
+            for e in it:
+                try:
+                    st = e.stat()
+                except OSError:
+                    continue
+                out[e.name] = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        pass
     return out
 
 
-class ProfileRanges:
-    """``profile_ranges`` per file, read once (again when the file changes)."""
+class ProfileStore:
+    """The profile files of the cases shown, each read once (``dat.read_profile_values``) and kept until it
+    changes (its size or time): going back to a view, Atualizar and a run that writes more instants read only
+    the files that are new or changed. Files are known by their case and name: no path lookup per instant.
 
-    def __init__(self) -> None:
-        self._data: dict[tuple[Any, ...], dict[str, tuple[float, float]]] = {}
+    Every instant's numbers stay in memory up to ``memory`` bytes; past it, the files used least recently give
+    theirs back and are read again when shown. Thread-safe: the views read in workers."""
+
+    def __init__(self, memory: int = PROFILE_MEMORY):
+        self.memory = memory
+        self.reads = 0  # files read so far
+        self._files: dict[tuple[str, str], _Read] = {}
+        self._kept: OrderedDict[tuple[str, str], int] = OrderedDict()  # files with their numbers, oldest use first
+        self._used = 0
+        self._sets: dict[tuple[str, str], tuple[tuple[Any, ...], ProfileSet]] = {}
+        self._gates: dict[tuple[str, str], threading.Lock] = {}  # one reading of a case and line at a time
         self._lock = threading.Lock()
 
-    def get(self, path: Path) -> dict[str, tuple[float, float]]:
-        stamp = file_stamp(path)
-        if stamp[0] < 0:
-            return {}
-        key = (_key(path), stamp)
+    @staticmethod
+    def _key(case: CaseFolder, path: Path) -> tuple[str, str]:
+        return case.key, os.path.normcase(path.name)
+
+    def profiles(self, case: CaseFolder, line: str) -> ProfileSet:
+        """The case's profile files of ``line``, reading only those not read yet or changed since. A view asking
+        while another one reads them waits for that reading (instead of reading them too)."""
         with self._lock:
-            if key in self._data:
-                return self._data[key]
-        ranges = profile_ranges(path)
+            gate = self._gates.setdefault((case.key, line), threading.Lock())
+        with gate:
+            return self._profiles(case, line)
+
+    def _profiles(self, case: CaseFolder, line: str) -> ProfileSet:
+        stamps = _stamps(case.path)
+        wanted = [(f, self._key(case, f), stamps.get(f.name) or file_stamp(f)) for f in case.of("profile", line)]
+        signature = tuple((key[1], stamp) for _f, key, stamp in wanted)
         with self._lock:
-            self._data = {k: v for k, v in self._data.items() if k[0] != key[0]}  # older versions of the file
-            self._data[key] = ranges
-        return ranges
+            known = self._sets.get((case.key, line))
+            if known is not None and known[0] == signature:
+                return known[1]
+            stale = [(f, key, stamp) for f, key, stamp in wanted
+                     if key not in self._files or self._files[key].stamp != stamp]
+            self.reads += len(stale)
+        if stale:
+            for (f, key, stamp), pv in zip(stale, self._read([f for f, _k, _s in stale])):
+                with self._lock:
+                    self._drop(key)
+                    self._files[key] = read = _Read(f, stamp, pv.index, pv.ranges, pv)
+                    self._keep(key, read)
+        with self._lock:
+            ps = ProfileSet.of([self._files[key] for _f, key, _s in wanted if key in self._files])
+            self._sets[(case.key, line)] = (signature, ps)
+        return ps
 
+    def _read(self, files: list[Path]) -> Iterator[dat.ProfileValues]:
+        """``read_profile_values`` of each file, in order, one after another while opening them is fast. Where it
+        is slow (a network folder, an antivirus: even the quickest of the first files took a third of the time of
+        reading its numbers), other threads read the next files ahead; the numbers are still read here, one file
+        at a time (in threads they would only wait for one another: twice as slow)."""
+        from concurrent.futures import Future, ThreadPoolExecutor
 
-def index_profiles(files: list[Path]) -> dict[str, dat.ProfileIndex]:
-    """Index headers and instants with at most four parallel reads."""
-    from concurrent.futures import ThreadPoolExecutor
+        pool: ThreadPoolExecutor | None = None
+        ahead: deque[Future[bytes | None]] = deque()
+        opening: list[float] = []
+        parsing: list[float] = []
+        try:
+            for i, f in enumerate(files):
+                t0 = time.perf_counter()
+                data = ahead.popleft().result() if pool is not None else _file_bytes(f)
+                t1 = time.perf_counter()
+                pv = dat.read_profile_values(f) if data is None else dat.profile_values(f, data)
+                if pool is not None:
+                    if i + PROFILE_READ_AHEAD < len(files):
+                        ahead.append(pool.submit(_file_bytes, files[i + PROFILE_READ_AHEAD]))
+                elif len(opening) < PROFILE_READ_AHEAD:  # the quickest of a few: another thread's turn is no delay
+                    opening.append(t1 - t0)
+                    parsing.append(time.perf_counter() - t1)
+                    if len(opening) == PROFILE_READ_AHEAD and min(opening) > min(parsing) / 3 and i + 1 < len(files):
+                        pool = ThreadPoolExecutor(max_workers=PROFILE_READ_THREADS)
+                        ahead.extend(pool.submit(_file_bytes, g) for g in files[i + 1: i + 1 + PROFILE_READ_AHEAD])
+                yield pv
+        finally:
+            if pool is not None:
+                pool.shutdown(cancel_futures=True)
 
-    with ThreadPoolExecutor(max_workers=PROFILE_INDEX_WORKERS) as pool:
-        results = list(pool.map(dat.index_profile_file, files))
-    return {_key(f): r for f, r in zip(files, results)}
+    def peek(self, case: CaseFolder, path: Path, time: float) -> dat.Dataset | None:
+        """The instant ``time`` of a file read by ``profiles``, when its numbers are in memory (else None)."""
+        pv = self._values(self._key(case, path))
+        return None if pv is None else dat.instant_dataset(path, pv, time)
+
+    def get(self, case: CaseFolder, path: Path, time: float) -> dat.Dataset:
+        """The instant ``time`` of a file, read again when its numbers are not in memory."""
+        key = self._key(case, path)
+        pv = self._values(key)
+        if pv is None:
+            pv = dat.read_profile_values(path)
+            with self._lock:
+                self.reads += 1
+                read = self._files.get(key)
+                if read is not None and read.values is None:
+                    read.values = pv
+                    self._keep(key, read)
+        return dat.instant_dataset(path, pv, time)
+
+    def _values(self, key: tuple[str, str]) -> dat.ProfileValues | None:
+        with self._lock:
+            read = self._files.get(key)
+            if read is None or read.values is None:
+                return None
+            self._kept.move_to_end(key)
+            return read.values
+
+    def _keep(self, key: tuple[str, str], read: _Read) -> None:
+        """Count ``read``'s numbers in memory; past the budget, the files used least recently give theirs back."""
+        size = read.values.nbytes if read.values is not None else 0
+        if size > self.memory:
+            read.values = None
+            return
+        self._kept[key] = size
+        self._used += size
+        while self._used > self.memory:
+            old, n = self._kept.popitem(last=False)
+            self._used -= n
+            self._files[old].values = None
+
+    def _drop(self, key: tuple[str, str]) -> None:
+        self._files.pop(key, None)
+        self._used -= self._kept.pop(key, 0)
+
+    def retain(self, cases: Iterable[str]) -> None:
+        """Forget the files of every case but ``cases`` (case keys): they are no longer shown."""
+        keep = set(cases)
+        with self._lock:
+            for key in [k for k in self._files if k[0] not in keep]:
+                self._drop(key)
+            self._sets = {k: v for k, v in self._sets.items() if k[0] in keep}
+            self._gates = {k: v for k, v in self._gates.items() if k[0] in keep}
+
+    @property
+    def memory_used(self) -> int:
+        return self._used
+
+    def __len__(self) -> int:
+        """The files known (read at least once and not forgotten)."""
+        return len(self._files)

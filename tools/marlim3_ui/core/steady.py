@@ -4,8 +4,9 @@ Every pointer has Portuguese keys (``DocumentController.model``); the controller
 English document. Each ``*_changes`` function returns the (pointer, value) pairs for one
 ``set_values`` call (one undo step), and an empty list when nothing would change.
 
-* **Settings**: ``configuracaoInicial`` keys (``SETTINGS``), nested ones written with their object
-  when it is missing.
+* **Settings**: ``configuracaoInicial`` keys in two groups, the geometry (``GEOMETRY``: the service line,
+  XY mode and the line origins) and the selected settings (``SELECTED``), nested ones written with their
+  object when it is missing. ``START`` names each line's origin keys.
 * **Flow model**: ``configuracaoInicial.tipoModeloDrift``. With the drift model, one slip correlation
   for every flow pattern (``correlacoesPorArranjo``; only the options the three patterns share are
   offered). Without it, each production duct takes the vertical or the horizontal black-box
@@ -32,10 +33,19 @@ PATTERNS = ("estratificado", "bolhaGolfada", "anularChurn")
 SS_MODEL = "correlacaoMR2"
 PRODUCTION_DUCTS = "dutosProducao"
 
+SERVICE_LINE = "linhaGas"
+XY_MODE = "modoXY"
+# Each line's origin, (x, y) under configuracaoInicial: the start of its first duct with modoXY.
+START: dict[str, tuple[str, str]] = {
+    geometry.PRODUCTION: ("xProdInicio", "yProdInicio"),
+    geometry.SERVICE: ("xServInicio", "yServInicio"),
+}
 # (path under configuracaoInicial, kind)
-SETTINGS: tuple[tuple[str, str], ...] = (
-    ("linhaGas", "bool"), ("modoXY", "bool"),
-    ("xProdInicio", "number"), ("yProdInicio", "number"), ("xServInicio", "number"), ("yServInicio", "number"),
+GEOMETRY: tuple[tuple[str, str], ...] = (
+    (SERVICE_LINE, "bool"), (XY_MODE, "bool"),
+    *((key, "number") for line in START.values() for key in line),
+)
+SELECTED: tuple[tuple[str, str], ...] = (
     ("Avancado/acopColAnulPermForte", "int"), ("Formacao/TempoProducao", "number"),
 )
 

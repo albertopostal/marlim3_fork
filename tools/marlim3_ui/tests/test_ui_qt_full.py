@@ -430,14 +430,15 @@ def test_profiles_nearest_instant_and_stale_responses(window, tmp_path, qtbot, m
     page.tabs.setCurrentWidget(page.profiles)
     prof = page.profiles
     qtbot.waitUntil(lambda: prof.times == [1.5, 2.0, 3.25], timeout=5000)
-    real_get = page.cache.get
+    real_get = page.store.get
 
-    def slow_get(path, t):
+    def slow_get(case, path, t):
         if t == 1.5:
             time.sleep(0.6)  # the older request answers last
-        return real_get(path, t)
+        return real_get(case, path, t)
 
-    monkeypatch.setattr(page.cache, "get", slow_get)
+    monkeypatch.setattr(page.store, "peek", lambda *_a: None)  # as when the run is too large to keep in memory
+    monkeypatch.setattr(page.store, "get", slow_get)
     prof.slider.setValue(0)
     prof.draw()
     prof.slider.setValue(2)
