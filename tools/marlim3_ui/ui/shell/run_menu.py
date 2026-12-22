@@ -61,10 +61,10 @@ def fill_result_menu(menu: QMenu, window, runs) -> QMenu:
 
 
 def fill_run_menu(menu: QMenu, window) -> QMenu:
-    """Rodar's arrow: the other ways to run the current model."""
+    """Rodar's arrow: checking the current model, and the other ways to run it."""
     menu.clear()
     commands = window.commands
-    for command_id in ("model.run", "model.addToBatch", "model.tplppl", "model.openResults"):
+    for command_id in ("model.check", "model.run", "model.addToBatch", "model.tplppl", "model.openResults"):
         menu.addAction(commands.action(command_id))
     runs = window.runs
     if runs.tplppl_busy:

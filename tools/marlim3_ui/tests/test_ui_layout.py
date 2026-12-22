@@ -54,26 +54,54 @@ def _settle(qtbot):
     qtbot.wait(20)
 
 
-def test_tramo_content_starts_within_150_px_at_900_px(window, qtbot):
+def test_tramo_content_starts_within_190_px_at_900_px(window, qtbot):
     tab = window.open_path(DEMO)
     _settle(qtbot)
     assert window.height() == 900
     top = tab.overview.split.mapTo(window, QPoint(0, 0)).y()
-    assert top <= 150, f"Tramo content starts at {top} px"
+    assert top <= 190, f"Tramo content starts at {top} px"
 
 
-def test_the_view_switcher_sits_in_the_tab_strip_and_follows_the_tab(window, qtbot, tmp_path):
+def test_the_open_models_have_a_line_of_their_own_over_the_view_switcher(window, qtbot, tmp_path):
     other = tmp_path / "b.mr3"
     other.write_bytes(DEMO.read_bytes())
     a = window.open_path(DEMO)
     b = window.open_path(other)
-    corner = window.documents.corner
-    assert corner.isAncestorOf(b.view_bar) and not corner.isAncestorOf(a.view_bar)
+    _settle(qtbot)
+
+    def top(w) -> int:
+        return w.mapTo(window, QPoint(0, 0)).y()
+
+    bar = window.documents.bar
+    assert b.view_bar.isVisible() and not a.view_bar.isVisible()
+    assert top(b.view_bar) >= top(bar) + bar.height()
+    models = (top(bar), bar.height())
+    window.show_page("simulation")  # the same line, at the same place, on the other pages
+    _settle(qtbot)
+    assert (top(window.case_strip), window.case_strip.height()) == models
+    window.show_page("models")
     window.documents.setCurrentWidget(a)
-    assert corner.isAncestorOf(a.view_bar) and b.isAncestorOf(b.view_bar) and b.view_bar.isHidden()
+    assert a.view_bar.isVisible() and not b.view_bar.isVisible()
     moved = window.detach_tab(a)  # the switcher goes with its tab
-    assert moved.documents.corner.isAncestorOf(a.view_bar)
-    assert corner.isAncestorOf(b.view_bar)
+    assert moved.isAncestorOf(a.view_bar) and a.view_bar.isVisible() and b.view_bar.isVisible()
+
+
+def test_the_views_that_do_not_fit_the_row_fold_into_its_menu(window, qtbot):
+    tab = window.open_path(DEMO)
+    window.resize(1480, 900)
+    _settle(qtbot)
+    assert not tab.view_bar.folded
+    window.resize(1024, 700)
+    _settle(qtbot)
+    assert tab.view_bar.folded and tab.view_bar.overflow_btn.isVisible()
+    tab.show_view(tab.view_bar.folded[-1])  # the view shown always has its button
+    assert tab.view_buttons[tab.current_view()].isVisible()
+    window.resize(1480, 900)
+    _settle(qtbot)
+    assert not tab.view_bar.folded
+    tab.view_buttons["text"].setText("x" * 60)  # longer names (another language, a larger font) fold too
+    _settle(qtbot)
+    assert tab.view_bar.folded
 
 
 def test_the_run_controls_and_the_path_are_in_the_command_bar(window, qtbot):

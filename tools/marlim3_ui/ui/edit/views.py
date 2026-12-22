@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import html
 import math
-from dataclasses import replace
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QBrush, QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -13,11 +12,14 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ..live import Retranslatable
-from ...core import geometry, model_checks
+from ..live import Retranslatable, UnitAware
+from ...core import geometry
 from ...core import jsonpointer as jp
 from ...core import summary as summary_mod
+from ...core import unit_system as us
+from ...core import units
 from ...core.i18n import tr
+from ...core.jobs.plan import FILES
 from ...core.thermal import active_materials, format_sig3, section_thermal
 from ..design import charts as chart_design
 from ..theme import tokens
@@ -82,8 +84,8 @@ def _profile(xs: list[float], ys: list[float]) -> list[tuple[float, float]]:
 
 class SummaryView(LazyRefresh, QScrollArea):
     """Resumo as cards: the model (system, regime, fluid, service line), then one card per line with its
-    length, cells (links to the extreme ducts), its equipment by position (links to each one's input) and an
-    elevation sparkline."""
+    length and volume (in all, and of the well and the line, or the line and the annulus), cells (links to the
+    extreme ducts), its equipment by position (links to each one's input) and an elevation sparkline."""
 
     def __init__(self, controller, open_table, parent: QWidget | None = None):
         super().__init__(parent)
@@ -115,7 +117,7 @@ class SummaryView(LazyRefresh, QScrollArea):
         form = QFormLayout()
         form.setHorizontalSpacing(24)
         for key, value in rows:
-            v = QLabel(value, textFormat=Qt.TextFormat.RichText,
+            v = QLabel(value, textFormat=Qt.TextFormat.RichText, wordWrap=True,
                        textInteractionFlags=Qt.TextInteractionFlag.TextBrowserInteraction)
             v.linkActivated.connect(lambda ptr: self.open_table(ptr))
             form.addRow(QLabel(key, objectName="muted"), v)
@@ -123,6 +125,22 @@ class SummaryView(LazyRefresh, QScrollArea):
         if extra is not None:
             lay.addWidget(extra)
         self.cards.addWidget(frame)
+
+    @staticmethod
+    def _wellhead_note(head: summary_mod.Wellhead | None) -> list[tuple[str, str]]:
+        """A row when the line is not split at its wellhead valve, or that valve is far from the well's ducts."""
+        if head is None or (head.at is not None and not head.far):
+            return []
+        well = summary_mod.format_length(head.environment)
+        if head.at is None:
+            text = tr("summary.noValve" if head.environment is None else "summary.noValve.byEnvironment",
+                      valve=head.valve, well=well)
+            return [(tr("summary.wellhead"), html.escape(text))]
+        text = tr("summary.valveFar.end" if head.well_first else "summary.valveFar.start", valve=head.valve,
+                  at=summary_mod.format_length(head.at), well=well, distance=summary_mod.format_length(head.distance))
+        color = tokens().warning
+        return [(tr("summary.wellhead"),
+                 f"<a href='{html.escape(head.pointer or '')}' style='color:{color}'>⚠ {html.escape(text)}</a>")]
 
     def refresh(self) -> None:
         self._clear()
@@ -153,7 +171,9 @@ class SummaryView(LazyRefresh, QScrollArea):
         for ln in s.lines:
             name = tr("xy.production") if ln.line == geometry.PRODUCTION else tr("xy.service")
             cells = [
-                (tr("summary.length"), f"{summary_mod.format_length(ln.total_length)} m"),
+                (tr("summary.length"), summary_mod.format_size(ln.total_length, ln.total_volume)),
+                *((tr(part.key), summary_mod.format_size(part.length, part.volume)) for part in ln.stretches),
+                *self._wellhead_note(ln.wellhead),
                 (tr("summary.cells"), f"{ln.cell_count:,}".replace(",", "\u202f")),
                 (tr("summary.minCell"), link(ln.min_pointer, f"{summary_mod.format_length(ln.min_cell)} m")),
                 (tr("summary.maxCell"), link(ln.max_pointer, f"{summary_mod.format_length(ln.max_cell)} m")),
@@ -233,21 +253,33 @@ class SectionDrawing(QWidget):
             y += row
 
 
-class SectionsView(Retranslatable, LazyRefresh, QSplitter):
-    """Concentric layers + properties (id, label, ID, computed OD, roughness, layers, U, TEC).
+def _thickness(metres: float) -> str:
+    """A layer's thickness: in the unit chosen for diameters, else in mm (a few hundredths of a metre)."""
+    system = us.current()
+    unit = system.display_unit("m", "espessura")
+    shown = metres * 1000 if unit is None else system.to_display(metres, "m", "espessura")
+    return f"{shown:.3g} {units.label(unit or 'mm')}"
+
+
+class SectionsView(Retranslatable, UnitAware, LazyRefresh, QSplitter):
+    """Concentric layers + properties (id, label, ID, computed OD, roughness, layers, U, TEC), in the units shown.
 
     A click on a row draws that section; the table button at the start of the
     row (or a double click / Enter) opens the section in Tabela.
     """
 
     NARROW_PX = 900
+    # column -> its engine unit, and the key that says what it measures
+    COLUMNS: tuple[tuple[str, str, str], ...] = (
+        ("id", "", ""), ("label", "", ""), ("id_inner", "m", "diametroInterno"), ("od", "m", "diametroExterno"),
+        ("roughness", "m", "rugosidade"), ("layers", "", ""), ("u", "W/(m2.K)", ""), ("tec", "W/(m.K)", ""))
 
     def __init__(self, controller, open_table, parent: QWidget | None = None):
         super().__init__(Qt.Orientation.Horizontal, parent)
         self.controller = controller
         self.open_table = open_table
         self.drawing = SectionDrawing()
-        self.table = QTableWidget(0, 9)
+        self.table = QTableWidget(0, 1 + len(self.COLUMNS))  # first column: the "open in Tabela" button
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -276,6 +308,9 @@ class SectionsView(Retranslatable, LazyRefresh, QSplitter):
     def retranslate(self) -> None:
         self.refresh()
 
+    def apply_units(self) -> None:
+        self.request_refresh()
+
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         # the summary goes below on narrow screens
@@ -284,12 +319,11 @@ class SectionsView(Retranslatable, LazyRefresh, QSplitter):
             self.setOrientation(want)
 
     def refresh(self) -> None:
-        keys = ("sections.col.id", "sections.col.label", "sections.col.id_inner", "sections.col.od",
-                "sections.col.roughness", "sections.col.layers", "sections.col.u", "sections.col.tec")
-        headers = [""] + [tr(k) for k in keys]  # first column: the "open in Tabela" button
-        self.table.setHorizontalHeaderLabels(headers)
+        self.table.setHorizontalHeaderLabels(
+            [""] + [us.titled(tr("sections.col." + key), unit, hint) for key, unit, hint in self.COLUMNS])
         self.table.horizontalHeader().resizeSection(0, 36)  # the "open in Tabela" button
         value = _usable(self.controller)
+        current = max(self.table.currentRow(), 0)
         self._data = []
         self.table.setRowCount(0)
         if value is None:
@@ -305,14 +339,15 @@ class SectionsView(Retranslatable, LazyRefresh, QSplitter):
             diags += th.diagnostics
         self.table.setRowCount(len(self._data))
 
-        def fmt(v):
-            return "—" if v is None else (f"{v:.6g}" if isinstance(v, float) else str(v))
+        def fmt(v, unit, hint):
+            if v is None:
+                return "—"
+            v = us.display_value(v, unit, hint)
+            return format_sig3(v) if unit.startswith("W") else f"{v:.6g}" if isinstance(v, float) else str(v)
 
         for r, th in enumerate(self._data):
-            cells = [fmt(th.id), th.label, fmt(th.inner_diameter), fmt(th.outer_diameter), fmt(th.roughness),
-                     str(th.layer_count), format_sig3(th.U) if th.U is not None else "—",
-                     format_sig3(th.TEC) if th.TEC is not None else "—"]
-            for c, text in enumerate([""] + cells):
+            values = (th.id, th.label, th.inner_diameter, th.outer_diameter, th.roughness, th.layer_count, th.U, th.TEC)
+            for c, text in enumerate([""] + [fmt(v, unit, hint) for v, (_k, unit, hint) in zip(values, self.COLUMNS)]):
                 item = QTableWidgetItem(text)
                 item.setData(Qt.ItemDataRole.UserRole, th.pointer)
                 if th.diagnostics:
@@ -321,8 +356,9 @@ class SectionsView(Retranslatable, LazyRefresh, QSplitter):
             self.table.setCellWidget(r, 0, self._open_button(th.pointer))
         self.diag.set_message("warning", "\n".join(f"{jp.display(d.pointer)}: {d.message}" for d in diags[:20]))
         if self._data:
-            self.table.selectRow(0)
-            self._draw(0)
+            row = min(current, len(self._data) - 1)
+            self.table.selectRow(row)
+            self._draw(row)
 
     def _draw(self, row: int) -> None:
         if not 0 <= row < len(self._data):
@@ -345,7 +381,7 @@ class SectionsView(Retranslatable, LazyRefresh, QSplitter):
             parts = [str(layer.get("rotulo") or tr("sections.layer", n=i))]
             if names.get(layer.get("idMaterial")):
                 parts.append(str(names[layer.get("idMaterial")]))
-            parts.append(f"{(radii[i] - radii[i - 1]) * 1000:.3g} mm")
+            parts.append(_thickness(radii[i] - radii[i - 1]))
             out.append(" · ".join(parts))
         return out
 
@@ -371,7 +407,7 @@ class SectionsView(Retranslatable, LazyRefresh, QSplitter):
 
 
 class ProblemsView(Retranslatable, QTreeWidget):
-    """Syntax, schema and geometry problems; a click goes to the path in Text."""
+    """What is wrong with the model (``controller.problems``); a click goes to the path in Texto."""
 
     def __init__(self, controller, goto, parent: QWidget | None = None):
         super().__init__(parent)
@@ -386,6 +422,7 @@ class ProblemsView(Retranslatable, QTreeWidget):
         self.itemActivated.connect(self._go)
         self.itemClicked.connect(self._go)
         self.count = 0
+        self.missing_files = False  # a file the model names is missing or cannot be read
         self.tools = TableTools(self, "problems")
         controller.changed.connect(self.refresh)
         self.refresh()
@@ -394,19 +431,7 @@ class ProblemsView(Retranslatable, QTreeWidget):
         self.refresh()
 
     def issues(self):
-        doc = self.controller.doc
-        if doc is None:
-            return []
-        schema_issues, geometry_issues = [], []
-        if doc.visual_ok:
-            schema_issues = controller_mod.schema_issues(self.controller)
-            model = self.controller.model
-            if isinstance(model, dict):  # English documents too, their pointers mapped back to their keys
-                prod = geometry.build_line(model, geometry.PRODUCTION)
-                serv = geometry.build_line(model, geometry.SERVICE)
-                geometry_issues = [replace(i, pointer=self.controller.doc_pointer(i.pointer))
-                                   for i in prod.diagnostics + serv.diagnostics + model_checks.check(model)]
-        return summary_mod.problems(doc.parsed, schema_issues, geometry_issues)
+        return controller_mod.problems(self.controller)
 
     def refresh(self) -> None:
         self.setHeaderLabels([tr("problems.col.severity"), tr("problems.col.source"), tr("problems.col.path"),
@@ -414,6 +439,7 @@ class ProblemsView(Retranslatable, QTreeWidget):
         self.clear()
         issues = self.issues()
         self.count = len(issues)
+        self.missing_files = any(i.source == FILES for i in issues)
         for issue in issues[:2000]:
             item = QTreeWidgetItem([
                 tr("problems.sev." + issue.severity),

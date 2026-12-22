@@ -5,6 +5,8 @@
 3. Show blocking errors; schema warnings never block.
 4. One confirmation lists every destination whose results would be replaced.
 5. Queue the jobs; the job service applies the parallelism limit.
+
+What keeps a case from starting is told until it is put right (``app/blocked_runs.py``).
 """
 
 from __future__ import annotations
@@ -19,9 +21,10 @@ from ..core import schema as schema_mod
 from ..core.i18n import tr
 from ..core.jsondoc import parse
 from ..core.settings import Engine
+from ..app.blocked_runs import RUN
 from ..app.context import context
 from . import tasks
-from ..app.services import services
+from ..app.services import INPUT, SETTINGS, services
 
 
 def _same(a: Path, b: Path) -> bool:
@@ -57,13 +60,15 @@ def launch(window: QWidget, inputs: list[Path], engines: list[Engine],
            on_finished: Callable[[list], None] | None = None) -> bool:
     svc = services()
     inputs = [Path(p).resolve() for p in inputs]
+    if inputs and engines and not _save_dirty(window, inputs):
+        return False
+    svc.blocked.clear()  # what the last run left out is asked again, or no longer wanted
+    svc.settled.emit(INPUT, "")  # the case is there now; its results will be
     if not inputs:
-        svc.error.emit(tr("run.err.noInputs"))
+        svc.problem.emit(RUN, tr("run.err.noInputs"))
         return False
     if not engines:
-        svc.error.emit(tr("bar.run.noEngine"))
-        return False
-    if not _save_dirty(window, inputs):
+        svc.problem.emit(SETTINGS, tr("bar.run.noEngine"))
         return False
     setting = svc.settings.outputDirectory
     count = len(engines)
@@ -81,12 +86,7 @@ def launch(window: QWidget, inputs: list[Path], engines: list[Engine],
         bad = [p for p in plans if not p.ok]
         good = [p for p in plans if p.ok]
         if bad:
-            lines = []
-            for p in bad[:10]:
-                name = p.case.input.name if p.case else "?"
-                engine = p.engine.name if p.engine else "?"
-                lines.append(f"• {name} · {engine}: " + "; ".join(p.errors[:3]))
-            svc.error.emit(tr("run.err.blocked", count=len(bad)) + "\n" + "\n".join(lines))
+            svc.blocked.tell(bad, count)
         replace = [p for p in good if p.needs_confirmation]
         confirmed = set()
         if replace and not svc.settings.confirmReplace:  # off by default (Preferências › Execução)
@@ -101,12 +101,17 @@ def launch(window: QWidget, inputs: list[Path], engines: list[Engine],
                 confirmed = {id(p) for p in replace}
             else:
                 good = [p for p in good if not p.needs_confirmation]
-        started = []
+        started, refused = [], []
         for p in good:
             try:
                 started.append(svc.jobs.start(p, replace_confirmed=id(p) in confirmed))
+            except jobs_mod.RunError as e:  # its folder was taken by a case started just now
+                p.errors.append(str(e))
+                refused.append(p)
             except Exception as e:  # noqa: BLE001 - shown to the user
-                svc.error.emit(f"{p.case.input.name}: {e}")
+                svc.problem.emit(RUN, f"{p.case.input.name}: {e}")
+        if refused:
+            svc.blocked.tell(bad + refused, count)
         if started:
             warn = sum(len(p.warnings) for p in good)
             note = tr("run.queued", count=len(started))
@@ -117,7 +122,7 @@ def launch(window: QWidget, inputs: list[Path], engines: list[Engine],
             on_finished(started)
 
     def failed(e: BaseException) -> None:
-        svc.error.emit(str(e))
+        svc.problem.emit(RUN, str(e))
         if on_finished:
             on_finished([])
 

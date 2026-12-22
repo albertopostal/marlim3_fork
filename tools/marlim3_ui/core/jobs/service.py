@@ -238,15 +238,17 @@ class JobService:
     # ---- plan
 
     def plan(self, input_file: Path, engine: Engine | None, output_setting: str, schema: SchemaIndex | None = None,
-             engine_count: int = 1, check: EngineCheck | None = None) -> RunPlan:
+             engine_count: int = 1, check: EngineCheck | None = None, data: bytes | None = None) -> RunPlan:
+        """What running ``input_file`` would do, and what keeps it from starting (``errors``); nothing is
+        changed. ``data`` stands for the file's content (``prepare_case``)."""
         input_file = Path(input_file).resolve()
         check = check or check_engine(engine)
         output = (destination(input_file, engine.id, engine_count, output_setting) if engine
                   else output_base(input_file, output_setting))
-        plan = RunPlan(None, engine, output, engine_version=check.version)
+        plan = RunPlan(None, engine, output, engine_version=check.version, input=input_file)
         if not check.ok:
             plan.errors.append(check.message)
-        case, errors = prepare_case(input_file, schema)
+        case, errors = prepare_case(input_file, schema, data)
         plan.errors.extend(errors)
         plan.case = case
         if case:

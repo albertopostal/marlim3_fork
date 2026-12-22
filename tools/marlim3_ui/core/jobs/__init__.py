@@ -33,7 +33,7 @@ from __future__ import annotations
 from .common import IS_WINDOWS, STOP_GRACE_SECONDS, RunError, overlaps, path_key, sha256_file, write_json_atomic
 from .history import Job, _Tail
 from .plan import AP_DEFAULT, DEPENDENCY_KEYS, Dependency, PreparedCase, RunPlan, collect_dependencies, destination, \
-    prepare_case, schema_warnings
+    file_issues, prepare_case, schema_warnings
 from .process import EngineCheck, check_engine, check_wsl_engine, terminate, wsl_wrapper
 from .service import JobService
 from .staging import RESULT_RE, Inventory, inventory, rewrite_references
@@ -41,7 +41,7 @@ from .staging import RESULT_RE, Inventory, inventory, rewrite_references
 __all__ = [
     "AP_DEFAULT", "DEPENDENCY_KEYS", "IS_WINDOWS", "RESULT_RE", "STOP_GRACE_SECONDS", "Dependency", "EngineCheck",
     "Inventory", "Job", "JobService", "PreparedCase", "RunError", "RunPlan", "_Tail", "check_engine",
-    "check_wsl_engine", "collect_dependencies", "destination", "inventory", "overlaps", "path_key",
+    "check_wsl_engine", "collect_dependencies", "destination", "file_issues", "inventory", "overlaps", "path_key",
     "prepare_case", "rewrite_references", "schema_warnings", "sha256_file", "terminate", "write_json_atomic",
     "wsl_wrapper",
 ]

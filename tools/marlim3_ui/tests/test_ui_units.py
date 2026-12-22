@@ -185,3 +185,62 @@ def test_charts_export_source_values_on_log_axes_and_keep_differences_and_gas_ap
     finally:
         us.set_current(us.UnitSystem())
         install(AppContext())
+
+
+def test_the_case_generator_works_in_the_units_chosen_and_writes_the_engines(
+        window, model, prefs, qtbot):  # noqa: F811 - pytest fixtures
+    from marlim3_ui.app.services import services
+
+    window.open_path(model)
+    window.show_page("generator")
+    gen = window.generator.cases
+    gen.grid.setCurrentCell(0, 0)
+    gen.path.setEditText("/separador/pressao/0")
+    gen._path_edited()
+    header = gen.grid.horizontalHeaderItem
+    assert header(0).text() == "1. pressao (kgf/cm2)" and gen.cells(0)[0] == "10"
+    unit_prefs.choose(prefs, us.UnitSystem(us.FIELD))
+    assert header(0).text() == "1. pressao (psi)" and gen.cells(0)[0] == "142.233433075"
+    gen.set_cell(1, 0, "200:600:200")  # down the rows, as the sequence filler does
+    assert gen.cells(0) == ["142.233433075", "200", "400", "600", ""]
+    gen.set_cell(1, 0, "150::300::2")  # in place of 200; the others move down
+    assert gen.cells(0) == ["142.233433075", "150", "300", "400", "600"] and gen.n_rows.value() == 5
+    errors = []
+    services().problem.connect(lambda _about, message: errors.append(message))
+    gen.set_cell(4, 0, "1:2:-1")  # a wrong series stays as typed, and says why
+    assert gen.cells(0)[4] == "1:2:-1" and "1:2:-1" in errors[0]
+    gen.set_cell(4, 0, "50 bar")
+    gen.template.setText("p%v1")
+    gen.update_preview()
+    texts = [gen.preview.item(i).text() for i in range(gen.preview.count())]
+    assert texts[2] == "3. p300.mr3\n    pressao=300 psi" and texts[4].endswith("pressao=50 bar")
+    gen.save_config()
+    saved = json.loads((model.parent / f"estudo_{model.stem}.json").read_text(encoding="utf-8"))
+    assert saved["columns"][0]["values"][0] == 10  # the engine's, to the digit
+    assert saved["columns"][0]["values"][2] == pytest.approx(300 * 0.0703069579)
+    gen.generate()
+    qtbot.waitUntil(lambda: not services().tool_busy("study"), timeout=10000)
+    case = json.loads((model.parent / f"estudo_{model.stem}" / "p300.mr3").read_text(encoding="utf-8"))
+    assert case["separador"]["pressao"] == [saved["columns"][0]["values"][2]]
+    from marlim3_ui.core import study as st
+
+    unit_prefs.choose(prefs, us.UnitSystem(us.SI))
+    gen.load_config(st.load_config(model.parent / f"estudo_{model.stem}.json"))
+    assert header(0).text() == "1. pressao (bar)" and gen.cells(0)[0] == "9.80665" and gen.cells(0)[4] == "50"
+
+
+def test_a_generator_column_filled_with_no_model_open_gets_its_units_when_one_opens(
+        window, model, prefs):  # noqa: F811 - pytest fixtures
+    from marlim3_ui.core import study as st
+
+    unit_prefs.choose(prefs, us.UnitSystem(us.FIELD))
+    window.show_page("generator")
+    gen = window.generator.cases
+    gen.load_config(st.StudyConfig(columns=[st.StudyColumn("/separador/pressao/0", [10, 20])]))
+    assert gen.cells(0)[:2] == ["10", "20"]  # no schema to tell the unit: the engine's values, and no unit named
+    assert gen.grid.horizontalHeaderItem(0).text() == "1. pressao"
+    window.open_path(model)
+    window.show_page("generator")
+    assert gen.grid.horizontalHeaderItem(0).text() == "1. pressao (psi)"
+    assert gen.cells(0)[:2] == ["142.233433075", "284.466866149"]
+    assert gen.build_config().columns[0].values == [10, 20]

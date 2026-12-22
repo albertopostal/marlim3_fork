@@ -299,9 +299,9 @@ class SimulationViewModel(QObject):
         return [folder / n for n in names]
 
     @staticmethod
-    def log_text(path: Path, contains: str = "") -> str:
+    def log_text(path: Path, contains: str = "", limit: int = LOG_TAIL_BYTES) -> str:
         try:
-            text = read_tail(path, LOG_TAIL_BYTES)
+            text = read_tail(path, limit)
         except OSError as e:
             return str(e)
         flt = contains.strip().lower()

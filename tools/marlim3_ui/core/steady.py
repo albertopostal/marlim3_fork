@@ -58,8 +58,9 @@ SS_MODELS: tuple[tuple[int, str], ...] = (
     (0, "Poettmann-Carpenter"), (1, "Baxendell-Thomas"), (2, "Fancher-Brown"), (3, "Hagedorn-Brown"),
     (4, "Duns-Ros"), (5, "Orkiszewski"), (6, "Beggs & Brill"), (7, "Mukherjee-Brill"), (8, "Aziz"), (9, "Gray"),
     (10, "Oliemans"), (11, "Dukler"), (12, "Beggs & Brill + Palmer"), (13, "Dukler, Eaton & Flanigan"),
-    (14, "Dukler & Minami I"), (15, "Dukler & Minami II"), (16, "Gomez"),
+    (14, "Dukler & Minami I"), (15, "Dukler & Minami II"), (16, "Gomez"), (51, "TUFFP UM 2026"),
 )
+TUFFP_MODEL = 51  # TUFFP's unified model: the engine loads it from an external library (not in the schema yet)
 DEFAULT_VERTICAL, DEFAULT_HORIZONTAL, DEFAULT_ANGLE = 3, 6, 45.0  # Hagedorn-Brown, Beggs & Brill, 45°
 
 # Boundary objects: (key, is a list, group name, quantities as (key, kind)); kind: pressure, temperature, flow

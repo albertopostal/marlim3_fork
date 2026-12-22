@@ -37,6 +37,7 @@ from ...core import units as un
 from ...core.i18n import tr
 from ...core.model import as_list, is_obj
 from ...core.presentation import format_cell
+from ..components.icon_label import IconLabel
 from ..components.segmented import SegmentedControl
 from ..widgets import LazyRefresh, Panel, help_tooltip, icon_button
 
@@ -384,6 +385,8 @@ class FlowModelSection(Retranslatable, Panel):
         self.box_form.addRow(self.horizontal_label, self.horizontal)
         self.box_form.addRow(self.angle_label, self.angle)
         self.box_form.addRow("", self.apply_btn)
+        self.tuffp_note = IconLabel(objectName="muted", wrap=True)  # the library model 51 needs
+        self.box_form.addRow(self.tuffp_note)
         self.box_form.addRow(self.summary)
         self.drift_box, self.black_box = QWidget(), QWidget()
         self.drift_box.setLayout(self.drift_form)
@@ -402,6 +405,13 @@ class FlowModelSection(Retranslatable, Panel):
 
     def _picked(self, *_a) -> None:
         self.picked = True
+        self._show_note()
+
+    def _show_note(self) -> None:
+        """The external library TUFFP's model needs, while it is chosen for either inclination."""
+        chosen = st.TUFFP_MODEL in (self.vertical.currentData(), self.horizontal.currentData())
+        self.tuffp_note.set_message("info", tr("steady.flow.tuffp") if chosen else "")
+        self.tuffp_note.setVisible(chosen)
 
     def _drift_toggled(self, on: bool) -> None:
         model = model_of(self.docs)
@@ -448,6 +458,7 @@ class FlowModelSection(Retranslatable, Panel):
                                         (self.horizontal, horiz, st.DEFAULT_HORIZONTAL)):
                 i = box.findData(max(set(found), key=found.count) if found else default)
                 box.setCurrentIndex(max(0, i))
+        self._show_note()
         names = dict(st.SS_MODELS)
         counts: dict[str, int] = {}
         for d in ducts:
@@ -468,6 +479,7 @@ class FlowModelSection(Retranslatable, Panel):
         self.angle_label.setText(tr("steady.flow.angle"))
         self.angle.setToolTip(tr("steady.flow.angle.tip"))
         self.apply_btn.setText(tr("steady.flow.apply"))
+        self._show_note()
 
 
 # ---------------------------------------------------------------- Condições de contorno

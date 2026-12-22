@@ -303,6 +303,7 @@ QTabBar::tab {{ background: transparent; color: {t.muted}; padding: 8px 16px; bo
                 border-bottom: 2px solid transparent; font-weight: 600; }}
 QTabBar::tab:selected {{ color: {t.text}; border-bottom: 2px solid {t.accent}; }}
 QTabBar::tab:hover {{ color: {t.text}; }}
+QTabBar QToolButton {{ padding: 0; background: {t.surface}; }}
 
 QPushButton, QToolButton {{ background: {t.raised}; border: 1px solid {t.border_strong};
     border-radius: 6px; padding: 5px 12px; }}
@@ -322,6 +323,9 @@ QToolButton[role="ghost"] {{ background: transparent; border: 1px solid transpar
 QToolButton[role="ghost"]:hover {{ color: {t.text}; border-color: {t.border_strong}; }}
 QToolButton[role="ghost"]:focus {{ border-color: {t.accent}; }}
 QToolButton[role="ghost"]:disabled {{ color: {t.disabled}; border-color: transparent; background: transparent; }}
+/* a button that fills a table's cell: straight corners, as the cell has, and room for its icon */
+QToolButton#rowAction {{ border-radius: 0; padding: 0; border-color: {t.separator}; }}
+QToolButton#rowAction:hover, QToolButton#rowAction:focus {{ border-color: {t.accent}; }}
 
 QLineEdit {{ background: {t.sunken}; border: 1px solid {t.control_border}; border-radius: 6px; padding: 2px 8px;
              min-height: {m.inner(2)}px;
@@ -466,18 +470,9 @@ QStatusBar {{ background: {t.sunken}; border-top: 1px solid {t.separator}; color
 QStatusBar QLabel {{ padding: 0 8px; }}
 QStatusBar::item {{ border: none; }}
 
-QTabWidget#documentTabs > QTabBar {{ background: {t.sunken}; }}
-QTabWidget#documentTabs > QTabBar::tab {{ background: {t.sunken}; color: {t.muted}; font-weight: 500;
-    padding: 8px 8px 8px 16px; border: none; border-right: 1px solid {t.separator};
-    border-top: 2px solid transparent; min-width: 80px; max-width: 260px; }}
-QTabWidget#documentTabs > QTabBar::tab:selected {{ background: {t.bg}; color: {t.text};
-    border-top: 2px solid {t.accent}; }}
-QTabWidget#documentTabs > QTabBar::tab:hover:!selected {{ background: {t.surface}; color: {t.text}; }}
-
 QToolButton#tabClose {{ background: transparent; border: none; border-radius: 4px; color: {t.text_subtle};
     padding: 0; min-width: 18px; max-width: 18px; min-height: 18px; max-height: 18px; }}
 QToolButton#tabClose:hover {{ background: {t.raised}; color: {t.text}; }}
-QWidget#viewBar, QWidget#viewCorner {{ background: {t.sunken}; }}
 QToolBar#commandBar QToolButton#modeButton {{ background: {t.surface}; color: {t.text};
     border: 1px solid {t.separator}; border-radius: 6px; padding: 2px 18px 2px 8px; font-weight: 600; }}
 QToolBar#commandBar QToolButton#modeButton:hover,

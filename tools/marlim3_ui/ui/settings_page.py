@@ -26,7 +26,7 @@ from ..core.settings import Engine, Settings
 from ..resources import engine_tree_dir
 from . import association, icons, tasks, theme
 from .components.icon_label import IconLabel
-from ..app.services import services
+from ..app.services import FILE, SETTINGS, services
 from ..app.viewmodels import preferences as prefs_vm
 from ..app.viewmodels.preferences import SECTION_ICONS, SECTIONS
 from .saved_data_card import SavedDataCard
@@ -499,12 +499,12 @@ class SettingsPage(Retranslatable, QWidget):
         s = prefs_vm.with_ids(self.value(), {e.id for e in self.svc.settings.engines})
         problems = settings_mod.validate(s)
         if problems:
-            self.svc.error.emit("\n".join(problems))
+            self.svc.problem.emit(SETTINGS, "\n".join(problems))
             return False
         try:
             self.svc.apply_settings(s)
         except (settings_mod.SettingsError, OSError) as e:
-            self.svc.error.emit(str(e))
+            self.svc.problem.emit(SETTINGS, str(e))
             return False
         if s.language != self.window_.language():
             self.window_.set_language(s.language)
@@ -523,8 +523,9 @@ class SettingsPage(Retranslatable, QWidget):
         try:
             self.svc.export_settings(self.value(), Path(path), protected)
         except (settings_mod.SettingsError, OSError) as e:
-            self.svc.error.emit(str(e))
+            self.svc.problem.emit(FILE, str(e))
             return
+        self.svc.settled.emit(FILE, "")
         self.svc.notice.emit(tr("settings.exported", path=path))
 
     def import_(self) -> None:

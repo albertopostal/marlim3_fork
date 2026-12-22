@@ -24,19 +24,16 @@ from ..core.schema import PropertyHelp
 
 def unit_text(unit: str, pointer: str) -> str:
     """The engine's unit of a field, and the unit the interface shows it in when they differ."""
-    shown = us.current().shown(unit, pointer.rsplit("/", 1)[-1])
+    shown = us.current().shown(unit, us.key_of(pointer))
     if shown == un.label(unit) or shown == unit:
         return unit
     return f"{unit} ({tr('help.shownIn', unit=shown)})"
 
 
 def engine_unit(docs, pointer: str) -> str | None:
-    """The engine's unit of the value at ``pointer``; a list's unit is on its items in the schema."""
-    for p in (pointer, pointer.rstrip("/") + "/0"):
-        info = docs.help_for(p)
-        if info is not None and info.unit:
-            return info.unit
-    return None
+    """The engine's unit of the value (or of the list's values) at ``pointer``."""
+    info = docs.help_for(pointer)
+    return info.unit if info is not None else None
 
 
 def shown_value(docs, pointer: str, value: Any) -> str:
@@ -75,6 +72,11 @@ def help_tooltip(help: PropertyHelp | None, pointer: str) -> str:
         for k, v in rows
     )
     return f"<qt><table>{body}</table><p style='max-width:420px'>{html.escape(desc)}</p></qt>"
+
+
+def _height_at(item, width: int) -> int:
+    """The height of a layout item: one that wraps itself (a row of chips) is as high as ``width`` makes it."""
+    return item.heightForWidth(width) if item.hasHeightForWidth() else item.sizeHint().height()
 
 
 class FlowLayout(QLayout):
@@ -159,16 +161,16 @@ class FlowLayout(QLayout):
         for line in lines:
             if not line:
                 continue
-            height = max(i.sizeHint().height() for i in line)
+            widths = [min(i.sizeHint().width(), area.width()) for i in line]
+            heights = [_height_at(i, w) for i, w in zip(line, widths)]
+            height = max(heights)
             if apply:
-                widths = [min(i.sizeHint().width(), area.width()) for i in line]
                 trailing = [i for i in line if id(i) in self._trailing]
                 x = area.x()
-                for item, w in zip(line, widths):
+                for item, w, h in zip(line, widths, heights):
                     if item is (trailing[0] if trailing else None):
                         rest = sum(widths[line.index(item):]) + gap * (len(line) - line.index(item) - 1)
                         x = max(x, area.right() + 1 - rest)
-                    h = item.sizeHint().height()
                     item.setGeometry(QRect(QPoint(x, y + (height - h) // 2), QSize(w, h)))
                     x += w + gap
             y += height + gap
@@ -384,7 +386,10 @@ def ghost_button(text: str, tooltip: str = "", accessible: str | None = None) ->
 
 
 class Banner(QFrame):
-    """Visible, dismissible message area (errors stay until dismissed)."""
+    """Visible, dismissible message area. An error stays until dismissed, or until what it is ``about`` is put
+    right (``settle``): a message must not outlive the error it tells."""
+
+    dismissed = Signal(str)  # closed by the user: what the message was about
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -400,14 +405,16 @@ class Banner(QFrame):
         self.text.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.extra = QHBoxLayout()
         self.close_btn = icon_button("close", tr("app.dismiss"))
-        self.close_btn.clicked.connect(self.hide)
+        self.close_btn.clicked.connect(self._dismiss)
+        self.about = ""
+        self._told = QTimer(self, singleShot=True, interval=0)  # active during the event that told the message
         lay.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
         lay.addWidget(self.text, 1)
         lay.addLayout(self.extra)
         lay.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignTop)
         self.hide()
 
-    def show_message(self, kind: str, message: str, actions: list[QWidget] | None = None) -> None:
+    def show_message(self, kind: str, message: str, actions: list[QWidget] | None = None, about: str = "") -> None:
         from . import icons
 
         while self.extra.count():
@@ -418,11 +425,32 @@ class Banner(QFrame):
             self.extra.addWidget(a)
         self.setProperty("kind", kind)
         self.icon.setIcon(icons.status_icon(kind))
-        self.kind = kind
+        self.kind, self.about = kind, about
         self.text.setText(message)
         self.style().unpolish(self)
         self.style().polish(self)
         self.show()
+        self._told.start()
+
+    def tells(self, *about: str) -> bool:
+        """The message shown is about one of these."""
+        return not self.isHidden() and self.about in about
+
+    @property
+    def just_told(self) -> bool:
+        return self._told.isActive()
+
+    def settle(self, about: str, left: str = "") -> None:
+        """What a message is about was put right: it goes, or says what is ``left``. A message about something
+        else stays, and so does one told in this same event: a click may commit a cell, which is refused, and
+        then make an edit of its own."""
+        if self.tells(about) and not self.just_told:
+            self.text.setText(left)
+            self.setHidden(not left)
+
+    def _dismiss(self) -> None:
+        self.hide()
+        self.dismissed.emit(self.about)
 
 
 class BannerSlot(QWidget):

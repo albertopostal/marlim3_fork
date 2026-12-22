@@ -62,13 +62,15 @@ class FileTargets(_Window):
         def collect(message: str) -> None:
             errors.append(message)
 
+        about = f"open:{path}"  # told until this file opens
         tab.docs.error.connect(collect)
         if not tab.open(path):
-            self.banner.show_message("error", "\n".join(errors) or str(path))
+            self.banner.show_message("error", "\n".join(errors) or str(path), about=about)
             tab.shutdown()
             tab.deleteLater()
             return None
         tab.docs.error.disconnect(collect)
+        self.banner.settle(about)
         return tab
 
     def new_window(self, path: str | Path | None = None) -> QMainWindow:
@@ -137,7 +139,7 @@ class RunTargets(_Window):
     def run_tab(self, tab: DocumentTab) -> None:
         ok, why = tab.runs.can_run()
         if not ok:
-            tab.banner.show_message("error", why)
+            tab.messages.cannot_run(why)
             return
         tab.runs.run(tab)
 
@@ -211,6 +213,7 @@ class AppTargets(_Window):
             can_sort=bool(doc and doc.visual_ok and tab.docs.schema), can_run=bool(runs.can_run()[0]),
             running=bool(job and results_mod.is_active(job.state) and job.state != "stopping"),
             has_results=bool(tab is not None and tab.runs.result_folder()), has_closed=bool(self.workspace.closed),
+            can_go_back=bool(self._trail.past),
             tab_count=self.documents.count(), tab_index=self.documents.indexOf(tab) if tab is not None else -1,
             explorer=bool(tab is not None and tab.panel_visible("explorer")),
             inspector=bool(tab is not None and tab.panel_visible("inspector")),

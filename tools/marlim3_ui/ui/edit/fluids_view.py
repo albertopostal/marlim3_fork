@@ -108,7 +108,7 @@ class FluidTable(QTableWidget):
             owner = next((f for f in self.fluids if key in f.value), self.fluids[0] if self.fluids else None)
             owners.append(owner)
             unit = engine_unit(self.controller, jp.child(owner.pointer, key)) if owner is not None else None
-            heads.append(f"{key} ({us.current().shown(unit, key)})" if unit else key)
+            heads.append(us.titled(key, unit))
         self.setHorizontalHeaderLabels(["", tr("fluids.col.kind"), tr("fluids.col.uses")] + heads)
         self.horizontalHeader().resizeSection(0, 36)
         for c, (key, owner) in enumerate(zip(keys, owners), self.FIXED):

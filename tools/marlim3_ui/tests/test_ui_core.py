@@ -1189,3 +1189,40 @@ def test_mesh_files_are_dependencies_and_absolute_paths_are_refused(tmp_path):
     deps, errors = jobs.collect_dependencies({"configuracaoInicial": {"pvtsimArq": str(tmp_path / "el.txt")}},
                                              tmp_path)
     assert not deps and errors
+
+
+def test_what_is_wrong_with_a_model_s_files_is_told_where_it_names_them(tmp_path):
+    """Verificar erros and Problemas: the same files a run looks for, each with its place in the model."""
+    (tmp_path / "ap.json").write_text('{"tabela": {"arquivoPvtsim": "falta.tab"}}')
+    (tmp_path / "ruim.json").write_text("{")
+    found = jobs.file_issues({"configuracaoInicial": {"arquivoAP": "ap.json", "pvtsimArq": " "},
+                              "malha": {"no": "ruim.json", "poly": "poly.txt"}}, tmp_path)
+    assert [(i.pointer, i.severity, i.source) for i in found] == [
+        ("/configuracaoInicial/arquivoAP", "error", "files"),  # named by the AP file, which the model names
+        ("/malha/no", "error", "files"), ("/malha/poly", "error", "files")]
+    assert "falta.tab" in found[0].message and "ruim.json" in found[1].message and "poly.txt" in found[2].message
+    assert [i.pointer for i in jobs.file_issues({"configuracaoInicial": {"AP": True}}, tmp_path)] == [
+        "/configuracaoInicial/arquivoAP"]  # none named: the engine reads leituraAP.json
+    assert not jobs.file_issues({"configuracaoInicial": {"AP": False}}, tmp_path) and not jobs.file_issues([], tmp_path)
+
+
+def test_an_english_model_s_run_finds_its_files_and_its_kind(fake_engine, tmp_path):
+    """The engine reads it with Portuguese keys: its files are looked for, and an injector runs as one."""
+    path = tmp_path / "work" / "case.mr3"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"system": "INJ", "initialConfig": {"pvtFile": "fluid.tab"}}))
+    svc = jobs.JobService(tmp_path / "storage")
+    plan = svc.plan(path, fake_engine, "")
+    assert not plan.ok and plan.case is None and plan.input == path
+    assert "/initialConfig/pvtFile (fluid.tab)" in plan.errors[0]  # with the model's own keys
+    (path.parent / "fluid.tab").write_text("pvt")
+    plan = svc.plan(path, fake_engine, "")
+    assert plan.ok and plan.case.injector and [d.value for d in plan.case.dependencies] == ["fluid.tab"]
+
+
+def test_a_plan_can_look_at_changes_not_saved_yet(fake_engine, case, tmp_path):
+    svc = jobs.JobService(tmp_path / "storage")
+    text = case.read_text()
+    changed = svc.plan(case, fake_engine, "", data=text.replace("fluido.tab", "outro.tab").encode())
+    assert not changed.ok and "outro.tab" in changed.errors[0]
+    assert svc.plan(case, fake_engine, "").ok and case.read_text() == text

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
 from marlim3_ui.core import i18n  # noqa: E402
 from marlim3_ui.core import steady as st  # noqa: E402
+from marlim3_ui.ui import controller as controller_mod  # noqa: E402
 from marlim3_ui.ui import theme  # noqa: E402
 from marlim3_ui.ui.main_window import MainWindow, windows  # noqa: E402
 from marlim3_ui.ui.services import Services, services  # noqa: E402
@@ -149,6 +150,27 @@ def test_flow_model_drift_and_black_box(tab, monkeypatch):
     assert [p.get("ssFlowModel") for p in _saved(tab)["productionPipe"]] == [3, 3, 6, 3]
     tab.docs.undo()  # one undo step for the whole change
     assert all("ssFlowModel" not in p for p in _saved(tab)["productionPipe"])
+
+
+def test_flow_model_51_is_offered_and_says_what_it_needs(tab, monkeypatch):
+    """TUFFP's unified model (the engine's 51, not in the schema yet): an external library, told when chosen."""
+    flow = tab.steady.flow
+    assert tab.docs.set_values(st.set_changes(tab.docs.model, st.setting_pointer(st.DRIFT), False))
+    flow.refresh(tab.docs.model)
+    for box in (flow.vertical, flow.horizontal):
+        assert box.itemText(box.findData(51)) == "51 · TUFFP UM 2026"
+    assert not flow.tuffp_note.isVisibleTo(flow)
+    flow.vertical.setCurrentIndex(flow.vertical.findData(51))
+    flow.vertical.activated.emit(flow.vertical.currentIndex())
+    assert flow.tuffp_note.isVisibleTo(flow) and "MARLIM3_TUFFP_LIB" in flow.tuffp_note.text()
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    flow.angle.setValue(45)
+    assert flow.apply_black_box()
+    pipes = _saved(tab)["productionPipe"]
+    assert [p.get("ssFlowModel") for p in pipes].count(51) == 3
+    assert "3 × TUFFP UM 2026" in flow.summary.text()
+    assert not [m for m in controller_mod.schema_issues(tab.docs) if "correlacaoMR2" in m.pointer
+                or "ssFlowModel" in m.pointer]  # the schema has no list of values: 51 is accepted
 
 
 def test_boundary_conditions_edit_one_or_many(tab, monkeypatch):

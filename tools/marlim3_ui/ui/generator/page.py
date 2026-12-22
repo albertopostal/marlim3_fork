@@ -11,8 +11,8 @@
     Saída     Diretório […]  Nome dos casos […]  %n %k1 …    │                      │
     [Gerar] [progress] [Cancelar]                     [⋯]    │ [‹ Anterior][Próx ›] │
 
-The grid holds only values; the column state and the rules live in
-``app/viewmodels/generator.py``. The base is a copy of the current revision,
+The grid holds only values, in the units of Preferências (the headers name them); the column state
+and the rules live in ``app/viewmodels/generator.py``. The base is a copy of the current revision,
 unsaved edits included; it is never modified or run.
 """
 
@@ -27,14 +27,14 @@ from PySide6.QtWidgets import (
     QSpinBox, QSplitter, QVBoxLayout, QWidget,
 )
 
-from ...app.services import services
+from ...app.services import INPUT, TOOL, VALUE, services
 from ...app.viewmodels.generator import MAX_COLUMNS, GeneratorViewModel, pointers
 from ...core import study as st
 from ...core.i18n import tr
 from .. import icons
-from ..live import Retranslatable
+from ..live import Retranslatable, UnitAware
 from ..table_tools import TableTools
-from ..widgets import (FlowLayout, PaneSplitter, PanesButton, WhenShown, context_menu, icon_button,
+from ..widgets import (FlowLayout, PaneSplitter, PanesButton, WhenShown, context_menu, engine_unit, icon_button,
                        remember_panes)
 from .grid import ValueGrid
 from .inspector import ColumnInspector
@@ -44,12 +44,12 @@ from .run import RunRow
 SECTIONS = ("input", "options", "output")
 
 
-class GeneratorPage(Retranslatable, QWidget):
+class GeneratorPage(UnitAware, Retranslatable, QWidget):
     def __init__(self, docs, window, parent: QWidget | None = None):
         super().__init__(parent)
         self.docs, self.window_ = docs, window
         self.svc = services()
-        self.vm = GeneratorViewModel(self)
+        self.vm = GeneratorViewModel(self, unit_of=lambda pointer: engine_unit(docs, pointer))
         self._loading = False
         self.titles = {k: QLabel(objectName="sectionTitle") for k in SECTIONS}
 
@@ -57,15 +57,19 @@ class GeneratorPage(Retranslatable, QWidget):
         self.grid = ValueGrid()
         self.grid.currentCellChanged.connect(lambda _r, c, *_: self._select_column(c))
         self.grid.edited.connect(self._schedule)
-        self.grid.error.connect(self.svc.error)
+        self.grid.error.connect(lambda message: self.svc.problem.emit(VALUE, message))
         self.grid.rowsNeeded.connect(lambda n: self.n_rows.setValue(max(n, self.n_rows.value())))
         context_menu(self.grid, self.build_grid_menu)
         # Column items (sequence, duplicate, remove) first, then show/hide, fit and wrap; copy/paste stay the grid's.
         self.grid_tools = TableTools(self.grid, "generator", copy=False, header_menu=self.build_header_menu)
         self.inspector = ColumnInspector(self.vm, self.grid, self.base)
+        self.grid.series = self.inspector.series  # a series typed in a cell
         self.inspector.changed.connect(self._schedule)
-        self.inspector.error.connect(self.svc.error)
+        for edited in (self.grid.edited, self.inspector.changed):  # a text refused before was typed again
+            edited.connect(lambda: self.svc.settled.emit(VALUE, ""))
+        self.inspector.error.connect(self.grid.error)
         self.vm.headersChanged.connect(self._headers)
+        self.vm.targetsChanged.connect(self.apply_units)
 
         left = QWidget()
         ll = QVBoxLayout(left)
@@ -193,7 +197,17 @@ class GeneratorPage(Retranslatable, QWidget):
         self.inspector.loading = True  # a new list resets the field: give the current column its path back
         self.path.setEditText(self.vm.columns[self._current()]["path"])
         self.inspector.loading = False
+        self.apply_units()  # the model tells the units of the keys
         self._schedule()
+
+    def apply_units(self) -> None:
+        """The same values in the units shown now (Preferências, another model, other targets)."""
+        moved = self.vm.restate(self.grid.cells)
+        for col, cells in moved.items():
+            self.grid.set_column(col, cells)
+        if moved:
+            self._headers()
+            self._select_column(self._current())  # the value sought
 
     def _resize(self) -> None:
         if self._loading:
@@ -311,13 +325,14 @@ class GeneratorPage(Retranslatable, QWidget):
     def save_config(self) -> None:
         doc = self.docs.doc
         if doc is None or doc.path is None:
-            self.svc.error.emit(tr("gen.noBasePath"))
+            self.svc.problem.emit(INPUT, tr("gen.noBasePath"))
             return
         try:
             path = st.save_config(self.build_config(), doc.path)
         except (st.StudyError, OSError) as e:
-            self.svc.error.emit(str(e))
+            self.svc.problem.emit(TOOL, str(e))
             return
+        self.svc.settled.emit(TOOL, "")
         self.svc.notice.emit(tr("gen.saved", path=path))
 
     def open_config(self) -> None:
@@ -328,7 +343,9 @@ class GeneratorPage(Retranslatable, QWidget):
             try:
                 self.load_config(st.load_config(Path(path)))
             except st.StudyError as e:
-                self.svc.error.emit(str(e))
+                self.svc.problem.emit(TOOL, str(e))
+            else:
+                self.svc.settled.emit(TOOL, "")
 
     # ---------------------------------------------------------------- preview and run
 

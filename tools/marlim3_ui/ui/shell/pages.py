@@ -8,7 +8,7 @@ settings and the preferences as they are then, so it looks as it would have had 
 window. Resultados builds its own parts as they are used too (``results_page.ResultsPage``).
 
 ``PageHost`` is a mixin of ``MainWindow``: ``_init_pages`` fills the stack, ``built_page`` looks at a page
-without building it (closing asks the AP / VFP tab only if it exists).
+without building it (closing asks the AP and VFP tabs only if they exist).
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ def _build(name: str, window: PageHost) -> QWidget:
     if name == "generator":
         from ..generator_window import GeneratorWindow
 
-        return GeneratorWindow(window.docs, window)  # Casos and AP / VFP
+        return GeneratorWindow(window.docs, window)  # Gerador de casos, AP and VFP
     if name == "library":
         from ..library_page import LibraryPage
 
@@ -69,6 +69,8 @@ class PageHost(Window):
             return widget
         page = self._page_widgets[name] = _build(name, self)
         swap_in(self.pages, self.pages.indexOf(widget), page)
+        if hasattr(page, "tabChanged"):  # its own tabs are places to go back to (``shell/places.py``)
+            page.tabChanged.connect(self._moved)
         return page
 
     def built_page(self, name: str) -> QWidget | None:

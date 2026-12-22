@@ -2,7 +2,7 @@
 
 * ``ViewBar``: the view switcher, ▥ (panes of the current view) and ⋯ (sort, file items);
 * ``LayoutMemory``: splitter sizes and collapsed panes, saved and restored through the preferences;
-* ``TabMessages``: the banner (parse problems, a run to recover) and the dialogs about the file;
+* ``TabMessages``: the banner (parse problems, a run that failed, *Verificar erros*) and the dialogs about the file;
 * ``FileActions``: open in the system application, show in the folder, copy the path.
 """
 
@@ -10,14 +10,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QUrl
+from PySide6.QtCore import QEvent, QObject, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QHBoxLayout, QMenu, QMessageBox, QPushButton, QToolButton, QWidget,
 )
 
 from ..app import preferences as pref
+from ..core import jsonpointer as jp
 from ..core.i18n import tr
+from ..core.jsondoc import Issue
+from . import controller as controller_mod
 from .overview.responsive import NARROW
 from .widgets import PaneSplitter, PanesButton, icon_button
 
@@ -47,19 +50,25 @@ VIEW_PANES = {
 }
 
 
+# What the banner's message is about (``Banner.settle``): the text does not parse, an edit was refused, the file
+# could not be written, the case cannot run now, its run failed, a run to recover, errors *Verificar erros* found
+TEXT, EDIT, FILE, START, RUN, RECOVER, CHECK = "text", "edit", "file", "start", "run", "recover", "check"
+MAX_SHOWN = 5  # problems named in the banner; Problemas has them all
+
+
 def reveal_in_folder(path: Path) -> None:
     """Open the folder that holds ``path`` in the system file manager."""
     QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
 
 
 class ViewBar(QWidget):
-    """Tramo · Permanente · Dutos · Tabela · Resumo · Texto · Seções…, ▥ and ⋯; shown in the window's tab strip."""
+    """Tramo · Permanente · Dutos · Tabela · Resumo · Texto · Seções…; at the end of the row, ▥ and ⋯."""
 
     def __init__(self, tab):
         super().__init__(tab, objectName="viewBar")
         self.tab = tab
         bl = QHBoxLayout(self)
-        bl.setContentsMargins(12, 2, 8, 2)
+        bl.setContentsMargins(12, 6, 12, 6)
         bl.setSpacing(0)
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
@@ -70,7 +79,7 @@ class ViewBar(QWidget):
             self.group.addButton(b, i)
             self.buttons[name] = b
             bl.addWidget(b)
-        # views that do not fit beside the tabs fold into this menu (the window still fits 1280 px)
+        # views that do not fit in the row fold into this menu (the window still fits 1280 px)
         self.overflow_btn = icon_button("menu", tr("doc.moreViews"))
         self.overflow_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.overflow_menu = QMenu(self.overflow_btn)
@@ -79,7 +88,7 @@ class ViewBar(QWidget):
         self.overflow_btn.hide()
         bl.addWidget(self.overflow_btn)
         self.folded: list[str] = []
-        self.fit_width = 0  # the width last given by the tab strip (0: everything shown)
+        bl.addStretch(1)
         bl.addSpacing(8)
         self.panels_btn = PanesButton(self.panes, before_hide=lambda: self.tab.docs.flush())  # drafts first
         self.panels_menu = self.panels_btn.menu_
@@ -92,10 +101,15 @@ class ViewBar(QWidget):
         self.more_btn.setMenu(self.more_menu)
         bl.addWidget(self.more_btn)
 
+    def event(self, e: QEvent) -> bool:
+        """The row fitted again with another width, or wider or narrower names (language, font size)."""
+        if e.type() in (QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.LayoutRequest):
+            self.refit()
+        return super().event(e)
+
     def fit(self, width: int) -> None:
         """Show the views from the first while the bar stays within ``width``; the rest go to the menu.
         The current view is always shown."""
-        self.fit_width = width
         current = self.tab.current_view() if hasattr(self.tab, "views") else None
         widths = {n: b.sizeHint().width() for n, b in self.buttons.items()}
         fixed = sum(w.sizeHint().width() for w in (self.panels_btn, self.more_btn)) + 40
@@ -117,9 +131,8 @@ class ViewBar(QWidget):
         self.overflow_btn.setVisible(bool(folded))
 
     def refit(self) -> None:
-        """After a view change: the current view must be among the buttons shown."""
-        if self.fit_width:
-            self.fit(self.fit_width)
+        """The views that fit the row now; after a view change, the current one among them."""
+        self.fit(self.width())
 
     def fill_overflow(self) -> None:
         self.overflow_menu.clear()
@@ -307,7 +320,12 @@ class FileActions(QObject):
 
 
 class TabMessages(QObject):
-    """The tab's banner and its questions: parse problems, a run to recover, a file changed on disk."""
+    """The tab's banner and its questions: parse problems, a refused edit, a failed run, a run to recover, a
+    file changed on disk.
+
+    A message goes once what it tells is put right: the text parses again, an edit is accepted, the file is
+    saved, the case can run or runs again. A failed run's also goes when the model is changed and saved, or
+    when *Verificar erros* finds nothing wrong; what that finds is told until each error is corrected."""
 
     def __init__(self, tab):
         super().__init__(tab)
@@ -315,19 +333,26 @@ class TabMessages(QObject):
         self.docs.confirm = self.confirm
         self.docs.changed.connect(self.changed)
         self.docs.error.connect(self.error)
+        self.docs.fileError.connect(self.file_error)
         self.docs.notice.connect(self.notice)
         self.docs.externalChange.connect(self.external_change)
         tab.runs.jobsChanged.connect(self.check_unreconciled)
         tab.runs.runFailed.connect(self.run_failed)
         tab.runs.jobsChanged.connect(self.run_moved_on)
-        self.run_error = False  # the banner shows a failed run of this case
+        tab.runs.statusChanged.connect(self.run_moved_on)
+        self._ran: str | None = None  # the text of the model whose run failed
 
     def confirm(self, title: str, text: str) -> bool:
         return QMessageBox.question(self.tab, title, text) == QMessageBox.StandardButton.Yes
 
     def error(self, message: str) -> None:
-        self.banner.show_message("error", message)
-        self.run_error = False
+        self.banner.show_message("error", message, about=EDIT)
+
+    def file_error(self, message: str) -> None:
+        self.banner.show_message("error", message, about=FILE)
+
+    def cannot_run(self, why: str) -> None:
+        self.banner.show_message("error", why, about=START)
 
     def run_failed(self, message: str) -> None:
         job = self.tab.runs.current_job()
@@ -336,24 +361,106 @@ class TabMessages(QObject):
         if job is not None and hasattr(win, "simulation"):
             from .shell.run_menu import show_run
 
-            see = QPushButton(tr("run.showLog"))
+            see = QPushButton(tr("run.showLog"))  # the run and its simulacao.log, a click away
             see.clicked.connect(lambda _c=False, job_id=job.id: show_run(win, job_id))
             actions.append(see)
-        self.banner.show_message("error", message, actions)  # the run and its simulacao.log, a click away
-        self.run_error = True
+        self.banner.show_message("error", message, actions + [self._check_button()], RUN)
+        doc = self.docs.doc
+        self._ran = doc.text if doc is not None and not doc.dirty else None  # None: changed while it ran
 
     def run_moved_on(self) -> None:
-        """A failed run's message goes once the case runs again or completes (it is no longer the state)."""
+        """A failed run's message goes once the case runs again or completes (it is no longer the state); why it
+        could not run, once it can."""
         job = self.tab.runs.current_job()
-        if self.run_error and job is not None and job.state != "failed":
-            self.run_error = False
-            self.banner.hide()
+        if job is not None and job.state != "failed":
+            self.banner.settle(RUN)
+        if self.banner.tells(START) and self.tab.runs.can_run()[0]:
+            self.banner.settle(START)
 
     def changed(self) -> None:
         self.tab.titleChanged.emit()
         doc = self.docs.doc
-        if doc is not None and not doc.visual_ok and doc.parsed.issues:
+        if doc is None:
+            return
+        if not doc.visual_ok and doc.parsed.issues:
             self.show_parse_issues()
+            return
+        self.banner.settle(TEXT)
+        self.banner.settle(EDIT)
+        if not doc.dirty:
+            self.banner.settle(FILE)
+            if self.banner.tells(RUN) and doc.text != self._ran:  # corrected and saved since that run
+                self.banner.settle(RUN)
+        self.check_shown()
+
+    def check_shown(self) -> None:
+        """The errors *Verificar erros* found are checked again: the message says the ones left."""
+        if self.banner.tells(CHECK):
+            self.show_errors(self.errors())
+
+    # ---- Verificar erros
+
+    def errors(self) -> list[Issue]:
+        """What the interface finds wrong with the model, warnings apart."""
+        return [i for i in controller_mod.problems(self.docs) if i.severity == "error"]
+
+    def check(self) -> None:
+        """Every check of the model again. What it finds takes the place of the message shown; when there is
+        nothing, that message goes and a notice says so."""
+        self.docs.flush()
+        doc = self.docs.doc
+        if doc is None or (self.banner.tells(EDIT) and self.banner.just_told):  # the cell being edited is refused
+            return
+        if not doc.visual_ok:
+            self.show_parse_issues()
+            return
+        failed = self.banner.tells(RUN)
+        errors = self.errors()
+        if errors:
+            self.show_errors(errors)
+            return
+        for about in (EDIT, RUN, CHECK):
+            self.banner.settle(about)
+        warnings = len(controller_mod.problems(self.docs))
+        text = tr("check.none", name=self.tab.title())
+        if warnings:
+            text += " " + tr("check.warnings", count=warnings)
+        self.docs.notice.emit(text + (" " + tr("check.runAgain") if failed else ""))
+
+    def show_errors(self, errors: list[Issue]) -> None:
+        """The errors a check found, until none is left."""
+        if not errors:
+            self.banner.settle(CHECK)
+            return
+        lines = [tr("check.found", count=len(errors), name=self.tab.title())]
+        for i in errors[:MAX_SHOWN]:
+            path = jp.display(i.pointer)
+            lines.append("• " + (i.message if path in i.message else f"{path}: {i.message}"))
+        if len(errors) > MAX_SHOWN:
+            lines.append(tr("check.more", count=len(errors) - MAX_SHOWN))
+        text = "\n".join(lines)
+        if self.banner.tells(CHECK):
+            self.banner.settle(CHECK, text)
+            return
+        see = QPushButton(tr("check.see"), clicked=self._show_problems)
+        self.banner.show_message("error", text, [see, self._check_button()], CHECK)
+
+    def _check_button(self) -> QPushButton:
+        return QPushButton(tr("menu.check"), clicked=self._check_again)
+
+    def _check_again(self) -> None:
+        win = self.tab.window()
+        if hasattr(win, "check_tab"):
+            win.check_tab(self.tab)
+        else:
+            self.check()
+
+    def _show_problems(self) -> None:
+        win = self.tab.window()
+        if hasattr(win, "show_problems"):
+            win.show_problems()
+
+    # ---- the file
 
     def notice(self, message: str) -> None:
         win = self.tab.window()
@@ -371,7 +478,7 @@ class TabMessages(QObject):
     def show_parse_issues(self) -> None:
         doc = self.docs.doc
         lines = []
-        for issue in doc.parsed.issues[:5]:
+        for issue in doc.parsed.issues[:MAX_SHOWN]:
             where = ""
             if issue.offset is not None:
                 line = doc.text.count("\n", 0, issue.offset) + 1
@@ -383,12 +490,13 @@ class TabMessages(QObject):
         more = icon_button("more", tr("doc.more"))
         more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         more.setMenu(self.tab.files.menu(QMenu(more)))
-        self.banner.show_message("error", tr("table.invalidDoc") + "\n" + "\n".join(lines), [text_btn, more])
+        self.banner.show_message("error", tr("table.invalidDoc") + "\n" + "\n".join(lines), [text_btn, more], TEXT)
 
     def check_unreconciled(self) -> None:
         runs = self.tab.runs
         job = runs.current_job()
         if job is None or not job.unreconciled:
+            self.banner.settle(RECOVER)  # recovered, here or in Simulação
             return
         btn = QPushButton(tr("run.recover.button"))
 
@@ -402,7 +510,7 @@ class TabMessages(QObject):
                 self.banner.hide()
 
         btn.clicked.connect(confirm)
-        self.banner.show_message("warning", tr("run.recover.text", input=job.input, output=job.output), [btn])
+        self.banner.show_message("warning", tr("run.recover.text", input=job.input, output=job.output), [btn], RECOVER)
 
     def external_change(self) -> None:
         box = QMessageBox(self.tab)

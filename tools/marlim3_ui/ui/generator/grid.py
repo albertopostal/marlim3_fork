@@ -1,6 +1,11 @@
-"""The generator's value grid: one column per key; copy, paste (rows may grow, columns never) and clear."""
+"""The generator's value grid: one column per key; copy, paste (rows may grow, columns never) and clear.
+
+A series typed in a cell (``10:50:10``, ``1::1000::10``) fills the rows from there; the values below it move down.
+"""
 
 from __future__ import annotations
+
+from collections.abc import Callable
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence
@@ -20,7 +25,19 @@ class ValueGrid(QTableWidget):
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.horizontalHeader().setDefaultSectionSize(170)
         self.verticalHeader().setDefaultSectionSize(24)
-        self.itemChanged.connect(lambda _i: self.edited.emit())
+        self.series: Callable[[int, str], list[str] | None] = lambda _col, _text: None  # the cells a text gives
+        self.itemChanged.connect(self._item_changed)
+
+    def _item_changed(self, item: QTableWidgetItem) -> None:
+        cells = self.series(item.column(), item.text())
+        if cells is None:
+            self.edited.emit()
+            return
+        row, column = item.row(), self.cells(item.column())
+        below = column[row + 1:]
+        while below and not below[-1].strip():
+            below.pop()
+        self.set_column(item.column(), column[:row] + cells + below)
 
     def cells(self, col: int) -> list[str]:
         return [(it.text() if (it := self.item(r, col)) else "") for r in range(self.rowCount())]
@@ -88,6 +105,9 @@ class ValueGrid(QTableWidget):
         if len(block) * ncols > 1 and QMessageBox.question(
                 self, tr("table.paste"),
                 tr("table.pasteConfirm", rows=len(block), cols=ncols)) != QMessageBox.StandardButton.Yes:
+            return
+        if len(block) * ncols == 1:
+            self.set_cell(r0, c0, block[0][0])  # as typed: it may be a series
             return
         self.blockSignals(True)
         for dr, row in enumerate(block):

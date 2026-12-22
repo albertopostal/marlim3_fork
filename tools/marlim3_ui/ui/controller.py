@@ -13,19 +13,24 @@ from __future__ import annotations
 import os
 
 import logging
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from collections.abc import Callable
 
 from PySide6.QtCore import QFileSystemWatcher, QObject, QTimer, Signal
 
+from ..core import geometry
+from ..core import i18n
 from ..core import jsonpointer as jp
+from ..core import model_checks
 from ..core import references
 from ..core import schema as schema_mod
 from ..core import translation
 from ..core.editing import Editor
 from ..core.i18n import tr
-from ..core.jsondoc import Document, EditError, strip_null_members
+from ..core.jobs.plan import file_issues
+from ..core.jsondoc import Document, EditError, Issue, strip_null_members
 from ..core.schema import PropertyHelp, SchemaIndex
 
 Confirm = Callable[[str, str], bool]
@@ -103,6 +108,42 @@ def schema_issues(ctl: DocumentController) -> list:
     return _cached(ctl, "issues", lambda doc: schema.validate(ctl.value) if schema is not None else []) or []
 
 
+def _model_issues(ctl: DocumentController) -> list[Issue]:
+    """What the schema cannot say: the geometry of the lines, repeated or dangling ids, implausible values."""
+    def find(_doc: Document) -> list[Issue]:
+        model = ctl.model
+        if not isinstance(model, dict):
+            return []
+        checks = model_checks.check(model)
+        told = {i.pointer for i in checks if i.severity == "error"}  # a section or an id, said once
+        lines = [i for line in (geometry.PRODUCTION, geometry.SERVICE)
+                 for i in geometry.build_line(model, line).diagnostics if i.pointer not in told]
+        return [replace(i, pointer=ctl.doc_pointer(i.pointer)) for i in lines + checks]  # an English document's keys
+    return _cached(ctl, f"model_issues {i18n.language()}", find) or []  # their messages are translated
+
+
+def problems(ctl: DocumentController) -> list[Issue]:
+    """Everything the interface finds wrong with the document: its text, or else the schema, the model and the
+    files it names (looked for on disk each time: they come and go without the document changing)."""
+    doc = ctl.doc
+    if doc is None:
+        return []
+    out = list(doc.parsed.issues)
+    if doc.visual_ok:
+        out += schema_issues(ctl) + _model_issues(ctl)
+        if doc.path is not None:
+            out += [replace(i, pointer=ctl.doc_pointer(i.pointer)) for i in file_issues(ctl.model, doc.path.parent)]
+    return out
+
+
+def nearest(ctl: DocumentController, pointer: str) -> str:
+    """The document's own pointer for ``pointer``, or for the closest object or list above it that exists."""
+    found = ctl.doc_pointer(pointer)
+    while found and (ctl.doc is None or ctl.doc.node(found) is None):
+        found = jp.parent(found) or ""
+    return found
+
+
 def schema_problems(ctl: DocumentController) -> dict[str, list[str]]:
     """The schema's messages per document pointer (what the tables mark in bold red), once per parse."""
     def by_pointer(_doc: Document) -> dict[str, list[str]]:
@@ -166,7 +207,8 @@ class DocumentController(QObject):
     pathChanged = Signal()
     selectionChanged = Signal(str, bool)  # pointer, reveal in tree (forced even if unchanged)
     helpChanged = Signal(str)  # pointer described by the help card
-    error = Signal(str)
+    error = Signal(str)  # an edit refused, a file that does not open
+    fileError = Signal(str)  # the document's file could not be written, or read again
     notice = Signal(str)
     externalChange = Signal()  # disk changed while dirty: ask the user
 
@@ -294,7 +336,7 @@ class DocumentController(QObject):
                 self.doc.save(target, force=True)
         except (OSError, EditError) as e:
             log.warning("could not save %s: %s", target, e)
-            self.error.emit(str(e))
+            self.fileError.emit(str(e))
             return False
         finally:
             self.file_watch.settle()
@@ -314,7 +356,7 @@ class DocumentController(QObject):
         try:
             self.doc.reload()
         except (OSError, UnicodeDecodeError) as e:
-            self.error.emit(str(e))
+            self.fileError.emit(str(e))
             return
         self._after_edit()
 
@@ -323,11 +365,8 @@ class DocumentController(QObject):
     def _after_edit(self) -> None:
         self._refresh_schema()
         if self.doc and self.doc.node(self.selection) is None:
-            p = self.selection
-            while p and self.doc.node(p) is None:
-                p = jp.parent(p) or ""
-            self.selection = p
-            self.selectionChanged.emit(p, False)
+            self.selection = nearest(self, self.selection)
+            self.selectionChanged.emit(self.selection, False)
         self.changed.emit()
 
     def _guard(self, fn: Callable[[], Any]) -> bool:

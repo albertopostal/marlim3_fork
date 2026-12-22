@@ -55,10 +55,13 @@ class Match:
 @dataclass
 class StudyColumn:
     path: str
-    values: list[Any]
+    values: list[Any]  # in the engine's units, as the cases and the saved configuration have them
     relation: str = "combination"
     match: Match | None = None
     targets: list[str] | None = None
+    # the values as the user reads them, for the names (%v1) and the preview, and their unit; never saved
+    shown: list[Any] | None = None
+    unit: str = ""
 
     def effective_targets(self) -> list[str]:
         if self.match is not None:

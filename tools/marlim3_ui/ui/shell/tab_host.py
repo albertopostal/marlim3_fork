@@ -49,6 +49,7 @@ class TabHost(Window):
             (tab.docs.changed, self._tab_state_changed),
             (tab.panelToggled, self._panel_toggled),
             (tab.viewChanged, self._update_status_bar),
+            (tab.viewChanged, self._moved),
             (tab.textCursorMoved, self.status_items.refresh_cursor),
         ]
         for sig, slot in conns:
@@ -93,6 +94,7 @@ class TabHost(Window):
         index = self.documents.indexOf(tab)
         if index >= 0:
             self.documents.removeTab(index)
+        self._trail.forget(tab)
         self._current_changed(self.documents.currentIndex())
 
     def _tab_title_changed(self, tab: DocumentTab) -> None:
@@ -123,14 +125,6 @@ class TabHost(Window):
         self.bottom.setVisible(visible)
         self.prefs.set(pref.BOTTOM_VISIBLE, bool(visible))
         self._update_actions()
-
-    def toggle_problems(self) -> None:
-        showing = self.bottom.isVisible() and self.bottom.tabs.currentWidget() is self.bottom.problems
-        if showing:
-            self.set_bottom_visible(False)
-        else:
-            self.set_bottom_visible(True)
-            self.bottom.show_problems()
 
     def focus_tab(self, tab: DocumentTab | PendingTab) -> None:
         self.documents.setCurrentWidget(tab)

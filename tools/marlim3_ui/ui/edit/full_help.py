@@ -60,15 +60,16 @@ def schema_rows(schema: dict) -> list[HelpRow]:
             if not isinstance(sub, dict):
                 continue
             path = f"{prefix}.{key}" if prefix else key
+            items = sub.get("items")
             enum = sub.get("enum")
+            unit = sub.get("unit") or (items.get("unit") if isinstance(items, dict) else None)  # a list's: its items'
             options = " ".join(format_cell(v) or '""' for v in enum) if isinstance(enum, list) else ""
             rows.append(HelpRow(
                 path, _type_text(sub), key in required, options,
                 format_cell(sub["default"]) if "default" in sub else "",
                 sub.get("description", "") if isinstance(sub.get("description"), str) else "",
-                sub.get("unit", "") if isinstance(sub.get("unit"), str) else ""))
+                unit if isinstance(unit, str) else ""))
             visit(sub, path, depth + 1)
-            items = sub.get("items")
             if isinstance(items, dict):
                 visit(items, path + "[]", depth + 1)
 

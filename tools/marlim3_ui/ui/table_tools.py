@@ -38,6 +38,7 @@ from ..core.i18n import tr
 from .theme import tokens
 
 MIN_COLUMN = 56      # fit to width never makes a column narrower than this; the table scrolls instead
+MAX_TITLE = 160      # nor wider than this for one long word of its title (a unit is never broken)
 SAMPLE_ROWS = 60  # rows measured to fit a column to its content (each costs every column a measure)
 MAX_SHARE = 420      # a very long column (descriptions, paths) counts at most this much when sharing
 
@@ -154,19 +155,23 @@ class WrapHeader(QHeaderView):
         return super().viewportEvent(e)
 
 
-ZWSP = "\u200b"
+ZWSP, JOINER = "\u200b", "\u2060"  # a place to break a line, and one where it must not break
 _BREAKS = re.compile(r"(?<=[a-zà-ú0-9])(?=[A-ZÀ-Ú])|(?<=[_/])")  # camelCase, snake_case, a/b
+_UNIT = re.compile(r"(?<=\s)\((?:[^()\s]|\([^()\s]*\))+\)$")  # "(kgf/cm2)", "((Sm3/d)/(kgf/cm2))" ending a title
 _WORDS = re.compile(r"(?<=[a-zà-ú0-9])(?=[A-ZÀ-Ú])|(?<=_)")  # words kept whole when fitting (units stay whole)
 
 
 def wrap_lines(text: str, font: QFont, width: int, max_lines: int) -> list[str]:
-    """Lines of ``text`` for ``width``: break at spaces, then at camelCase/_ boundaries, then anywhere.
+    """Lines of ``text`` for ``width``: break at spaces, then at camelCase/_ boundaries, then anywhere. A unit
+    at the end stays whole: ``(kgf/cm2)`` goes to the next line rather than break after its slash.
 
     More than ``max_lines`` lines: the last one ends with "…".
     """
     if not text:
         return [""]
-    soft = _BREAKS.sub(ZWSP, text)
+    unit = _UNIT.search(text)
+    name = text[:unit.start()] if unit else text
+    soft = _BREAKS.sub(ZWSP, name) + (JOINER.join(unit.group()) if unit else "")
     layout = QTextLayout(soft, font)
     option = QTextOption()
     option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
@@ -180,7 +185,7 @@ def wrap_lines(text: str, font: QFont, width: int, max_lines: int) -> list[str]:
         line.setLineWidth(width)
         lines.append(soft[line.textStart():line.textStart() + line.textLength()])
     layout.endLayout()
-    lines = [ln.replace(ZWSP, "").strip() for ln in lines] or [""]
+    lines = [ln.replace(ZWSP, "").replace(JOINER, "").strip() for ln in lines] or [""]
     if len(lines) > max_lines:
         rest = " ".join(lines[max_lines - 1:])
         lines = lines[:max_lines - 1] + [QFontMetrics(font).elidedText(rest, Qt.TextElideMode.ElideRight, width)]
@@ -276,7 +281,13 @@ class ColumnWidths:
         fm = QFontMetrics(self.header._font())
         words = _WORDS.sub(" ", _header_text(self.view, c)).split() or [""]
         word = max(fm.horizontalAdvance(w) for w in words) + 2 * WrapHeader.PAD_X + 4
-        return max(MIN_COLUMN, min(160, word))
+        return max(self.unit_floor(c), min(MAX_TITLE, word))
+
+    def unit_floor(self, c: int) -> int:
+        """Width that shows the title's unit whole: ``(kgf/cm2)`` is not broken, however narrow the table."""
+        unit = _UNIT.search(_header_text(self.view, c))
+        width = QFontMetrics(self.header._font()).horizontalAdvance(unit.group()) if unit else 0
+        return max(MIN_COLUMN, width + 2 * WrapHeader.PAD_X + 4)
 
     def content(self, c: int) -> int:
         key = (c, self.view.font().pointSizeF())
@@ -298,16 +309,17 @@ class ColumnWidths:
         if not cols or avail < MIN_COLUMN:
             return
         self.header.setStretchLastSection(False)
-        if MIN_COLUMN * len(cols) > avail:  # too many columns for the width: minimum widths, scroll
+        narrowest = {c: self.unit_floor(c) for c in cols}
+        if sum(narrowest.values()) > avail:  # too many columns for the width: minimum widths, scroll
             for c in cols:
-                self.header.resizeSection(c, max(MIN_COLUMN, min(self.content(c), 160)))
+                self.header.resizeSection(c, max(narrowest[c], min(self.content(c), MAX_TITLE)))
             return
         floor = {c: self.title_floor(c) for c in cols}
         want = {c: self.content(c) for c in cols}
         if sum(floor.values()) > avail:  # titles must wrap inside words: share by title width
-            base = {c: MIN_COLUMN for c in cols}
-            extra = avail - MIN_COLUMN * len(cols)
-            need = {c: floor[c] - MIN_COLUMN for c in cols}
+            base = narrowest
+            extra = avail - sum(narrowest.values())
+            need = {c: floor[c] - narrowest[c] for c in cols}
         else:
             base = floor
             extra = avail - sum(floor.values())

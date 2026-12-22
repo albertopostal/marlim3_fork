@@ -8,7 +8,7 @@ import math
 import re
 from dataclasses import dataclass
 from typing import Any
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 from .. import jsonpointer as jp
 from ..presentation import format_cell
@@ -179,8 +179,10 @@ def solve_sequence(start: Any = None, end: Any = None, count: Any = None,
 # ---------------------------------------------------------------- matching
 
 
-def find_matches(base: Any, key_filter: str, value_json: str | Any) -> list[str]:
-    """Pointers in the base whose key contains ``key_filter`` (case-insensitive) and value equals the JSON."""
+def find_matches(base: Any, key_filter: str, value_json: str | Any,
+                 read: Callable[[str, Any], Any] | None = None) -> list[str]:
+    """Pointers in the base whose key contains ``key_filter`` (case-insensitive) and value equals the JSON.
+    ``read(pointer, value)``: the value as the user reads it (in the units shown), what the JSON is compared with."""
     flt = (key_filter or "").strip().lower()
     if not flt:
         raise StudyError("Informe parte do nome da chave a pesquisar.")
@@ -197,7 +199,7 @@ def find_matches(base: Any, key_filter: str, value_json: str | Any) -> list[str]
         if isinstance(node, dict):
             for k, v in node.items():
                 p = jp.child(ptr, k)
-                if flt in k.lower() and deep_equal(v, value):
+                if flt in k.lower() and deep_equal(read(p, v) if read is not None else v, value):
                     out.append(p)
                 visit(v, p)
         elif isinstance(node, list):
@@ -264,6 +266,7 @@ class PlannedCase:
     name: str
     indices: list[int]
     values: list[Any]
+    shown: list[Any]  # the values as the user reads them (``StudyColumn.shown``)
 
 
 @dataclass
@@ -279,8 +282,9 @@ class StudyPlan:
     def case(self, ordinal: int) -> PlannedCase:
         idx = indices_at(self.blocks, self.config, ordinal)
         values = [c.values[i] for c, i in zip(self.config.columns, idx)]
-        name = format_name(self.tokens, ordinal, self.total, stem(self.base_name), self.keys, values)
-        return PlannedCase(ordinal, name, idx, values)
+        shown = [(c.shown if c.shown is not None else c.values)[i] for c, i in zip(self.config.columns, idx)]
+        name = format_name(self.tokens, ordinal, self.total, stem(self.base_name), self.keys, shown)
+        return PlannedCase(ordinal, name, idx, values, shown)
 
     def page(self, start: int, count: int = PREVIEW_PAGE) -> list[PlannedCase]:
         """Cases of one preview page; names on the page are checked for repetition."""

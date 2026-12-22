@@ -733,6 +733,64 @@ def test_summary_lists_each_lines_equipment_by_position():
     assert prod.equipment[0].pointer == "/ipr/0" and [e.pointer for e in serv.equipment] == ["/gasInj"]
 
 
+def _parts(line) -> dict:
+    return {p.key.split(".")[1]: (p.length, p.volume) for p in line.stretches}
+
+
+def test_summary_gives_the_length_and_volume_of_the_well_the_lines_and_the_annulus():
+    import copy
+    import json
+    from marlim3_ui.tests.test_ui_shell import DEMO
+    doc = json.loads(DEMO.read_text())
+    prod, serv = summary.summarize(doc).lines
+    bore = math.pi * 0.2032 ** 2 / 4
+    assert _parts(prod) == {"well": (1000, pytest.approx(1000 * bore)),  # up to the wellhead valve, master1
+                            "productionLine": (2000, pytest.approx(2000 * bore))}
+    assert prod.total_volume == pytest.approx(3000 * bore)
+    ring = math.pi * (0.3683 ** 2 - 0.2159 ** 2) / 4  # the area between the annular section's two diameters
+    assert _parts(serv) == {"serviceLine": (2000, pytest.approx(2000 * math.pi * 0.127 ** 2 / 4)),
+                            "annulus": (800, pytest.approx(800 * ring))}
+    assert summary.format_size(800, 800 * ring) == "800.0 m · 55.94 m³"
+
+    inside = copy.deepcopy(doc)
+    inside["master1"]["comprimentoMedido"] = 900  # within a duct: its volume is shared
+    assert _parts(summary.summarize(inside).lines[0])["well"] == (900, pytest.approx(900 * bore))
+    injector = {**doc, "sistema": "INJETOR"}  # flows into the well, past the valve
+    assert [(p.key, p.length) for p in summary.summarize(injector).lines[0].stretches] == [
+        ("summary.productionLine", 1000), ("summary.well", 2000)]
+    no_bore = copy.deepcopy(doc)
+    no_bore["secaoTransversal"][0].pop("diametroInterno")
+    line = summary.summarize(no_bore).lines[0]
+    assert line.total_volume is None and summary.format_size(line.total_length, None).endswith("· — m³")
+
+
+def test_summary_splits_the_lines_at_the_wellhead_valves_and_checks_them_against_the_environment():
+    """master1 and master2 part the lines; ducts in a formation, or coupled to the annulus, are in the well."""
+    import json
+    from marlim3_ui.tests.test_ui_shell import DEMO
+    doc = json.loads(DEMO.read_text())  # the well's ducts: production up to 1000 m, service from 2000 m
+
+    def lines(**valves):
+        d = {**doc, **{k: {"comprimentoMedido": v, "tempo": [0], "abertura": [1]} for k, v in valves.items()}}
+        return summary.summarize(d).lines
+
+    prod, serv = lines(master1=1000, master2=2080)
+    assert _parts(prod)["well"][0] == 1000 and not prod.wellhead.far
+    assert [v[0] for v in _parts(serv).values()] == [2080, 720]  # the valve's position, not the annular section's
+    assert serv.wellhead.distance == 80 and not serv.wellhead.far  # near enough
+    prod, serv = lines(master1=2500, master2=600)
+    assert _parts(prod)["well"][0] == 2500 and prod.wellhead.far and prod.wellhead.environment == 1000
+    assert _parts(serv)["annulus"][0] == 2200 and serv.wellhead.far and serv.wellhead.environment == 2000
+    serv = lines()[1]  # no master2: by the environment
+    assert serv.wellhead.at is None and [v[0] for v in _parts(serv).values()] == [2000, 800]
+    bare = {k: v for k, v in doc.items() if k != "master1"}
+    bare["dutosProducao"] = [{k: v for k, v in d.items() if k not in ("idFormacao", "acoplamentoTermico")}
+                             for d in doc["dutosProducao"]]
+    prod = summary.summarize(bare).lines[0]  # nothing tells where the well ends
+    assert prod.wellhead.position is None and _parts(prod) == {"well": (None, None), "productionLine": (None, None)}
+    assert summary.format_size(None, None) == "—"
+
+
 def test_ambient_interpolation_gaps_and_single_values():
     m = model(dutosProducao=[
         {**model()["dutosProducao"][0], "condicoesIniciais": {"compInter": [0, 1], "tempExterna": [10, 20]}},
@@ -747,3 +805,32 @@ def test_ambient_interpolation_gaps_and_single_values():
     assert all(math.isnan(v) for v in vel.values)  # absent field: no fabricated values
     wall = ambient.series(line, "diametroInterno")
     assert wall.values[:2] == [0.1, 0.1]
+
+
+def test_ambient_series_are_cut_at_the_wellhead():
+    """The well, the line, or both: a duct that crosses the wellhead is cut there, between two cells too."""
+    m = model(dutosProducao=[
+        {**model()["dutosProducao"][0], "condicoesIniciais": {"compInter": [0, 1], "tempExterna": [10, 20]}},
+        {**model()["dutosProducao"][1], "condicoesIniciais": {"compInter": [0, 1], "tempExterna": [30, 40]}},
+    ], master1={"comprimentoMedido": 150, "tempo": [0], "abertura": [1]})
+    line, service = (geometry.build_line(m, k) for k in (geometry.PRODUCTION, geometry.SERVICE))
+    assert summary.wells(m, line, service) == [(0.0, 150.0), None]  # no service line
+    whole = ambient.series(line, "tempExterna")
+
+    def points(s):
+        return [(x, v) for x, v in zip(s.s, s.values) if not math.isnan(v)]
+
+    well, rest = ambient.within(whole, 0, 154), ambient.within(whole, 154, 200)
+    assert points(well)[0] == (0, 10) and points(well)[-1] == (154, pytest.approx(35.4))  # inside a cell
+    assert points(rest)[0] == (154, pytest.approx(35.4)) and points(rest)[-1] == (200, 40)
+    assert sum(math.isnan(v) for v in well.values) == 1  # the joint of the ducts stays a gap
+    assert points(ambient.within(whole, 0, 200)) == points(whole)
+    wall = ambient.within(ambient.series(line, "diametroInterno"), 154, 200)
+    assert points(wall) == [(154, 0.1), (200, 0.1)]
+
+    show = ambient.window
+    assert show(200, (0, 150), True, True) == (0, 200) and show(200, (0, 150), False, False) is None
+    assert show(200, (0, 150), True, False) == (0, 150) and show(200, (0, 150), False, True) == (150, 200)
+    assert show(200, (150, 200), False, True) == (0, 150)  # an annulus: the well comes last
+    assert show(200, None, True, False) is None and show(200, None, False, True) == (0, 200)  # no well: all line
+    assert show(200, (0, 200), False, True) is None  # all well

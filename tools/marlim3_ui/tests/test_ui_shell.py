@@ -61,9 +61,9 @@ def prefs(tmp_path):
     for w in list(windows()):
         for t in w.documents.all_tabs():
             t.docs.doc = None
-        ap_page = getattr(w.built_page("generator"), "ap", None)  # built when first used
-        if ap_page is not None:
-            ap_page.history.dirty = False  # nothing to ask on close
+        generator = w.built_page("generator")  # built when first used
+        for page in (generator.ap, generator.vfp) if generator is not None else ():
+            page.history.dirty = False  # nothing to ask on close
         w.close()
         w.deleteLater()
     ctx.workspace.clear()
@@ -697,7 +697,8 @@ def test_problems_follow_the_current_tab(window, models, tmp_path):
     assert window.bottom.isVisible() and window.bottom.tabs.currentWidget() is window.bottom.problems
     item = window.bottom.problems.topLevelItem(0)
     texts = [a.text() for a in window.bottom.build_problems_menu(item).actions()]
-    assert texts == [main_window.tr(k) for k in ("problems.goto", "problems.copy", "problems.copyAll")]
+    assert texts == [main_window.tr(k) for k in ("problems.goto", "problems.copy", "problems.copyAll")] + [
+        "", main_window.tr("menu.check")]
     window.bottom.problems._go(item)
     assert broken.current_view() == "text"
     window.bottom.copy_all_problems()
@@ -1292,7 +1293,7 @@ def test_generator_is_a_page_of_its_own_and_keeps_its_draft(window, models):
     page = window.generator
     assert window.current_page() == "generator" and window.activity.buttons["generator"].isChecked()
     assert [page.tabs.tabText(i) for i in range(page.tabs.count())] == [
-        main_window.tr("gen.tab.cases"), main_window.tr("ap.tab")]
+        main_window.tr("gen.tab.cases"), main_window.tr("ap.tab"), main_window.tr("vfp.tab")]
     page.cases.set_cell(0, 0, "42")
     window.show_page("tools")
     tools.show_tool("tplppl")
@@ -1725,6 +1726,28 @@ def test_header_titles_break_at_word_and_camel_case_boundaries(qapp):
     long = wrap_lines("Vazao volumetrica standard de oleo morto mais agua", font, width, 3)
     assert len(long) == 3 and long[-1].endswith("…")
     assert wrap_lines("", font, width, 3) == [""]
+    # a unit goes to the next line whole, never in two pieces after its slash
+    assert wrap_lines("vazLiq (Sm3/d)", font, fm.horizontalAdvance("(Sm3/d)") + 4, 3) == ["vazLiq", "(Sm3/d)"]
+
+
+def test_a_narrow_table_scrolls_rather_than_break_the_units_of_its_headers(window, qtbot):
+    from PySide6.QtWidgets import QTableWidget
+
+    from marlim3_ui.ui.table_tools import TableTools
+
+    titles = ["indiceIPR", "presEstatica (kgf/cm2)", "IP ((Sm3/d)/(kgf/cm2))", "II ((Sm3/d)/(kgf/cm2))", "qMax (Sm3/d)"]
+    table = QTableWidget(1, len(titles))
+    qtbot.addWidget(table)
+    table.setHorizontalHeaderLabels(titles)
+    table.show()
+    tools = TableTools(table, "units-test")
+    for width in (320, 460, 560, 900):
+        table.resize(width, 200)
+        tools.apply()
+        for c, title in enumerate(titles[1:], 1):
+            assert tools.header.title_lines(c)[-1].endswith(title.partition(" ")[2]), (width, title)
+        assert sum(tools.header.sectionSize(c) for c in range(len(titles))) >= table.viewport().width()
+    assert sum(tools.header.sectionSize(c) for c in range(len(titles))) == table.viewport().width()  # wide: no scroll
 
 
 # ---------------------------------------------------------------- round 3

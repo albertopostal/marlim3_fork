@@ -5,7 +5,9 @@
 * closing asks once for every unsaved tab of the window, and the last window also asks about
   running simulations and saves the session (Sair saves it once, before every window closes);
 * models dropped on the window open as tabs, folders go to Resultados;
-* messages from the services go to the active window: errors as a banner, notices as toasts.
+* messages from the services go to the active window: errors as a banner, notices as toasts. An error that
+  can be put right (``Services.problem``) goes once it is; one of the runs that did not start can be checked
+  again from the banner.
 """
 
 from __future__ import annotations
@@ -15,9 +17,10 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 from ...app import preferences as pref
+from ...app.blocked_runs import RUN
 from ...core.i18n import tr
 from .host import Window
 
@@ -27,13 +30,17 @@ MODEL_SUFFIXES = (".mr3", ".json")
 
 
 class WindowRules(Window):
-    def _global(self, message: str, error: bool) -> None:
+    def _global(self, message: str, error: bool, about: str = "") -> None:
         """Application-wide messages go to the active window (or the only one)."""
         if not (self.isActiveWindow() or len(self.workspace.windows) <= 1 or QApplication.activeWindow() is None):
             return
         if error:
             log.warning("error shown: %s", message)
-            self.banner.show_message("error", message)
+            if self.banner.tells(RUN) and about != RUN:
+                self.svc.blocked.clear()  # another message takes its place
+            check = [QPushButton(tr("menu.check"), clicked=self.check_runs)] if (
+                about == RUN and self.svc.blocked.cases) else []
+            self.banner.show_message("error", message, check, about)
         else:
             self.notify(message)
             if self.banner.isVisible() and self.banner.property("kind") == "info":
@@ -106,12 +113,12 @@ class WindowRules(Window):
             self.workspace.quitting = False
 
     def _confirm_unsaved(self) -> bool:
-        """One prompt for every unsaved tab of this window, and one for the AP / VFP file being edited.
+        """One prompt for every unsaved tab of this window, and one for each AP or VFP file being edited.
         ``True`` when closing may go on."""
         if not self._confirm_unsaved_tabs():
             return False
-        ap_page = getattr(self.built_page("generator"), "ap", None)  # never shown: no AP file to ask about
-        return ap_page is None or ap_page.maybe_close()
+        page = self.built_page("generator")  # never shown: no AP or VFP file to ask about
+        return page is None or page.maybe_close()
 
     def _confirm_unsaved_tabs(self) -> bool:
         tabs = self.documents.all_tabs()

@@ -110,3 +110,35 @@ def wall_series(line: Line, key: str) -> Series:
 
 def series(line: Line, key: str) -> Series:
     return wall_series(line, key) if key in WALL_FIELDS else ambient_series(line, key)
+
+
+def window(length: float, well: tuple[float, float] | None, in_well: bool, in_line: bool) -> tuple[float, float] | None:
+    """From where to where a line ``length`` m long is drawn: its part in the ``well``, the rest, all of it, or
+    none (None). A line with nothing in a well is all line."""
+    if well is None or well[0] >= well[1]:
+        return (0.0, length) if in_line else None
+    if in_well and in_line:
+        return 0.0, length
+    if in_well:
+        return well
+    rest = (well[1], length) if well[0] <= 0 else (0.0, well[0])
+    return rest if in_line and rest[0] < rest[1] else None
+
+
+def within(series: Series, start: float, end: float) -> Series:
+    """The part of ``series`` between two measured lengths; a duct that crosses one of them is cut there."""
+    out = Series(series.key, series.unit, issues=list(series.issues))
+    points = list(zip(series.s, series.values))
+    for (s0, v0), (s1, v1) in zip(points, points[1:]):
+        if math.isnan(v0) or math.isnan(v1):
+            out.gap()
+            continue
+        a, b = max(s0, start), min(s1, end)
+        if a >= b:
+            continue
+        for s in (a, b):
+            v = v0 if s == s0 else v1 if s == s1 else v0 + (v1 - v0) * (s - s0) / (s1 - s0)
+            if not out.s or math.isnan(out.values[-1]) or out.s[-1] < s:
+                out.s.append(s)
+                out.values.append(v)
+    return out

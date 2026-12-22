@@ -494,7 +494,7 @@ def _valid_perfis(out: Path) -> None:
 def test_saida_tplppl_converts_the_models_results_or_says_why_not(window, model, qtbot):
     svc = services()
     msgs: list[tuple[str, str]] = []
-    svc.error.connect(lambda m: msgs.append(("error", m)))
+    svc.problem.connect(lambda _about, m: msgs.append(("error", m)))
     svc.notice.connect(lambda m: msgs.append(("notice", m)))
     out = model.parent / model.stem
     for f in out.glob("*.dat"):
@@ -706,6 +706,27 @@ def test_pt_profiles_draw_pressure_against_temperature_with_a_hydrate_curve_and_
     qtbot.waitUntil(lambda: bool(view.constant_lines) and view.constant_lines[0].label.toPlainText() == "TIAC",
                     timeout=5000)
     assert prefs.get(pref.RESULTS_PT_CONSTANT_NAME) == "TIAC" and prefs.get(pref.RESULTS_PT_CONSTANT_T) == 35
+
+
+def test_pt_profiles_fixed_scale_holds_the_pressure_of_the_whole_run(window, tmp_path, qtbot):
+    ws = window.results.folders
+    window.show_results([_write_pt(tmp_path / "pt")])  # pressures from 118 to 200 bar over the three instants
+    ws.show_view("pt")
+    view = ws.pt
+    qtbot.waitUntil(lambda: len(view.times) == 3 and bool(view.plot.named_curves()), timeout=5000)
+
+    def at(index: int, on: bool) -> tuple[float, ...]:
+        view.fixed_range.setChecked(on)
+        view.slider.setValue(index)
+        _settle(300)
+        return tuple(round(v, 6) for v in view.plot.getPlotItem().getViewBox().viewRange()[1])
+
+    assert view.fixed_range.isChecked()  # on by default
+    fixed = at(0, True)
+    assert at(2, True) == fixed and 100 < fixed[0] < 118 and 200 < fixed[1] < 218
+    assert at(0, False) != at(2, False)  # fitting each instant, the axis moves
+    assert services().prefs.get(pref.RESULTS_PT_FIXED_RANGE) is False  # remembered, apart from Perfis'
+    assert services().prefs.get(pref.RESULTS_FIXED_RANGE) is True
 
 
 def main_window_tr(key: str, **kw) -> str:

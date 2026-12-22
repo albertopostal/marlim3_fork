@@ -2,7 +2,8 @@
 
 Like Perfis (the time slider above the chart, marked on the timeline; Produção and Serviço on one chart or
 stacked), but each curve is the line's pressure against its temperature (``dat.pt_columns``: both at the cell
-centres, else both at the boundaries). Over the curves, both dashed:
+centres, else both at the boundaries). The pressure axis stays at the span of the whole run while the instant
+moves, as in Perfis, unless its box is unchecked. Over the curves, both dashed:
 
 * a **hydrate curve** from the library (Biblioteca › Hidrato, ``core.library``: temperature °C × pressure
   kgf/cm², converted to the units of the profiles);
@@ -30,7 +31,9 @@ from .charts import KeptCurves, MultiAxisPlot, pen_style
 from .design import charts as design
 from .library_page import default_library
 from .live import UnitAware
-from .results_page import LINES, SliderFollow, _ChartTab, _form, profile_picks, show_instants
+from .results_page import (
+    LINES, HeldRanges, SliderFollow, _ChartTab, _form, held_key, hold_range, profile_picks, show_instants,
+)
 from .theme import tokens
 from .widgets import ElidingComboBox, alive
 
@@ -89,6 +92,10 @@ class PTProfilesView(UnitAware, _ChartTab):
             constant_form.addRow(self.labels[key], field)
         self.controls.addLayout(constant_form)
         self.controls.addWidget(self.markers)
+        self.fixed_range = QCheckBox(self)  # the pressure axis stays put while the instant moves
+        self.fixed_range.setChecked(prefs.get(pref.RESULTS_PT_FIXED_RANGE))
+        self.fixed_range.toggled.connect(self._fixed_toggled)
+        self.controls.addWidget(self.fixed_range)
         self.controls.addStretch(1)
         self.controls.addWidget(self.image_btn)
         # the time slider above the chart, as in Perfis
@@ -131,6 +138,10 @@ class PTProfilesView(UnitAware, _ChartTab):
         if self.times:
             self.time_label.setText(f"{self.times[self.slider.value()]:.1f} s")
         self.follow.moved()
+
+    def _fixed_toggled(self, on: bool) -> None:
+        services().prefs.set(pref.RESULTS_PT_FIXED_RANGE, on)
+        self.draw()
 
     def _hydrate_changed(self) -> None:
         services().prefs.set(pref.RESULTS_PT_HYDRATE, self.hydrate.currentData() or "")
@@ -217,10 +228,11 @@ class PTProfilesView(UnitAware, _ChartTab):
         sets = {line: list(self.indexes.get(line, [])) for line in self.enabled_lines()}
         comparing = any(len(per_case) > 1 for per_case in sets.values())
         hydrate, error = self.hydrate_profile()
+        fixed = self.fixed_range.isChecked()  # the spans of the whole run, read with the files
         picks = profile_picks(sets, wanted_time)
 
         def show(datasets: list[dat.Dataset]) -> None:
-            loaded = [(p.line, p.case, p.time, ds) for p, ds in zip(picks, datasets)]
+            loaded = [(p.line, p.case, p.time, ds, p.profiles.ranges if fixed else {}) for p, ds in zip(picks, datasets)]
             self._render(loaded, hydrate, error, wanted_time, comparing)
 
         show_instants(self, req, picks, show)
@@ -228,12 +240,13 @@ class PTProfilesView(UnitAware, _ChartTab):
     def _render(self, loaded, hydrate: lib.Profile | None, error: str | None, wanted_time: float,
                 comparing: bool) -> None:
         notes = [tr("results.pt.hydrateError", error=error)] if error else []
-        pairs = [(line, case, t, ds, dat.pt_columns(ds.columns)) for line, case, t, ds in loaded]
-        first = next(((ds, cols) for _l, _c, _t, ds, cols in pairs if cols is not None), None)
+        pairs = [(line, case, t, ds, dat.pt_columns(ds.columns), ranges) for line, case, t, ds, ranges in loaded]
+        first = next(((ds, cols) for _l, _c, _t, ds, cols, _r in pairs if cols is not None), None)
         t_unit = first[0].columns[first[1][0]].unit if first else HYDRATE_T
         p_unit = first[0].columns[first[1][1]].unit if first else HYDRATE_P
         curves: list[tuple[Any, ...]] = []  # chart, xs, ys, unit, name, colour, dash, marker
-        for line, case, t, ds, cols in pairs:
+        held: HeldRanges = {}
+        for line, case, t, ds, cols, ranges in pairs:
             if cols is None:
                 notes.append(tr("results.pt.noColumns", case=self.page.case_name(case), line=tr("xy." + line)))
                 continue
@@ -245,11 +258,13 @@ class PTProfilesView(UnitAware, _ChartTab):
             dashed = "dot" if line == "service" and not self.stacked() else style.dash  # dashes: hydrate, constant
             curves.append((self.target(line), [r[ti] for r in ds.rows], [r[pi] for r in ds.rows], ds.columns[pi].unit,
                            self.curve_name(line, parts), style.color, dashed, self.symbol() or style.symbol))
+            hold_range(held, self.target(line), ds.columns[pi].unit, ranges.get(ds.columns[pi].name))
         layout = (self.stacked(), tuple(self.enabled_lines()), t_unit, p_unit, tr("results.pt.temperature"),
                   tr("results.pt.pressure"),
                   tuple((id(c[0]), MultiAxisPlot.axis_key(c[3], c[4]), *c[5:]) for c in curves),
                   (hydrate.name, tuple(hydrate.points())) if hydrate is not None else None,
-                  (self.constant.isChecked(), self.constant_t.value(), self.t_shown, self.constant_name.text()))
+                  (self.constant.isChecked(), self.constant_t.value(), self.t_shown, self.constant_name.text()),
+                  held_key(held))
         if self.kept.same(layout):  # only the instant moved: the curves take its data, the overlays stay
             self.kept.update([(xs, ys, name) for _p, xs, ys, _u, name, *_look in curves])
         else:
@@ -262,8 +277,10 @@ class PTProfilesView(UnitAware, _ChartTab):
                 self._overlays(plot, hydrate, t_unit, p_unit)
                 plot.getPlotItem().setLabel("left", tr("results.pt.pressure"), units=p_unit or None)
             self.finish_plots()
+            for plot, held_ranges in held.values():
+                plot.fix_y(held_ranges)
             self.kept.keep(layout, drawn)
-        firsts = [ds for _l, _c, _t, ds, cols in pairs if cols is not None]
+        firsts = [ds for _l, _c, _t, ds, cols, _r in pairs if cols is not None]
         self.details.set_dataset(firsts[0] if firsts else None)
         self.status.setText("; ".join(notes) if notes else ("" if curves else tr("results.nothingToPlot")))
 
@@ -297,6 +314,8 @@ class PTProfilesView(UnitAware, _ChartTab):
         if self.hydrate.count():
             self.hydrate.setItemText(0, tr("results.pt.hydrateNone"))
         self.constant.setText(tr("results.pt.constant"))
+        self.fixed_range.setText(tr("results.fixedRange"))
+        self.fixed_range.setToolTip(tr("results.pt.fixedRange.tip"))
         self.constant_name.setPlaceholderText(tr("results.pt.constantDefault"))
         for w in (self.constant_t, self.constant_name):
             w.setEnabled(self.constant.isChecked())

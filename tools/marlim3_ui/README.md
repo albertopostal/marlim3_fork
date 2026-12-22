@@ -55,21 +55,24 @@ interface, so the repository root stays as upstream has it.
 A slim bar on the left switches pages: **Models** (*Modelos*), **Simulation** (*Simulação*),
 **Results** (*Resultados*), **Parametrization/VFP** (*Parametrização/VFP*), **Library** (*Biblioteca*),
 **Tools** (*Ferramentas*) and, at the bottom, the **Preferences** (*Preferências*) dialog. The open models
-show as tabs on every page except Tools; on the other pages they behave as in Models (× or a middle click
-closes one, right-click gives the same menu) and a click makes that model the active one.
+show as tabs on a line of their own on every page except Tools; on the other pages they behave as in Models
+(× or a middle click closes one, right-click gives the same menu) and a click makes that model the active one.
+With no room for the whole names they lose the extension, then the middle: `mo…01` for `model01.mr3`.
 
-The **command bar** holds Open, Save, Undo and Redo; two indicators of the open model, each a menu to
-change it: **Transient / Steady state** (`configuracaoInicial.transiente`; Transient adds a minimal
-`tempo` object when the model has none) and **Black oil / Table / Compositional**
-(`modeloFluidoTabelaFlash`, `modeloFluidoComposicional`); the path of the selection; the engine menu;
-**Run ▾** (add to batch, TPL/PPL, open results, engine) and Stop; the status of the current model (with
-its log, results and folder a click away); search and the command palette; and a folder icon that opens
-the model's folder (where TPL/PPL output is written, beside the `.mr3`): the same command as
-*Model › Show in folder* (*Mostrar na pasta*).
+The **command bar** holds **Back** (*Voltar*, Alt+Left), which returns to the tab shown before (a view of the
+model, another model, another page or a tab inside one: its tooltip says which); Open, Save, Undo and Redo; two
+indicators of the open model, each a menu to change it: **Transient / Steady state**
+(`configuracaoInicial.transiente`; Transient adds a minimal `tempo` object when the model has none) and **Black
+oil / Table / Compositional** (`modeloFluidoTabelaFlash`, `modeloFluidoComposicional`); the path of the
+selection; the engine menu; **Run ▾** (check for errors, add to batch, TPL/PPL, open results, engine) and Stop;
+the status of the current model (with its log, results and folder a click away); search and the command palette;
+and a folder icon that opens the model's folder (where TPL/PPL output is written, beside the `.mr3`): the same
+command as *Model › Show in folder* (*Mostrar na pasta*).
 
 The **status bar** shows state only: the problem count, what is running (a click opens **Activity**, with
 progress and a stop button per task), the cursor position in Text and the engine. Notices appear as
-toasts; errors as a banner.
+toasts; errors as a banner, over the window or over the model they are about, which goes once what it tells is
+put right (*Models › Errors*).
 
 The **command palette** (Ctrl+K) searches open tabs, recent files, commands and the model's JSON paths;
 Ctrl+Shift+P opens it on commands, `/` or `@` searches paths. Matching is fuzzy and ignores case and
@@ -124,7 +127,8 @@ Other behaviour:
 
 ## Models
 
-Each model opens in its own tab on **Flowline** (*Tramo*). The views sit in the tab strip: **Flowline**,
+Each model opens in its own tab on **Flowline** (*Tramo*). The views sit in the row under
+the open models: **Flowline**,
 **Steady state** (*Permanente*), **Ducts** (*Dutos*), **Table** (*Tabela*), **Summary** (*Resumo*), **Text** (*Texto*),
 **Cross-sections** (*Seções transversais*), **Fluids** (*Fluidos*), **Output** (*Saída*) and
 **Transients** (*Transientes*), then ▥ and ⋯ (sort by the schema,
@@ -149,14 +153,17 @@ reached; afterwards it reads *Last run completed in …* with the run's duration
 | *Output: profile instants from a sampling plan, profile and trend variables, trend points.* | *Transients: every input that changes over time, one chart per unit.* |
 
 - **Flowline**: on the left the **XY** chart (projections, colouring, cell boundaries, PNG/SVG export) over
-  the **Environmental conditions and walls** chart; on the right the **Tree** (*Árvore*) and **Editing**
+  the **Environmental conditions and walls** chart, with check boxes for the production and service lines and,
+  in them, for the **well** and the **line** outside it (cut where *Summary* cuts them; *Well* is off when
+  nothing in the model tells where it is); on the right the **Tree** (*Árvore*) and **Editing**
   (*Edição*) side by side, with the **Contextual help** (*Ajuda Contextual*) below. A click on an XY symbol
   selects it in Tree and Editing; a double click opens equipment in Editing and a duct in **Ducts**, at its
   row. Below 1200 px the two columns become tabs.
 - The XY toolbar's **trend points** toggle (two small chart cards, production blue and solid, service
   amber and dashed) draws each active `tendP` / `tendS` point on its line, at the cell the engine
   records; hovering shows its label, measured length, dt and variables, a click selects it.
-- **Editing** shows units beside names, the label of the item an id refers to (`3 · Cement`), **values
+- **Editing** shows units beside names (every table of the interface has its values' units in its headers), the
+  label of the item an id refers to (`3 · Cement`), **values
   equal to the schema default in italic** (the tooltip says so) and **values the schema rejects in bold
   red**, with a warning icon and the schema's message in the tooltip (the fluid options of Fluids mark their
   labels the same way). Nothing stops a run: the engine is still the judge. Right-click › *Restore default
@@ -177,13 +184,15 @@ reached; afterwards it reads *Last run completed in …* with the run's duration
   **Fluids**: the fluid model, PVT file, fluid type and the production fluids (API, GOR, gas density,
   BSW). **Flow model**: *Use the drift-flux model* (`tipoModeloDrift`); on, one slip correlation for every
   flow pattern (`correlacoesPorArranjo`); off, a vertical and a horizontal black-box model and a transition
-  angle, applied to every production duct's `correlacaoMR2` after a confirmation with the count.
+  angle, applied to every production duct's `correlacaoMR2` after a confirmation with the count. Model
+  *51 · TUFFP UM 2026* needs TUFFP's own library, which does not come with Marlim3 (beside the engine's
+  executable, or named by `MARLIM3_TUFFP_LIB`), as a note under the model says.
   **Boundary conditions**: every pressure, temperature and flow rate of the separator, IPRs, gas
   injection, sources and injector in one table, filtered by kind, edited in place or several at once
   (= value, + value, × factor). Every change is one undo step. On a transient model a banner says that most
   of these settings apply to steady-state runs only, with *Switch to steady state*. Rules in `core/steady.py`.
 - **Output**: two panes. **Profiles**: the instants of `perfilProducao.tempo` and `perfilServico.tempo`
-  from a sampling plan, rows of *From (s)* and *Every (s)*, so the rate can change over time (read back
+  from a sampling plan, rows of *From* and *Every*, so the rate can change over time (read back
   from the model, or 600 s proposed for a transient model without one); a preview of the instants and
   *Generate tempo* writes them to one or both; below, the variables of each profile as check lists with
   a filter and *All* / *None*. **Trends**: the `tendP` or `tendS` points in a table (active, label,
@@ -199,28 +208,53 @@ reached; afterwards it reads *Last run completed in …* with the run's duration
   file first); where each fluid is used, as the engine reads it. Rules in `core/fluids.py`.
 - **Table**, **Text**, **Summary**, **Cross-sections**: Editing at full size (paging, block copy/paste
   from spreadsheets); a JSON editor with line numbers, folding, bracket matching, find/replace and schema
-  hover; model and line cards; cross-section drawings with a legend of layers.
-- The **bottom panel** (Ctrl+J) shows the model's **Problems**, the **Runs** and the **Log** of a run.
+  hover; model and line cards, with the length and volume of the well and the production line (parted at
+  `master1`, the wellhead valve) and of the service line and the annulus (parted at `master2`), and a warning
+  when the valve is more than 100 m from where the ducts in the well (formation or thermal coupling) end;
+  without the valve, that end parts them; cross-section drawings with a legend of layers.
+- The **bottom panel** (Ctrl+J) shows the model's **Problems** (its syntax, what the schema rejects, the
+  geometry, ids that repeat or lead nowhere, implausible values, and files it names that are missing or cannot be
+  read), the **Runs** and the **Log** of a run.
 
 Edits are text splices over the original file, so formatting, key order and number spelling of untouched
 content survive a save. Every write declares the revision it was based on.
 
+### Errors
+
+An error bar goes by itself once what it tells is put right: the text is valid JSON again, the next edit is
+accepted, the file is saved, or opens, a path that led nowhere is changed, the settings are applied. A run that
+did not start (a file the model names is missing, the engine is not where it was, the results folder is in use)
+is checked again in the background after each change, saved or not, when the settings change, when another run
+ends and when you come back from another program; the bar then says what is left, or goes. The message of a run
+that failed goes when the model is changed and saved, or runs again.
+
+**Check for errors** (*Verificar erros*, F7: in Run ▾, in the menu *Model*, over Problems and in the bars of
+runs) checks everything again: it lists what is wrong in the model's bar, which shortens as each error is
+corrected, or clears the message when nothing is. What only the engine finds needs a new run to be confirmed.
+Rules in `app/blocked_runs.py` and `ui/document_parts.py` (`TabMessages`).
+
 ## Simulation
 
-![Simulation page](docs/screenshots/light-simulation-model.png)
+![Simulation page](docs/screenshots/light-simulation-log.png)
 
-*Simulation: the batch, the status of the runs and their logs.*
+*Simulation: the batch, the status of the runs and the engine's log, as a report.*
 
 One screen: the **Batch** (*Lote*: files, folders, drag and drop), the **Execution status** (state,
 elapsed time, details) and the **Logs** of the selected run (1 s tail, filter, autoscroll). The log list
 offers `simulacao.log`, `stdout.log`, `stderr.log`, the engine's other `.log` files and its event logs,
 `LogEvento.dat` and `EventosExternos.dat`. Without an engine, a banner offers *Set up an engine*.
 
+The engine writes `simulacao.log` as JSON; it shows as a report, here and in the bottom panel: how the run ended,
+its failures and warnings (a repeated one once, with its count) and the steps it completed. A property of the
+model the engine names is a link to its place in Text. **Show the JSON** (*Mostrar o JSON*) gives the file as
+written. The engine's own messages are in Portuguese. Rules in `core/run_log.py`.
+
 A run:
 
 1. asks to save unsaved inputs;
 2. checks the engine once (`-h` must list `-i -d -o -p`), the JSON, the dependencies (recursively through
-   auxiliary JSON) and path collisions; schema warnings never block;
+   auxiliary JSON) and path collisions; a case with something wrong is left out, and the bar says why; schema
+   warnings never block;
 3. queues one job per case × engine (at most *parallelism* at a time; several engines write to sibling
    folders `<base>_<engine id>`);
 4. runs in the model's folder, so files it refers to are found, and starts the engine without a shell;
@@ -261,7 +295,8 @@ writes to two files, `TENDP-864.dat` and `TENDP-864.175.dat`) is read as one. Ri
 
 **pT profiles** draws each line's pressure against its temperature (both at the cell centres, else both at
 the boundaries) at the instant of the time slider, as Profiles does, production and service on one chart
-(service dotted) or stacked. Over them, dashed: a **hydrate curve** from the library (Library › Hydrate,
+(service dotted) or stacked. The pressure axis keeps a fixed scale over the whole run (on by default, apart
+from the one of Profiles). Over them, dashed: a **hydrate curve** from the library (Library › Hydrate,
 converted to the profiles' units) and a **constant temperature line** at the temperature typed, named as you
 like (by default WAT in English, TCD in Portuguese). The choices are remembered.
 
@@ -300,15 +335,34 @@ axis follows *Preferences › Units*; copies and CSV of the chart are in the uni
 
 ## Parametrization/VFP
 
-![AP / VFP editor](docs/screenshots/light-ap-vfp.png)
+![VFP editor](docs/screenshots/light-vfp.png)
 
-*AP / VFP: the parametric-analysis file in sections, a table of sweeps and a check pane.*
+*VFP: the options, the table of values and the check of the file.*
 
-Two tabs. **Case generator** (*Gerador de casos*): input, options and output sections, a value grid with a
-column inspector (each column a model *Parameter*), a preview and a run row. **AP / VFP**: the
-parametric-analysis file (`leituraAP.json`) in three panes: **Sections**, **Edit** with a **Table** of the
-sweeps, and **Check** (case count, problems, the file as it will be written); *Use in model* sets `AP` and
-`arquivoAP` in one undo step. Steady state only; a banner offers to switch a transient model. Rules in
+Three tabs:
+
+- **Case generator** (*Gerador de casos*): input, options and output sections, a value grid with a column
+  inspector (each column a model *Parameter*), a preview and a run row. Values are shown and typed in the
+  units chosen (each column's header says which, and `10 bar` names its own), searched for in the model as its
+  tables show them, and named so in the cases (`%v1`) and the preview; the cases written and the saved
+  configuration (`estudo_*.json`) are in the engine's units. A column that sets keys of different quantities
+  has no unit: its values are the engine's.
+- **AP**: a parametric-analysis file (`leituraAP.json`) in five panes: **General** (`tipoAP`, `vfp`,
+  `combinacao`, `imprimePerfil`, `nthread`), **Sections** (unticking one takes it out of the file, ticking it
+  again brings its values back), **Edit** (the section chosen), a **Table** of every sweep side by side, and
+  **Check** (case count, problems, the file as it will be written).
+- **VFP**: the same file for VFP tables, always with `tipoAP` 1 and every combination: **Options** (`vfp`, the
+  format, with the files the engine writes for it; `nthread`; the artificial lift quantity, one of gas rate and
+  ESP frequency; the sources), the **Table** (liquid rate, separator pressure, GOR, BSW and the lift, one
+  column each) and **Check**.
+
+A model's file opens in the tab of its kind (`tipoAP` 1 in VFP, 0 in AP), and the other tab says where it is.
+*Use in model* sets `AP` and `arquivoAP`, and `paralelizaAP` when `nthread` is above 1 (the engine counts it
+only then), in one undo step. Steady state only; a banner offers to switch a transient model.
+
+A cell of these tabs takes a series as well as a value: `10, 20, 30`, `start:end:step` (`10:30:10` is 10, 20,
+30) or `start::end::multiplier` (`1::1000::10` is 1, 10, 100, 1000), mixed as needed and with a unit of their
+own at the end (`10:50:10 psi`). In the generator a series fills the rows down. Rules in
 `app/viewmodels/generator.py` and `core/ap_input.py`.
 
 ## Library
@@ -358,13 +412,17 @@ Marlim2 and Saved data. Export and import as JSON from the footer.
 the interface shows them in a unit system: *As the engine* (the default), *SI* (bar, °C, m, m³/d, Sm³/d…)
 or *Field* (psi, °F, ft, bbl/d, STB/d, Mscf/d…), and any quantity can take another unit of its own. The
 choice reaches every open window at once: the model's tables, the steady-state form, the fluids, the
-transient charts, the Library's tables, the results' charts and data tables, the parametric views and the
-pT tab's constant temperature. Models and library files stay in the engine's units: what is typed is
-converted when it is written, and a value can be typed with its own unit (`10 bar`, `50 °F`, `1.5 psi`),
+cross-sections, the output, the transient charts, the case generator and the AP and VFP tables, the
+Library's tables, the results' charts and data tables, the parametric views and the pT tab's constant
+temperature. Models, AP files, study configurations and library files stay in the engine's units: what is
+typed is converted when it is written, and a value can be typed with its own unit (`10 bar`, `50 °F`, `1.5 psi`),
 which wins over the one shown; a unit of another quantity is refused with a message. Numbers always take a
 dot for decimals and a comma between list items (`1.5`, `[1, 2]`); `1,5` is not a number. Pressures are
-absolute (no gauge units), apart from the gas-lift calibration (`pressaoCalibracao`, kgf/cm² gauge; and
-`temperaturaCalibracao`, °C), whose units the interface sets over the engine's schema. A value whose shown
+absolute (no gauge units), apart from the gas-lift calibration (`pressaoCalibracao`, kgf/cm² gauge). Diameters,
+thicknesses and roughness have a unit of their own (inches in *Field*, where lengths are in feet), and an
+efficiency stays in %. The interface corrects the units the engine's schemas have wrong (the gas-lift
+calibration's) or leave out (the diameters of `secaoTransversal`, `tendS`, `master2.tempo`…): the list is
+`UNIT_FIXES` in `core/schema.py`. A value whose shown
 text did not change keeps its stored value exactly. A step (*Add* in the boundary conditions) is converted as a difference: 9 °F
 more is 5 °C more. Copies and CSV files of tables and charts are in the units shown, their headers saying
 which. A unit chosen on a chart's axis (right-click › unit) is kept for that chart over the unit system.
@@ -383,7 +441,9 @@ the Windows and Linux keys are:
 | Ctrl+W / Ctrl+Shift+M | Close tab / Move to new window |
 | Ctrl+Tab, Ctrl+PgDown / Ctrl+Shift+Tab, Ctrl+PgUp | Next / previous tab |
 | Ctrl+1 … Ctrl+6 / Ctrl+, | Models, Simulation, Results, Parametrization/VFP, Library, Tools / Preferences |
+| Alt+Left | Back to the tab shown before |
 | F5 / Shift+F5 / Ctrl+Shift+F5 | Run / Stop the current model / Stop all |
+| F7 | Check for errors |
 | Ctrl+Shift+B / Ctrl+Shift+E | Add to batch / Open results |
 | Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) / Ctrl+Alt+O | Undo / Redo / Sort by the schema |
 | Ctrl+B / Ctrl+Alt+B / Ctrl+J | Tree / Contextual help / bottom panel |
@@ -427,8 +487,8 @@ in CI shows it from the log.
 
 | Package | Role |
 |---|---|
-| `app/` | Qt without widgets: the `AppContext` composition root, `TaskManager` (background work with progress, cancel and locks), `Workspace` (windows, open documents, recent files), typed `Preferences` with migrations, the command table, services (settings, jobs, batch) and page view-models. |
-| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis results, VFP and standard (`parametric.py`), jobs (queue, staging, WSL), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), library profiles (`library.py`). |
+| `app/` | Qt without widgets: the `AppContext` composition root, `TaskManager` (background work with progress, cancel and locks), `Workspace` (windows, open documents, recent files), typed `Preferences` with migrations, the command table, services (settings, jobs, batch, the runs that did not start) and page view-models. |
+| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis results, VFP and standard (`parametric.py`), jobs (queue, staging, WSL), the engine's log as a report (`run_log.py`), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), library profiles (`library.py`). |
 | `ui/` | Widgets: main window, document tabs, panes (`PaneSplitter`), charts (`PlotView` and its toolbar), one module per page; language and theme changes travel as events (`Retranslatable`, `Themed`). No module keeps mutable state. |
 | `ui/shell/` | The window's frame: command bar, status bar, activity, palette, start page, activity bar, case tabs, and the `MainWindow` mixins. |
 | `ui/design/`, `ui/components/` | The design system (tokens, chart palette) and reusable widgets; `python -m marlim3_ui.gallery` shows them. |
@@ -441,7 +501,7 @@ From this folder (`tools/marlim3_ui`):
 
 ```bash
 uv sync --group dev
-QT_QPA_PLATFORM=offscreen uv run pytest            # all tests (about half an hour); or name files
+QT_QPA_PLATFORM=offscreen uv run pytest            # all tests (about five minutes); or name files
 uvx ruff@0.17.6 check                              # lint
 PYTHONPATH=.. uv run --with mypy==2.4.1 mypy --strict -p marlim3_ui.core -p marlim3_ui.app
 PYTHONPATH=.. uv run --with mypy==2.4.1 python -m marlim3_ui.devtools.mypy_ratchet

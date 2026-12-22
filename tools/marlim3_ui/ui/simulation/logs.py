@@ -1,31 +1,28 @@
-"""Logs: one searchable run picker, the run's log files, a line filter and the tail of the log."""
+"""Logs: one searchable run picker, the run's log files, a line filter and the log (``log_view.py``)."""
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QTextCursor
-from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QCompleter, QHBoxLayout, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
-)
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QCheckBox, QComboBox, QCompleter, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from ...app.viewmodels.simulation import display
 from ...core.i18n import tr
 from .. import icons
 from ..components.search_field import SearchField
 from ..live import Retranslatable
-from ..theme import mono_font
 from ..widgets import Panel
+from .log_view import LogView, open_at
 
 LOG_REFRESH_MS = 1000
 
 
 class LogPanel(Retranslatable, Panel):
-    def __init__(self, vm):
+    def __init__(self, vm, window):
         super().__init__(tr("sim.tab.logs"))
-        self.vm = vm
+        self.vm, self.window_ = vm, window
         body = QWidget()
         lay = QVBoxLayout(body)
         lay.setContentsMargins(8, 8, 8, 8)
@@ -53,13 +50,14 @@ class LogPanel(Retranslatable, Panel):
         self.log_filter.textChanged.connect(self.refresh)
         self.autoscroll = QCheckBox(checked=True)
         self.open_log_btn = QPushButton(clicked=self.open_log)
+        self.log_view = LogView(follow=self.autoscroll.isChecked)
+        self.log_view.located.connect(self._locate)
+        self.log_view.reportShown.connect(lambda on: self.autoscroll.setVisible(not on))  # a report stays at its top
         tools.addWidget(self.log_filter, 1)
+        tools.addWidget(self.log_view.raw_cb)
         tools.addWidget(self.autoscroll)
         tools.addWidget(self.open_log_btn)
         lay.addLayout(tools)
-        self.log_view = QPlainTextEdit(readOnly=True)
-        self.log_view.setFont(mono_font())
-        self.log_view.setMaximumBlockCount(20000)
         lay.addWidget(self.log_view, 1)
         self.body_layout.addWidget(body)
         self.timer = QTimer(self, interval=LOG_REFRESH_MS)  # started while the page is shown
@@ -101,24 +99,13 @@ class LogPanel(Retranslatable, Panel):
             self.log_job.setCurrentIndex(i)
 
     def refresh(self, *_a) -> None:
-        path = self.log_file.currentData()
-        seen = (path, self.log_filter.text(), self.log_job.count(), _stamp(path))
-        if seen == getattr(self, "_seen", None):
-            return  # the timer's tick: nothing changed, nothing read (a network drive stays quiet)
-        self._seen = seen
-        if not path:
-            text = tr("logs.none") if self.log_job.count() else tr("logs.noJobs")
-        else:
-            text = self.vm.log_text(Path(path), self.log_filter.text())
-        if text == self.log_view.toPlainText():
-            return
-        bar = self.log_view.verticalScrollBar()
-        at_end, keep = bar.value() >= bar.maximum() - 2, bar.value()
-        self.log_view.setPlainText(text)
-        if self.autoscroll.isChecked() or at_end:
-            self.log_view.moveCursor(QTextCursor.MoveOperation.End)
-        else:
-            bar.setValue(keep)
+        self.log_view.show_file(self.log_file.currentData(), self.log_filter.text(),
+                                tr("logs.none") if self.log_job.count() else tr("logs.noJobs"))
+
+    def _locate(self, pointer: str, line: int) -> None:
+        job = self.vm.job(self.log_job.currentData())
+        if job is not None:
+            open_at(self.window_, job.input, pointer, line)
 
     def open_log(self) -> None:
         path = self.log_file.currentData()
@@ -130,12 +117,3 @@ class LogPanel(Retranslatable, Panel):
         self.log_job.lineEdit().setPlaceholderText(tr("logs.pickRun"))
         self.autoscroll.setText(tr("logs.autoscroll"))
         self.open_log_btn.setText(tr("logs.open"))
-
-
-def _stamp(path: str | None) -> tuple[int, int] | None:
-    """Size and time of a log file: read again only when they change."""
-    try:
-        st = os.stat(path) if path else None
-    except OSError:
-        return None
-    return (st.st_size, st.st_mtime_ns) if st else None

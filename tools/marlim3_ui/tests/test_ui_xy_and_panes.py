@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QApplication, QToolTip  # noqa: E402
 
 from marlim3_ui.app import preferences as pref  # noqa: E402
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
-from marlim3_ui.core import i18n  # noqa: E402
+from marlim3_ui.core import ambient, geometry, i18n, summary  # noqa: E402
 from marlim3_ui.ui import theme  # noqa: E402
 from marlim3_ui.ui.main_window import MainWindow, windows  # noqa: E402
 from marlim3_ui.ui.overview import xy_view  # noqa: E402
@@ -171,12 +171,14 @@ def test_a_failed_run_message_goes_when_the_case_runs_again(tab, monkeypatch):
     from marlim3_ui.core.jobs import Job
 
     tab.runs.runFailed.emit("Simulação falhou: x")
-    assert tab.banner.isVisible() and tab.messages.run_error
+    assert tab.banner.isVisible() and tab.banner.about == "run"
+    QApplication.processEvents()
     job = Job(id="j", input=str(tab.path), output=str(tab.path.parent / "out"), engine={"id": "x"}, state="running")
     monkeypatch.setattr(tab.runs, "current_job", lambda: job)
     tab.runs.jobsChanged.emit()
-    assert not tab.banner.isVisible() and not tab.messages.run_error
-    tab.messages.error("outro erro")  # other errors stay until dismissed
+    assert not tab.banner.isVisible()
+    tab.messages.error("outro erro")  # not about the run: it stays
+    QApplication.processEvents()
     tab.runs.jobsChanged.emit()
     assert tab.banner.isVisible()
 
@@ -211,6 +213,51 @@ def test_a_hidden_pane_leaves_its_space_and_a_small_button(tab, qtbot):
     tree.rail.click()
     assert not tree.isHidden() and not tree.rail.isVisible()
     assert tab.panel_visible("explorer")
+
+
+def test_the_ambient_chart_shows_the_lines_and_the_parts_of_them_ticked(tab):
+    chart = tab.xy.ambient
+    boxes = {"prod": chart.prod_cb, "serv": chart.serv_cb, "well": chart.well_cb, "line": chart.line_cb}
+    assert [b.text() for b in boxes.values()] == ["Produção", "Serviço", "Poço", "Linha"]
+    assert all(b.isChecked() and b.isEnabled() for b in boxes.values())
+
+    def curves() -> dict[str, tuple[float, float]]:
+        """Name of each curve → from where to where it is drawn, m."""
+        items = [i for v in chart.plot._views.values() for i in v.addedItems if getattr(i, "xData", None) is not None]
+        return {i.name(): (min(i.xData), max(i.xData)) for i in items}
+
+    prod, serv = "Temperatura externa · Produção", "Temperatura externa · Serviço"
+    whole = curves()
+    model = tab.docs.value
+    wells = summary.wells(model, *(geometry.build_line(model, k) for k in (geometry.PRODUCTION, geometry.SERVICE)))
+    boxes["line"].setChecked(False)  # only what is in the well: the column and the annulus
+    assert curves()[prod] == pytest.approx(wells[0]) and curves()[serv] == pytest.approx(wells[1])
+    boxes["line"].setChecked(True)
+    boxes["well"].setChecked(False)
+    assert curves()[prod] == pytest.approx((wells[0][1], whole[prod][1]))
+    assert curves()[serv] == pytest.approx((0, wells[1][0]))
+    boxes["well"].setChecked(True)
+    boxes["serv"].setChecked(False)
+    assert prod in curves() and serv not in curves()
+    boxes["prod"].setChecked(False)
+    assert curves() == {}
+    for b in boxes.values():
+        b.setChecked(True)
+    assert curves() == whole
+
+    tab.docs.set_values([("/configuracaoInicial/linhaGas", False)])  # no service line: nothing to show of it
+    assert not boxes["serv"].isEnabled() and boxes["well"].isEnabled()
+
+
+def test_the_choices_of_the_ambient_chart_wrap_without_being_cut(tab, qtbot):
+    chart = tab.xy.ambient
+    chart.series.set_selected(ambient.AMBIENT_FIELDS + ambient.WALL_FIELDS)  # nine chips: several rows
+    for _ in range(20):
+        QApplication.processEvents()
+    chips = chart.series.chips.values()
+    assert len({c.y() for c in chips}) > 1
+    assert max(c.geometry().bottom() for c in chips) < chart.series.height()
+    assert chart.series.geometry().top() > chart.well_cb.parentWidget().geometry().bottom()  # under the check boxes
 
 
 def test_the_colouring_by_temperature_is_named_ambient_temperature(tab):

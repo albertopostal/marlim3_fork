@@ -31,10 +31,32 @@ def _draft7() -> Any:
     return Draft7Validator
 
 
-# Keys whose schema unit is not the unit the engine reads: the gas-lift valve's calibration is read in
-# kgf/cm2 (gauge, shown as any pressure) and in °C (SisProd.cpp), while the schema says psi and degF.
-# Remove an entry once the schema is corrected (tests/test_unit_system.py notices the change).
-UNIT_FIXES: dict[str, str] = {"pressaoCalibracao": "kgf/cm2", "temperaturaCalibracao": "degC"}
+# Units the engine's schemas have wrong, or leave out: the ones the engine reads. The gas-lift valve's calibration
+# is in kgf/cm2 (gauge, shown as any pressure) and in °C (SisProd.cpp), while the schemas say psi and degF; the
+# others have none, though a like object's same key does (``dt`` of ``tendP`` for the other trends), or though the
+# description says it. ``*``: the items of a list. They go into the schema when it is loaded, so the help, the
+# tables and the conversions agree. Remove an entry once the schemas have it (tests/test_unit_system.py notices).
+UNIT_FIXES: dict[str, str] = {
+    "/fonteGasLift/*/pressaoCalibracao": "kgf/cm2", "/fonteGasLift/*/temperaturaCalibracao": "degC",
+    "/secaoTransversal/*/diametroExterno": "m", "/secaoTransversal/*/diametroInterno": "m",
+    "/fluidosProducao/*/tempOleoMorto/*": "degC", "/fluidosProducao/*/viscOleoMorto/*": "cP",
+    "/master2/tempo/*": "s", "/tempo/tempoSegrega/*": "s", "/parafina/TIACusuario": "degC",
+    "/tendS/*/comprimentoMedido": "m", "/tendS/*/dt": "s",
+    "/tendTransP/*/comprimentoMedido": "m", "/tendTransP/*/dt": "s",
+    "/tendTransS/*/comprimentoMedido": "m", "/tendTransS/*/dt": "s",
+    "/bcs/*/eficiencia/*": "%", "/bcs/*/EficienciaMotor": "%",
+    "/deltaPressao/*/eficLiq": "%", "/deltaPressao/*/eficGas": "%",
+    # the same in the English schema
+    "/gasLiftSource/*/calibrationPressure": "kgf/cm2", "/gasLiftSource/*/calibrationTemperature": "degC",
+    "/crossSection/*/outerDiameter": "m", "/crossSection/*/innerDiameter": "m",
+    "/productionFluid/*/deadOilTemp/*": "degC", "/productionFluid/*/deadOilVisc/*": "cP",
+    "/masterValve2/time/*": "s", "/time/segregationTime/*": "s",
+    "/serviceTrend/*/measuredLength": "m", "/serviceTrend/*/dt": "s",
+    "/crossProductionTrend/*/measuredLength": "m", "/crossProductionTrend/*/dt": "s",
+    "/crossServiceTrend/*/measuredLength": "m", "/crossServiceTrend/*/dt": "s",
+    "/esp/*/efficiency/*": "%", "/esp/*/motorEfficiency": "%",
+    "/pressureDrop/*/liquidEfficiency": "%", "/pressureDrop/*/gasEfficiency": "%",
+}
 
 
 @dataclass
@@ -63,6 +85,16 @@ def detect_language(value: Any) -> str:
     return "pt"
 
 
+def fix_node(schema: dict[str, Any], path: str) -> dict[str, Any] | None:
+    """The schema node a path of ``UNIT_FIXES`` names; None in the schema of the other language."""
+    node: Any = schema
+    for token in jp.split(path):
+        node = node.get("items") if token == "*" else (node.get("properties") or {}).get(token)
+        if not isinstance(node, dict):
+            return None
+    return node if isinstance(node, dict) else None
+
+
 class SchemaIndex:
     def __init__(self, schema: dict[str, Any], source: Path | None = None):
         self.schema = schema
@@ -71,7 +103,12 @@ class SchemaIndex:
 
     @classmethod
     def load(cls, path: Path) -> SchemaIndex:
-        return cls(json.loads(Path(path).read_text(encoding="utf-8")), Path(path))
+        schema = json.loads(Path(path).read_text(encoding="utf-8"))
+        for where, unit in UNIT_FIXES.items():
+            node = fix_node(schema, where)
+            if node is not None:
+                node["unit"] = unit
+        return cls(schema, Path(path))
 
     # ---- navigation
 
@@ -105,7 +142,8 @@ class SchemaIndex:
         t = sub.get("type")
         type_text = " | ".join(t) if isinstance(t, list) else t
         default = sub.get("default", _MISSING)
-        unit = UNIT_FIXES.get(key or "", sub.get("unit"))
+        items = sub.get("items")
+        unit = sub.get("unit") or (items.get("unit") if isinstance(items, dict) else None)  # a list's: its items'
         description = sub.get("description")
         enum = sub.get("enum")
         return PropertyHelp(

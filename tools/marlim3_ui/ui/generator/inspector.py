@@ -8,8 +8,10 @@ from PySide6.QtWidgets import (
     QRadioButton, QToolButton, QVBoxLayout, QWidget,
 )
 
+from ...core import ap_input as ap
 from ...core import jsonpointer as jp
 from ...core import study as st
+from ...core import unit_system as us
 from ...core.i18n import tr
 from ...core.presentation import format_cell
 from .. import icons
@@ -83,14 +85,18 @@ class ColumnInspector(Retranslatable, QGroupBox):
         self.seq_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         f.addWidget(self.seq_toggle)
         self.seq_box = QWidget()
-        sb = QHBoxLayout(self.seq_box)
-        sb.setContentsMargins(16, 0, 0, 0)
+        sq = QVBoxLayout(self.seq_box)
+        sq.setContentsMargins(16, 0, 0, 0)
+        sb = QHBoxLayout()
         self.seq = {k: QLineEdit(maximumWidth=120) for k in SEQUENCE_FIELDS}
         for e in self.seq.values():
             sb.addWidget(e)
         self.seq_btn = QPushButton(clicked=self.fill_sequence)
         sb.addWidget(self.seq_btn)
         sb.addStretch(1)
+        sq.addLayout(sb)
+        self.seq_hint = QLabel(objectName="muted", wordWrap=True)  # the same, typed in a cell
+        sq.addWidget(self.seq_hint)
         f.addWidget(self.seq_box)
         self.seq_box.hide()
         f.addStretch(1)
@@ -193,6 +199,17 @@ class ColumnInspector(Retranslatable, QGroupBox):
         self.seq[field].setText(format_cell(st.as_number(computed)))  # 2, not 2.0
         self.grid.set_column(self.col, [format_cell(v) for v in values])
 
+    def series(self, col: int, text: str) -> list[str] | None:
+        """The cells of a series typed in one of ``col`` (``10:50:10``); None: the text stays as it is."""
+        try:
+            return self.vm.series(col, text, self.base())
+        except ap.SeriesError as e:
+            self.error.emit(tr("ap.badSeries", key=tr("gen.column", n=col + 1), text=str(e)))
+        except us.UnitError as e:
+            self.error.emit(f"{tr('gen.column', n=col + 1)}: " + tr(
+                "units.err.typed", unit=str(e), expected=self.vm.columns[col]["units"].label or "—"))
+        return None
+
     def retranslate(self) -> None:
         self.path_label.setText(tr("gen.path"))
         self.path.toggle.setToolTip(tr("gen.path.all"))
@@ -209,4 +226,5 @@ class ColumnInspector(Retranslatable, QGroupBox):
         for k, e in self.seq.items():
             e.setPlaceholderText(tr("gen.seq." + k))
         self.seq_btn.setText(tr("gen.seq.fill"))
+        self.seq_hint.setText(tr("gen.seq.hint"))
         self.setTitle(tr("gen.column", n=self.col + 1))

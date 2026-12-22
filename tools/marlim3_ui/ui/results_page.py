@@ -33,7 +33,7 @@ from . import icons, tasks
 from .charts import KeptCurves, MultiAxisPlot, series_style
 from .plotting import save_image_dialog
 from .run_controller import export_tplppl
-from ..app.services import services
+from ..app.services import FILE, RESULTS, TOOL, services
 from .components.search_field import SearchField
 from .table_tools import TableTools
 from .components.icon_label import IconLabel
@@ -227,7 +227,8 @@ class DatasetDetails(UnitAware, QWidget):
                 with open(path, "w", encoding="utf-8", newline="") as fh:
                     fh.write(dat.to_csv(ds))  # the whole file, not just the visible curve/instant
 
-            tasks.run(write, None, lambda e: services().error.emit(str(e)))  # a large file takes seconds
+            svc = services()  # on a worker: a large file takes seconds
+            tasks.run(write, lambda _: svc.settled.emit(FILE, ""), lambda e: svc.problem.emit(FILE, str(e)))
 
 
 CONVERT_ON_WORKER = 200_000  # cells: a larger table is converted to the units shown off the GUI thread
@@ -354,6 +355,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         self.import_folder_btn.clicked.connect(self._import_folders)
         self.folder_edit = QLineEdit(placeholderText=tr("results.folder.placeholder"))
         self.folder_edit.returnPressed.connect(lambda: _add_typed(self))  # a folder typed or pasted
+        self.folder_edit.textEdited.connect(lambda _text: self.svc.settled.emit(RESULTS, ""))  # another one
         self.pick_btn = QPushButton(icons.icon("add"), tr("results.addTyped"))
         self.pick_btn.clicked.connect(lambda: _add_typed(self) if self.folder_edit.text().strip() else self._pick())
         self.refresh_btn = QPushButton(tr("results.refresh"))  # the page's Atualizar does it: kept hidden
@@ -464,7 +466,9 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
     def add_folders(self, folders: list[Path], quiet: bool = False) -> None:
         missing = [f for f in folders if not Path(f).is_dir()]
         if missing and not quiet:
-            self.svc.error.emit(tr("results.missingFolder", path=", ".join(map(str, missing))))
+            self.svc.problem.emit(RESULTS, tr("results.missingFolder", path=", ".join(map(str, missing))))
+        elif not quiet:
+            self.svc.settled.emit(RESULTS, "")
         found = 0
         recent = list(self.svc.prefs.get(pref.RESULTS_RECENT))
         for f in folders:
@@ -517,7 +521,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         case = self._case(item.data(Qt.ItemDataRole.UserRole)) if item is not None else None
         text = str(case.path) if case is not None else self.folder_edit.text().strip()  # the selected case
         if not text or not Path(text).is_dir():
-            self.svc.error.emit(tr("results.missingFolder", path=text))
+            self.svc.problem.emit(TOOL, tr("results.missingFolder", path=text))
             return
         export_tplppl(self.window_, [Path(text)], on_done=lambda _rows: self.refresh())
 
@@ -881,6 +885,8 @@ class ResultsPage(Retranslatable, QWidget):
     Múltiplos resultados is built the first time it is chosen or used (``folders``), and each view of a tab
     the first time it shows cases (``view_of``): most sessions open few of them."""
 
+    tabChanged = Signal()  # another tab, or another view of the tab shown
+
     def __init__(self, docs, window, parent: QWidget | None = None):
         super().__init__(parent)
         self.docs, self.window_ = docs, window
@@ -945,6 +951,7 @@ class ResultsPage(Retranslatable, QWidget):
         if i == 1:
             self.folders  # noqa: B018 - built the first time it is chosen
         self.view_switch.set_value(self.ws.current_view())
+        self.tabChanged.emit()
         self.live.signature = None  # other folders: compared from now on
         if self.auto.isChecked():
             self.live.tick()
@@ -952,6 +959,21 @@ class ResultsPage(Retranslatable, QWidget):
     def _view_shown(self, key: str) -> None:
         if self.sender() is self.ws:  # the tab shown changed its view: the switch follows
             self.view_switch.set_value(key)
+            self.tabChanged.emit()
+
+    def current_tab(self) -> str:
+        """The tab and its view: ``current/profiles``, ``folders/trends``."""
+        return f"{'current' if self.ws is self.current else 'folders'}/{self.ws.current_view()}"
+
+    def show_tab(self, name: str) -> None:
+        tab, _, view = name.partition("/")
+        self.workspaces.setCurrentIndex(int(tab == "folders"))
+        self.ws.show_view(view)
+
+    def tab_title(self, name: str) -> str:
+        tab, _, view = name.partition("/")
+        title = tr(dict(VIEW_KEYS)[view])
+        return title if tab == "current" else f"{tr('results.ws.folders')} › {title}"
 
     def _auto_toggled(self, on: bool) -> None:
         services().prefs.set(pref.RESULTS_AUTO_REFRESH, on)
@@ -1201,8 +1223,10 @@ class _ChartTab(Retranslatable, QWidget):
         path, _ = QFileDialog.getSaveFileName(self, tr("export.image"), "grafico.png", "PNG (*.png)")
         for plot in (self.plot, self.plot2):
             plot.toolbar.hide()
-        if path and not self.chart.grab().save(path):  # both stacked charts in one image
-            services().error.emit(tr("plot.saveFailed", path=path))
+        if path and self.chart.grab().save(path):  # both stacked charts in one image
+            services().settled.emit(FILE, "")
+        elif path:
+            services().problem.emit(FILE, tr("plot.saveFailed", path=path))
 
     def retranslate(self) -> None:
         self.controls_panel.set_title(tr("results.controls"))
@@ -1657,6 +1681,24 @@ def profile_picks(sets: dict[str, list[tuple[rs.CaseFolder, rs.ProfileSet]]], wa
             if (t := ps.nearest(wanted)) is not None]
 
 
+#: per chart (by id): the chart and, for each unit, the range its axis is held at
+HeldRanges = dict[int, tuple[MultiAxisPlot, dict[str, tuple[float, float]]]]
+
+
+def hold_range(held: HeldRanges, plot: MultiAxisPlot, unit: str, span: tuple[float, float] | None) -> None:
+    """Widen the range held for ``unit`` in ``plot`` to take in ``span`` (a variable over the whole run)."""
+    if span is None:
+        return
+    ranges = held.setdefault(id(plot), (plot, {}))[1]
+    old = ranges.get(unit, span)
+    ranges[unit] = (min(old[0], span[0]), max(old[1], span[1]))
+
+
+def held_key(held: HeldRanges) -> tuple[Any, ...]:
+    """``held`` as part of what a drawing is compared by (``KeptCurves``)."""
+    return tuple((id(plot), tuple(sorted(ranges.items()))) for plot, ranges in held.values())
+
+
 def show_instants(view: Any, req: int, picks: list[Pick], show: Callable[[list[dat.Dataset]], None]) -> None:
     """The instants of ``picks`` to ``show`` (``view``: a profile chart, its drawing ``req``): at once when their
     files are in memory (``rs.ProfileStore``), else read in a worker, the slider following (``SliderFollow``)."""
@@ -1794,7 +1836,7 @@ class ProfilesView(_ChartTab):
     def _render(self, loaded, wanted_time, wanted, comparing) -> None:
         notes = []
         curves: list[tuple[Any, ...]] = []  # chart, xs, ys, unit, name, colour, dash, marker
-        held: dict[int, tuple[MultiAxisPlot, dict[str, tuple[float, float]]]] = {}  # per chart: unit -> range
+        held: HeldRanges = {}
         for line, case, t, ds, ranges in loaded:
             variables = wanted.get(line, [])
             multiple = len(variables) > 1
@@ -1828,14 +1870,10 @@ class ProfilesView(_ChartTab):
                 unit = ds.columns[yi].unit
                 curves.append((plot, xs, ys, unit, self.curve_name(line, parts), style.color,
                                "dash" if dashed else style.dash, self.symbol() or style.symbol))
-                if var in ranges:  # the whole run's span of this variable, on its unit's axis
-                    units = held.setdefault(id(plot), (plot, {}))[1]
-                    lo, hi = ranges[var]
-                    old = units.get(unit)
-                    units[unit] = (lo, hi) if old is None else (min(old[0], lo), max(old[1], hi))
+                hold_range(held, plot, unit, ranges.get(var))
         layout = (self.stacked(), tuple(self.enabled_lines()), tr("results.lengthAxis"),
                   tuple((id(c[0]), MultiAxisPlot.axis_key(c[3], c[4]), *c[5:]) for c in curves),
-                  tuple((id(plot), tuple(sorted(units.items()))) for plot, units in held.values()))
+                  held_key(held))
         if self.kept.same(layout):  # only the instant moved: the curves take its data
             self.kept.update([(xs, ys, name) for _p, xs, ys, _u, name, *_look in curves])
         else:

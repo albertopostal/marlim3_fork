@@ -238,8 +238,9 @@ class TableModel(QAbstractTableModel):
             key = self.layout.columns[section]
             if self.layout.mode == "objects":  # the unit in the header, so the cells hold only numbers
                 unit = self.unit_of(jp.join([*jp.split(self.layout.base), 0, *self.column_path(section)]))[0]
-                if unit:
-                    return f"{key} ({us.current().shown(unit, key)})"
+                return us.titled(key, unit)
+            if self.layout.mode in ("scalars", "scalar"):  # a list of numbers, or one value
+                return us.titled(key, *self.unit_of(self.layout.base))
             return key
         if self.layout.mode in ("objects", "scalars"):
             return str(self.absolute_row(section) + 1)  # visual index starts at 1
@@ -255,7 +256,7 @@ class TableModel(QAbstractTableModel):
                 if role == Qt.ItemDataRole.EditRole:  # copying keeps the bare key
                     return key
                 unit = self.unit_of(jp.child(self.layout.base, key))[0]  # the unit, as in a column header
-                return f"{key} ({us.current().shown(unit, key)})" if unit else key
+                return us.titled(key, unit)
             node = self.node_at(r, c)
             if node is None:
                 return ""

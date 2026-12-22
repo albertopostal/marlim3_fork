@@ -15,9 +15,11 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QObject, QSettings, QStandardPaths, Signal
+from PySide6.QtCore import QObject, QSettings, QStandardPaths, Qt, Signal
+from PySide6.QtGui import QGuiApplication
 
 from . import preferences as pref
+from .blocked_runs import BlockedRuns
 from .preferences import Preferences
 from .tasks import TaskBusy
 
@@ -34,6 +36,12 @@ if TYPE_CHECKING:
     from .tasks import TaskManager
 
 TPLPPL = "tplppl"  # the task-lock name of the TPL/PPL conversion
+
+#: What a ``problem`` is about: a value typed in Parametrização, what a page needs to do what was asked (a path
+#: that exists, an option, a model with a file), a file read or written, a tool or a study, a folder of
+#: results, the batch, the settings (and ``blocked_runs.RUN``, the cases that did not start).
+VALUE, INPUT, FILE, TOOL = "value", "input", "file", "tool"
+RESULTS, BATCH, SETTINGS = "results", "batch", "settings"
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +63,10 @@ class Services(QObject):
     toolStateChanged = Signal()  # TPL/PPL / conversions / study progress
     progress = Signal(str, str)  # tool, message
     notice = Signal(str)
-    error = Signal(str)
+    error = Signal(str)  # told in the window's bar until dismissed
+    problem = Signal(str, str)  # what it is about, the message: told until ``settled`` (or dismissed)
+    settled = Signal(str, str)  # what it is about, what is left to say: with nothing, the message goes
+    cameBack = Signal()  # the user is back from another program, where files may have changed
 
     def __init__(self, prefs: Preferences | QSettings | None = None, storage: Path | None = None,
                  settings_path: Path | None = None, tasks: TaskManager | None = None):
@@ -81,6 +92,15 @@ class Services(QObject):
         self.jobs.parallelism = self.settings.parallelism
         self.clipboard = TreeClipboard()
         self.tasks.locksChanged.connect(self.toolStateChanged)
+        self.batchChanged.connect(lambda: self.settled.emit(BATCH, ""))
+        app = QGuiApplication.instance()
+        if isinstance(app, QGuiApplication):
+            app.applicationStateChanged.connect(self._state_changed)
+        self.blocked = BlockedRuns(self)  # the cases the last run left out
+
+    def _state_changed(self, state: Qt.ApplicationState) -> None:
+        if state == Qt.ApplicationState.ApplicationActive:
+            self.cameBack.emit()
 
     @property
     def tasks(self) -> TaskManager:
@@ -102,6 +122,8 @@ class Services(QObject):
         self.settings_error = None
         self.jobs.set_parallelism(s.parallelism)  # raised: queued jobs start now
         self._draft_path.unlink(missing_ok=True)
+        for about in (SETTINGS, INPUT):  # a setting may be what a page needed
+            self.settled.emit(about, "")
         self.settingsChanged.emit()
         self.draftChanged.emit()
 
@@ -231,10 +253,12 @@ class Services(QObject):
     def begin_tplppl(self) -> threading.Event:
         tplppl.begin()  # raises Busy (also held by command-line conversions in this process)
         try:
-            return self.tasks.acquire(TPLPPL)
+            cancel = self.tasks.acquire(TPLPPL)
         except TaskBusy:
             tplppl.end()
             raise tplppl.Busy(tr("tools.busy")) from None
+        self._tool_begins()
+        return cancel
 
     def end_tplppl(self) -> None:
         if self.tasks.busy(TPLPPL):
@@ -251,9 +275,16 @@ class Services(QObject):
 
     def begin_tool(self, name: str) -> threading.Event:
         try:
-            return self.tasks.acquire(name)
+            cancel = self.tasks.acquire(name)
         except TaskBusy:
             raise RuntimeError(tr("tools.busy")) from None
+        self._tool_begins()
+        return cancel
+
+    def _tool_begins(self) -> None:
+        """It has what it needs, and what an earlier try said is history."""
+        for about in (INPUT, TOOL):
+            self.settled.emit(about, "")
 
     def end_tool(self, name: str) -> None:
         self.tasks.release(name)

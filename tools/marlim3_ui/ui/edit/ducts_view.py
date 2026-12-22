@@ -164,14 +164,14 @@ class DuctsModel(TableModel):
         if orientation == Qt.Horizontal and self.layout.mode == "objects" and section < len(self.layout.columns):
             kind = self.kind(section)
             if kind == "length" and role == Qt.DisplayRole:
-                return f"{tr('ducts.length')} ({us.current().shown(LENGTH_UNIT, 'comprimento')})"
+                return us.titled(tr("ducts.length"), LENGTH_UNIT, "comprimento")
             if kind == "length" and role == Qt.ToolTipRole:
                 return tr("ducts.length.tip")
             if kind == "group" and role == Qt.DisplayRole:
                 name = self.column_path(section)[2]
                 ptr = jp.join([*jp.split(self.layout.base), 0, self.column_path(section)[1], 0, name])
                 unit = self.unit_of(ptr)[0]
-                return f"{name} ({us.current().shown(unit, name)})" if unit else name
+                return us.titled(name, unit)
         return super().headerData(section, orientation, role)
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):

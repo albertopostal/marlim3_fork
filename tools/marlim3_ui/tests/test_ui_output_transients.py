@@ -21,7 +21,8 @@ from PySide6.QtCore import QItemSelectionModel, QSettings, QStandardPaths, Qt  #
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox  # noqa: E402
 
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
-from marlim3_ui.ui import theme  # noqa: E402
+from marlim3_ui.core import unit_system as us  # noqa: E402
+from marlim3_ui.ui import theme, unit_prefs  # noqa: E402
 from marlim3_ui.ui.main_window import MainWindow, windows  # noqa: E402
 from marlim3_ui.ui.overview.xy_view import TrendMark  # noqa: E402
 from marlim3_ui.ui.services import Services, services  # noqa: E402
@@ -118,6 +119,60 @@ def test_output_trends(tab, monkeypatch):
     assert len(_saved(tab)["tendP"]) == 5
     trends.line.buttons["service"].click()
     assert trends.table.rowCount() == 2
+
+
+def test_output_and_sections_say_their_units_and_follow_the_ones_chosen(tab):
+    def heads(table):
+        return [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())]
+
+    tab.show_view("output")
+    _settle()
+    plan, trends = tab.output.profiles.plan, tab.output.trends
+    unit = [h.rpartition(" (")[2].rstrip(")") for h in heads(plan)]
+    assert unit == ["s", "s"] and heads(trends.table)[2].endswith(" (m)") and heads(trends.table)[3] == "dt (s)"
+    plan.set_plan([(0, 700), (7000, 5000)])
+    times = tab.output.profiles.times()
+    errors = []
+    tab.docs.error.connect(errors.append)
+    try:
+        unit_prefs.choose(None, us.UnitSystem(us.FIELD, {"time": "h"}))
+        _settle()
+        assert heads(plan)[1].endswith(" (h)") and heads(trends.table)[2].endswith(" (ft)")
+        assert plan.item(0, 1).text() == "0.194444444444" and plan.plan() == [(0, 700), (7000, 5000)]  # exact
+        assert tab.output.profiles.times() == times and tab.output.profiles.preview.text().endswith(" h")
+        assert tab.output.profiles.final_label.text().endswith("13.889 h")
+        plan.item(1, 1).setText("2")  # hours
+        plan.item(2, 0).setText("600 min")
+        plan.item(2, 1).setText("1 psi")  # of another quantity: said, and the row does not count
+        assert plan.plan() == [(0, 700), (7000, 7200)] and plan.rowCount() == 4 and "psi" in errors[0]
+        cell = trends.table.item(1, 2)
+        assert cell.text() == "3280.83989501"
+        cell.setText("6000")
+        trends.table.item(1, 3).setText("0.01")
+        saved = _saved(tab)["tendP"][1]
+        assert saved["comprimentoMedido"] == 1828.8 and saved["dt"] == 36
+        trends.line.buttons["service"].click()  # tendS has no units in the engine's schema
+        trends.table.item(0, 2).setText("30 m")
+        assert _saved(tab)["tendS"][0]["comprimentoMedido"] == 30
+        assert trends.length_label.text().endswith(" ft")
+        tab.show_view("sections")
+        _settle()
+        sections = tab.sections
+        assert [h.rpartition(" (")[2] for h in heads(sections.table)[3:9]] == [
+            "in)", "in)", "in)", heads(sections.table)[6], "Btu/(h.ft².°F))", "Btu/(h.ft.°F))"]
+        assert sections.table.item(0, 3).text() == "4.95" and sections.drawing.legend[0].endswith("0.275 in")
+        sections.table.selectRow(2)
+        unit_prefs.choose(None, us.UnitSystem())
+        _settle()
+        assert sections.table.item(0, 3).text() == "0.12573" and sections.table.currentRow() == 2
+        assert heads(sections.table)[3] == "ID (m)" and sections.drawing.legend[0].endswith(" mm")
+        tab.show_view("table")
+        tab.docs.select("/dutosProducao/0/condicoesIniciais/pressao")  # one list of numbers
+        assert tab.table.model.headerData(0, Qt.Orientation.Horizontal).endswith(" (kgf/cm2)")
+        tab.docs.select("/secaoTransversal/0/diametroInterno")
+        assert tab.table.model.headerData(0, Qt.Orientation.Horizontal).endswith(" (m)")
+    finally:
+        us.set_current(us.UnitSystem())
 
 
 def test_transients_and_xy_trend_marks(tab):

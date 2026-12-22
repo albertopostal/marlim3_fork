@@ -17,9 +17,10 @@ whole window read the current tab through ``ActiveDocument``.
 
 The window is assembled here; its behaviour lives in ``ui/shell/``: ``TabHost`` (tabs and
 panels), ``CommandTargets`` (what the commands run), ``WindowRules`` (session, closing,
-drops, app-wide messages), ``PageHost`` (the pages, most built when first used), plus the
-widgets (command bar, status items, palette, start page, activity bar). What spans windows
-(recent files, the session's paths, the tab that shows a file) is ``app/workspace.py``.
+drops, app-wide messages), ``Checks`` (Problemas and *Verificar erros*), ``PageHost`` (the pages,
+most built when first used), ``PlaceHost`` (Voltar: the tabs shown before), plus the widgets
+(command bar, status items, palette, start page, activity bar). What spans windows (recent files,
+the session's paths, the tab that shows a file) is ``app/workspace.py``.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ from ..app import preferences as pref
 from ..app.commands import DEMOS, RECENT
 from ..app.context import context
 from ..app.preferences import Preferences
-from ..app.services import services
+from ..app.services import INPUT, SETTINGS, services
 from ..core.i18n import tr
 from ..resources import app_icon_path
 from .active_document import ActiveDocument
@@ -47,11 +48,13 @@ from .live import Retranslatable, Themed
 from . import unit_prefs
 from .run_controller import RunController
 from .shell.activity_bar import ActivityBar
+from .shell.checks import Checks
 from .shell.command_bar import CommandBar
 from .shell.command_targets import CommandTargets
 from .shell.file_menus import fill_demos, fill_recent
 from .shell.drop_overlay import DropOverlay
 from .shell.pages import PageHost
+from .shell.places import PlaceHost
 from .shell.start_page import StartPage
 from .shell.status_bar import StatusItems
 from .shell.tab_host import TabHost
@@ -69,7 +72,8 @@ def windows() -> list[MainWindow]:
     return context().workspace.windows
 
 
-class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, PageHost, QMainWindow):
+class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, Checks, PageHost, PlaceHost,
+                 QMainWindow):
     def __init__(self, prefs: Preferences | QSettings | None = None):
         super().__init__()
         self.prefs = Preferences.of(prefs) if prefs is not None else services().prefs
@@ -105,6 +109,7 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, P
         for name, b in self.activity.buttons.items():
             b.clicked.connect(lambda _c=False, n=name: self.show_page(n))
 
+        self._init_places()  # Voltar
         self.commands = CommandActions(self)  # every action, its shortcut, icon and enabled state
         self.command_bar = self.toolbar = CommandBar(self)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.command_bar)
@@ -116,7 +121,7 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, P
         self.demos_menu.aboutToShow.connect(lambda: fill_demos(self.demos_menu, self))
         self._connect()
         if self.svc.settings_error:
-            self.banner.show_message("error", tr("settings.invalidFile", error=self.svc.settings_error))
+            self.banner.show_message("error", tr("settings.invalidFile", error=self.svc.settings_error), about=SETTINGS)
         geometry = self.prefs.get(pref.WINDOW_GEOMETRY)
         if geometry is None or not self.restoreGeometry(geometry):
             self._fit_to_screen()
@@ -170,9 +175,15 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, P
         self.documents.bar.menuRequested.connect(self._tab_menu)
         self.workspace.recentChanged.connect(self.start.refresh)
         connect_while(self, self.svc.error, lambda m: self._global(m, True))
+        connect_while(self, self.svc.problem, lambda about, m: self._global(m, True, about))
+        self.svc.settled.connect(self.banner.settle)
+        self.banner.dismissed.connect(self._dismissed)
+        self.docs.changed.connect(self.svc.blocked.later)  # the correction may be this change
+        self.docs.pathChanged.connect(lambda: self.banner.settle(INPUT))  # another model, or its first file
         connect_while(self, self.svc.notice, lambda m: self._global(m, False))
         connect_while(self, self.svc.progress, lambda _tool, m: self.statusBar().showMessage(m, 6000))
         connect_while(self, self.svc.jobsChanged, lambda *_: self._update_status_bar())
+        self.svc.cameBack.connect(self._came_back)
         self.svc.settingsChanged.connect(self._update_status_bar)
         self.svc.settingsChanged.connect(self._update_toolbar)
 
@@ -217,6 +228,7 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, P
     def _update_actions(self) -> None:
         if hasattr(self, "commands") and hasattr(self, "command_bar"):
             self.commands.update(self.state())
+            self._update_back()
 
     def _update_toolbar(self) -> None:
         if hasattr(self, "command_bar"):

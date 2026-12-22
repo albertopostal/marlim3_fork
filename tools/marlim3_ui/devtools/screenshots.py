@@ -21,6 +21,8 @@ import platform
 import sys
 import tempfile
 import time
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from collections.abc import Callable
 
@@ -99,13 +101,30 @@ def _screens(window, model: Path, results: Path | None = None) -> list[tuple[str
                 window.results.ws.show_view(key)
         return show
 
-    def generator(index: int):
+    def simulation_log():
+        """The run of ``model`` that wrote ``results``, with the engine's log, as after running it here."""
+        from ..core.jobs import Job
+        from ..core.settings import Engine
+        from ..ui.components.toast import Toast
+
+        engine = Engine("marlim3", "Marlim3", str(results / "Marlim3"), default=True)  # only its name is shown
+        window.svc.apply_settings(replace(window.svc.settings, engines=[engine]))
+        times = sorted(f.stat().st_mtime for f in results.iterdir())
+        started, finished = (datetime.fromtimestamp(t).isoformat(timespec="seconds") for t in (times[0], times[-1]))
+        job = Job("shown", str(model), str(results), {"id": engine.id, "name": engine.name}, state="completed",
+                  startedAt=started, finishedAt=finished)
+        window.svc.jobs.jobs[job.id] = job
+        window.svc.jobsChanged.emit(job)
+        Toast.for_window(window).hide()  # "Simulation completed", over the log
+        window.set_bottom_visible(False)
+        window.show_page("simulation")
+        window.simulation.show_log(job.id)
+
+    def generator(tab: str):
         def show():
             window.set_bottom_visible(False)
             window.show_page("generator")
-            tabs = getattr(window.generator, "tabs", None)
-            if tabs is not None:
-                tabs.setCurrentIndex(index)
+            window.generator.show_tab(tab)
         return show
 
     return [
@@ -126,10 +145,11 @@ def _screens(window, model: Path, results: Path | None = None) -> list[tuple[str
         ("problems", problems),
         ("simulation-model", page("simulation")),
         ("results-model", page("results")),
-        *([("results-trends", results_view("trends")), ("results-profiles", results_view("profiles"))]
-          if results is not None else []),
-        ("generator", generator(0)),
-        ("ap-vfp", generator(1)),
+        *([("results-trends", results_view("trends")), ("results-profiles", results_view("profiles")),
+           ("simulation-log", simulation_log)] if results is not None else []),
+        ("generator", generator("cases")),
+        ("ap", generator("ap")),
+        ("vfp", generator("vfp")),
         ("library", library),
         ("preferences", preferences),
         ("error-dialog", error),
@@ -189,6 +209,7 @@ def capture(out: Path, themes=THEMES, size=DEFAULT_SIZE, model: Path = DEFAULT_M
                 prefs = QSettings(str(tmp / "prefs.ini"), QSettings.IniFormat)
                 ctx = install(AppContext())  # a clean workspace and task pool per theme
                 ctx.set_services(Services(prefs, tmp / "storage", tmp / "settings.json", tasks=ctx.tasks))
+                ctx.services.settings.language = lang  # what Preferências shows
                 theme.apply(app, name, 0)
                 window = MainWindow(prefs)
                 window.resize(*size)
@@ -247,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--settle", type=float, default=0.8, help="seconds to wait before each capture")
     parser.add_argument("--lang", default="pt-BR", choices=("pt-BR", "en"), help="interface language")
     parser.add_argument("--results", type=Path, default=None,
-                        help="a results folder (an engine run) for the results-trends and results-profiles screens")
+                        help="a results folder (a run of the model) for results-trends, results-profiles, simulation-log")
     args = parser.parse_args(argv)
     width, height = (int(v) for v in args.size.lower().split("x"))
     if args.scale != 1:

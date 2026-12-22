@@ -6,13 +6,14 @@ import copy
 
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QProgressBar, QPushButton, QToolButton, QWidget
 
+from ...app.services import INPUT, TOOL
 from ...core import study as st
 from ...core.i18n import tr
 from .. import icons, tasks
 from ..live import Retranslatable
 from ..widgets import icon_button
 
-TOOL = "study"
+STUDY = "study"  # the task-lock name of a generation
 
 
 class RunRow(Retranslatable, QWidget):
@@ -28,7 +29,7 @@ class RunRow(Retranslatable, QWidget):
         self.bar = QProgressBar(textVisible=False, maximumWidth=160)
         self.bar.hide()
         self.progress = QLabel(objectName="muted")
-        self.cancel_btn = QPushButton(clicked=lambda: self.svc.cancel_tool(TOOL))
+        self.cancel_btn = QPushButton(clicked=lambda: self.svc.cancel_tool(STUDY))
         self.cancel_btn.hide()
         self.config_menu = QMenu(self)
         self.save_action = self.config_menu.addAction("", page.save_config)
@@ -45,7 +46,7 @@ class RunRow(Retranslatable, QWidget):
         self.retranslate()
 
     def tool_state(self) -> None:
-        busy = self.svc.tool_busy(TOOL)
+        busy = self.svc.tool_busy(STUDY)
         self.generate_btn.setEnabled(not busy)
         self.cancel_btn.setVisible(busy)
         self.bar.setVisible(busy)
@@ -63,14 +64,14 @@ class RunRow(Retranslatable, QWidget):
         page.docs.flush()
         doc = page.docs.doc
         if doc is None or doc.path is None or not doc.visual_ok:
-            self.svc.error.emit(tr("gen.noBasePath"))
+            self.svc.problem.emit(INPUT, tr("gen.noBasePath"))
             return
         try:
             cfg = page.build_config()
             st.plan(cfg, doc.value, doc.path.name)
-            cancel = self.svc.begin_tool(TOOL)
+            cancel = self.svc.begin_tool(STUDY)
         except (st.StudyError, RuntimeError) as e:
-            self.svc.error.emit(str(e))
+            self.svc.problem.emit(TOOL, str(e))
             return
         base, text, path, schema = copy.deepcopy(doc.value), doc.text, doc.path, page.docs.schema
 
@@ -78,17 +79,20 @@ class RunRow(Retranslatable, QWidget):
             tasks.call_soon(lambda: self._report(i, n, name))
 
         def done(res: st.GenerationResult) -> None:
-            self.svc.end_tool(TOOL)
+            self.svc.end_tool(STUDY)
             if res.files:
                 self.svc.add_to_batch([res.destination / f for f in res.files])
             msg = tr("gen.result." + res.state, count=len(res.files), path=res.destination, error=res.error or "")
             self.progress.setText(msg)
-            (self.svc.error if res.state == "failed" else self.svc.notice).emit(msg)
+            if res.state == "failed":
+                self.svc.problem.emit(TOOL, msg)
+            else:
+                self.svc.notice.emit(msg)
 
         def failed(e: BaseException) -> None:
-            self.svc.end_tool(TOOL)
+            self.svc.end_tool(STUDY)
             self.progress.setText(str(e))
-            self.svc.error.emit(str(e))
+            self.svc.problem.emit(TOOL, str(e))
 
         tasks.run(lambda: st.generate(cfg, base, text, path, schema, cancel, progress), done, failed)
 

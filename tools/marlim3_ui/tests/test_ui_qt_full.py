@@ -167,10 +167,31 @@ def test_problems_list_and_navigation_to_text(window, tmp_path):
     assert window.current_tab().current_view() == "text"
 
 
+def test_resumo_warns_when_a_wellhead_valve_is_far_from_the_wells_ducts(window, model):
+    tab = window.open_path(model)
+    tab.show_view("summary")
+
+    def warnings() -> list[QLabel]:
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        return [lb for lb in tab.summary.findChildren(QLabel) if "⚠" in lb.text()]
+
+    assert not warnings()
+    assert i18n.tr("summary.noValve.byEnvironment", valve="master2", well="2000.0") in tab.summary.label.text()
+    tab.docs.set_values([("/master1/comprimentoMedido", 2500)])
+    QApplication.processEvents()
+    (warning,) = warnings()
+    assert i18n.tr("summary.valveFar.end", valve="master1", at="2500.0", well="1000.0",
+                   distance="1500.0") in warning.text()
+    warning.linkActivated.emit("/master1")  # a click leads to the valve
+    assert tab.docs.selection == "/master1"
+
+
 def test_summary_sections_and_sort(window, model):
     window.open_path(model)
     window.current_tab().show_view("summary")  # hidden views refresh when shown
-    assert "MULTIFASICO" in window.current_tab().summary.label.text()
+    text = window.current_tab().summary.label.text()
+    assert "MULTIFASICO" in text and f"{i18n.tr('summary.well')}: 1000.0 m · 32.43 m³" in text
+    assert f"{i18n.tr('summary.annulus')}: 800.0 m · 55.94 m³" in text
     view = window.current_tab().summary
     links = [lb for lb in view.findChildren(QLabel) if "href='/" in lb.text()]
     equipment = next(lb for lb in links if "<br>" in lb.text() or "·" in lb.text())

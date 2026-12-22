@@ -44,6 +44,7 @@ class Segment:
     section_id: Any = None
     section_pointer: str | None = None
     inner_diameter: float | None = None
+    flow_area: float | None = None  # m²
     roughness: float | None = None
     tec: float | None = None
     config: dict[str, Any] = field(default_factory=dict)
@@ -138,6 +139,19 @@ def _cells_of(raw: dict[str, Any], list_key: str, index: int, total: int, diag: 
     return [float(v) for v in dxs]
 
 
+def flow_area(section: dict[str, Any]) -> float | None:
+    """The area the fluid flows through, m², as the engine computes it (``Geometria.h``): the bore, or in an
+    annular section the ring between ``diametroInterno`` and ``diametroExterno``."""
+    inner, outer = section.get("diametroInterno"), section.get("diametroExterno")
+    if not finite(inner) or inner <= 0:
+        return None
+    if section.get("anular") not in (True, 1):
+        return math.pi * float(inner) ** 2 / 4
+    if not finite(outer) or outer <= inner:
+        return None
+    return math.pi * (float(outer) ** 2 - float(inner) ** 2) / 4
+
+
 def build_line(doc: Any, which: str) -> Line:
     if which not in (PRODUCTION, SERVICE):
         raise ValueError(f"Unknown line {which!r}")
@@ -219,7 +233,7 @@ def build_line(doc: Any, which: str) -> Line:
 
         section_id = raw.get("idCorte")
         section = sections.get(section_id) if finite(section_id) else None
-        inner = rough = tec = None
+        inner = rough = tec = area = None
         section_ptr = None
         cut_ptr = jp.join([list_key, index, "idCorte"])
         if section is None:
@@ -229,6 +243,7 @@ def build_line(doc: Any, which: str) -> Line:
             section_ptr = jp.join(["secaoTransversal", s_index])
             d_in = sv.get("diametroInterno")
             inner = float(d_in) if finite(d_in) and d_in > 0 else None
+            area = flow_area(sv)
             r = sv.get("rugosidade")
             rough = float(r) if finite(r) and r >= 0 else None
             if inner is None:
@@ -244,7 +259,7 @@ def build_line(doc: Any, which: str) -> Line:
             pointer=pointer, index=index, id=duct_id, label=label,
             start=Point(x, y), end=Point(end_x, end_y), length=length,
             section_id=section_id, section_pointer=section_ptr,
-            inner_diameter=inner, roughness=rough, tec=tec, config=raw,
+            inner_diameter=inner, flow_area=area, roughness=rough, tec=tec, config=raw,
         )
         built.append((seg, cells))
         x, y = end_x, end_y

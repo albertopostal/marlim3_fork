@@ -1,7 +1,7 @@
 """The ``MainWindow`` its mixins see, for the type checker: at run time ``Window`` is ``object``.
 
 The mixins (``CommandTargets`` and its parts,
-``TabHost``, ``WindowRules``, ``PageHost``) use the window's widgets and services; declaring them
+``TabHost``, ``WindowRules``, ``Checks``, ``PageHost``) use the window's widgets and services; declaring them
 here lets mypy check the mixins without importing ``MainWindow`` (which imports them).
 """
 
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
         _update_toolbar: Any
         _update_status_bar: Any
         _last_tab: Any
-        # used by TabHost and WindowRules
+        # used by TabHost, WindowRules and Checks
         _connections: Any
         _update_actions: Any
         _update_all: Any
@@ -50,6 +50,8 @@ if TYPE_CHECKING:
         status_items: Any
         drop_overlay: Any
         focus_tab: Any
+        check_runs: Any
+        set_bottom_visible: Any
         show_results: Any
         open_path: Any
         load: Any
@@ -57,6 +59,12 @@ if TYPE_CHECKING:
         built_page: Any
         activity: Any
         case_strip: Any
+        # where the window has been (PlaceHost)
+        pages: Any
+        page: Any
+        current_page: Any
+        _moved: Any
+        _trail: Any
 
         @property
         def results(self) -> Any: ...

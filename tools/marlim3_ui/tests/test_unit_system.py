@@ -170,27 +170,80 @@ def test_small_values_are_not_lost_to_the_noise_cut():
     assert us.UnitSystem(us.FIELD).from_display(32, "degC") == 0
 
 
-def test_the_gas_lift_calibration_units_are_the_ones_the_engine_reads():
-    """C5: the engine reads kgf/cm2 (gauge) and °C (SisProd.cpp); the schema says psi and degF. When this
-    fails the schema was fixed: remove ``schema.UNIT_FIXES`` and this test."""
+def _raw_schemas() -> dict[str, dict]:
     from marlim3_ui import resources
-    from marlim3_ui.core.schema import UNIT_FIXES
 
-    path = resources.schema_path("pt")
-    if path is None:
+    paths = {lang: resources.schema_path(lang) for lang in ("pt", "en")}
+    if None in paths.values():
         pytest.skip("the engine schemas are not here")
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    found = {}
+    return {lang: json.loads(path.read_text(encoding="utf-8")) for lang, path in paths.items() if path is not None}
 
-    def walk(node):
-        if isinstance(node, dict):
-            for k, v in node.items():
-                if k in UNIT_FIXES and isinstance(v, dict):
-                    found[k] = v.get("unit")
-                walk(v)
-        elif isinstance(node, list):
-            for v in node:
-                walk(v)
 
-    walk(raw)
-    assert found == {"pressaoCalibracao": "psi", "temperaturaCalibracao": "degF"}  # still wrong upstream
+def test_the_units_put_over_the_engines_schemas_are_still_wrong_or_missing_there():
+    """C5: the engine reads the calibration in kgf/cm2 (gauge) and °C (SisProd.cpp); the schemas say psi and degF,
+    and give no unit to the others. When this fails a schema was corrected: remove its entry of ``UNIT_FIXES``."""
+    from marlim3_ui.core import schema
+
+    raw = _raw_schemas()
+    said = {}
+    for where, unit in schema.UNIT_FIXES.items():
+        nodes = [n for n in (schema.fix_node(raw[lang], where) for lang in raw) if n is not None]
+        assert len(nodes) == 1, where  # a key of one of the two languages, still in its schema
+        assert nodes[0].get("unit") != unit and units.canonical(unit), where
+        if nodes[0].get("unit"):
+            said[where] = nodes[0]["unit"]
+    assert said == {"/fonteGasLift/*/pressaoCalibracao": "psi", "/fonteGasLift/*/temperaturaCalibracao": "degF",
+                    "/gasLiftSource/*/calibrationPressure": "psi", "/gasLiftSource/*/calibrationTemperature": "degF"}
+
+
+def test_every_place_of_the_interface_reads_the_corrected_units():
+    from marlim3_ui.core import schema
+    from marlim3_ui.ui.edit.full_help import schema_rows
+
+    _raw_schemas()
+    pt, en = schema.for_language("pt"), schema.for_language("en")
+    calibration = pt.help("/fonteGasLift/0/pressaoCalibracao"), en.help("/gasLiftSource/0/calibrationPressure")
+    assert [h.unit for h in calibration] == ["kgf/cm2", "kgf/cm2"]
+    assert pt.help("/secaoTransversal/2/diametroInterno").unit == en.help("/crossSection/2/innerDiameter").unit == "m"
+    assert pt.help("/tendS/1/dt").unit == "s"
+    # a list has the unit of its items; a list of objects has none
+    assert pt.help("/fonteLiquido/0/vazaoLiquido").unit == pt.help("/fonteLiquido/0/vazaoLiquido/3").unit == "sm3/d"
+    assert pt.help("/tempo/tempoSegrega/3").unit == "s" and pt.help("/fonteLiquido").unit is None
+    table = {r.path: r.unit for r in schema_rows(pt.schema)}  # the help's table of every key
+    assert table["fonteGasLift[].pressaoCalibracao"] == "kgf/cm2" and table["fonteLiquido[].vazaoLiquido"] == "sm3/d"
+
+
+def test_diameters_and_efficiencies_are_not_lengths_and_volume_fractions():
+    field = us.UnitSystem(us.FIELD)
+    assert us.quantity_of("m", "diametroInterno") == us.quantity_of("m", "roughness") == "diameter"
+    assert us.quantity_of("m", "comprimentoMedido") == us.quantity_of("m") == "length"
+    assert field.to_display(0.1524, "m", "diametroInterno") == 6 and field.shown("m", "Espessura") == "in"
+    assert field.shown("m", "comprimentoMedido") == "ft"
+    assert us.UnitSystem(us.ENGINE, {"length": "km"}).display_unit("m", "rugosidade") is None
+    for name in ("eficiencia", "EficienciaMotor", "eficLiq", "motorEfficiency"):  # 80 % is not 0.8 m³/m³
+        assert field.shown("%", name) == "%" and field.to_display(80, "%", name) == 80
+    assert field.to_display(80, "%", "coeficiente") == field.to_display(80, "%", "bsw") == 0.8
+
+
+def test_heat_transfer_coefficients_convert_without_an_offset():
+    field = us.UnitSystem(us.FIELD)
+    assert field.to_display(5.678263341, "W/(m2.K)") == 1 and field.shown("W/(m2.K)") == "Btu/(h.ft².°F)"
+    assert units.label("W/(m2.K)") == "W/(m².K)" and units.canonical("W/(m-K)") == "W/(m.K)"
+
+
+def test_a_value_typed_in_the_unit_shown_reads_back_as_typed():
+    """Twelve digits are not always enough: 9.1 STB/d would read 9.09999999997."""
+    field = us.UnitSystem(us.FIELD)
+    for typed in (9.1, 0.1, 33.3, 1234.5, 0.07):
+        for unit, hint in (("sm3/d", "vazaoLiquido"), ("sm3/d", "vazaoGas"), ("kgf/cm2", ""), ("degC", ""), ("m", "")):
+            assert field.to_display(field.from_display(typed, unit, hint), unit, hint) == typed, (typed, unit)
+    assert field.from_display(212, "degC") == 100  # no digits added to a value that needs none
+
+
+def test_a_length_in_a_sentence_has_its_unit():
+    assert us.measure(7000.0004, "m") == "7000 m"
+    us.set_current(us.UnitSystem(us.FIELD))
+    try:
+        assert us.measure(7000, "m") == "22965.879 ft" and us.titled("x", None) == "x"
+    finally:
+        us.set_current(us.UnitSystem())

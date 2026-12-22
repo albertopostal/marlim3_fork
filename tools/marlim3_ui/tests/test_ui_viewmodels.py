@@ -5,6 +5,7 @@ Run: ``uv run pytest tests/test_ui_viewmodels.py``
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from PySide6.QtCore import QObject, Signal  # noqa: E402
 from marlim3_ui.app.viewmodels.simulation import (  # noqa: E402
     COLUMNS, JobIdRole, RunningRole, SimulationViewModel, StateRole, elapsed,
 )
+from marlim3_ui.core import study as st  # noqa: E402
+from marlim3_ui.core import unit_system as us  # noqa: E402
 from marlim3_ui.core.jobs import Job, path_key  # noqa: E402
 
 
@@ -200,6 +203,118 @@ def test_generator_headers_paths_and_matching():
     vm.keep_all(1)
     assert vm.columns[1]["selected"] == {"/dutos/1/nome"}
     assert vm.search(1, "nome", '"B"', None)[0]  # no base: an error
+
+
+@pytest.fixture
+def field_units():
+    us.set_current(us.UnitSystem(us.FIELD))
+    yield
+    us.set_current(us.UnitSystem())
+
+
+UNITS = {"pressao": "kgf/cm2", "p2": "kgf/cm2", "temperatura": "degC", "vazLiq": "sm3/d", "vazGas": "sm3/d"}
+
+
+def _generator_with_units():
+    from marlim3_ui.app.viewmodels.generator import GeneratorViewModel
+
+    base = {"a": {"pressao": 10, "nome": "08:30:00"}, "b": [{"p2": 10, "temperatura": 10, "lista": [1, 2]}],
+            "vazLiq": 5, "vazGas": 5, "sep": {"pressao": [10, 20]}}
+    return base, GeneratorViewModel(unit_of=lambda p: UNITS.get(us.key_of(p)))
+
+
+def test_generator_cells_are_in_the_units_shown_and_the_study_in_the_engines(field_units):
+    base, vm = _generator_with_units()
+    assert vm.set_path(0, "/a/pressao", base) == ("", "142.233433075")
+    assert vm.headers("combination") == [("1. pressao (psi)", False)]
+    cells = ["142.233433075", "500", "10 bar", ""]  # the base's value, one typed, one with its own unit
+    cfg = vm.config(base, None, "", "combination", "%b_%v1", [cells])
+    column = cfg.columns[0]
+    assert column.values == [10, pytest.approx(500 * 0.0703069579), pytest.approx(10.1971621298)]  # 10 to the digit
+    assert column.shown == [142.233433075, 500, "10 bar"] and column.unit == "psi"
+    plan, cases = vm.preview(cfg, base, "caso.mr3")
+    assert [c.name for c in cases] == ["caso_142.233433075.mr3", "caso_500.mr3", "caso_10 bar.mr3"]  # as they read
+    assert vm.case_text(plan, cases[1])[1] == "pressao=500 psi" and vm.case_text(plan, cases[2])[1] == "pressao=10 bar"
+    with pytest.raises(st.StudyError, match=r"(?s)Coluna 1: linha 2: furlong .*psi"):
+        vm.config(base, None, "", "combination", "", [["1", "3 furlong"]])
+    assert "shown" not in json.dumps(st.config_to_json(cfg)) and "psi" not in json.dumps(st.config_to_json(cfg))
+
+
+def test_generator_texts_follow_a_change_of_units_without_losing_digits():
+    base, vm = _generator_with_units()
+    vm.set_path(0, "/a/pressao", base)
+    vm.resize(3)
+    vm.set_path(1, "/a/nome", base)
+    vm.set_path(2, "/sep/pressao", base)
+    assert not vm.restate(lambda _col: pytest.fail("nothing changed: no need to read the cells"))
+    cells = [["10", "35.7", "3 bar", "", "abc"], ["08:30:00", "2 m", "", "", ""], ["10, 20", "1, 2.5", "", "", ""]]
+    try:
+        for preset in (us.FIELD, us.SI, us.FIELD, us.ENGINE):
+            us.set_current(us.UnitSystem(preset))
+            for col, texts in vm.restate(cells.__getitem__).items():
+                assert col != 1  # a name has no unit
+                cells[col] = texts
+            if preset == us.SI:
+                assert vm.headers("combination")[0][0] == "1. pressao (bar)"
+                assert cells[0][0] == "9.80665" and cells[2][0] == "9.80665, 19.6133" and cells[0][2] == "3 bar"
+    finally:
+        us.set_current(us.UnitSystem())
+    assert cells == [["10", "35.7", "3 bar", "", "abc"], ["08:30:00", "2 m", "", "", ""], ["10, 20", "1, 2.5", "", "", ""]]
+
+
+def test_generator_finds_values_as_they_read_and_keeps_the_engines(field_units):
+    base, vm = _generator_with_units()
+    vm.set_match(0, True)
+    error, first = vm.search(0, "p", "142.233433075", base)  # 10 kgf/cm2, as the tables show it
+    c = vm.columns[0]
+    assert error == "" and first == "142.233433075" and c["found"] == ["/a/pressao", "/b/0/p2"]
+    assert vm.headers("combination")[0][0] == "1. ≈pressao (psi)"
+    cfg = vm.config(base, None, "", "combination", "", [["500"]])
+    assert cfg.columns[0].match.value == 10 and st.plan(cfg, base, "x.mr3").targets == [["/a/pressao", "/b/0/p2"]]
+    assert vm.search(0, "p", "10", base) == ("", None)  # nothing reads 10 psi
+    # Targets of different quantities have no unit in common: the engine's values, and no unit in the header
+    us.set_current(us.UnitSystem())
+    vm.search(0, "vaz", "5", base)
+    cells = ["7"]
+    us.set_current(us.UnitSystem(us.FIELD))
+    assert vm.restate(lambda _col: cells) == {} and vm.headers("combination")[0][0].endswith("pressao")
+    vm.keep(0, "/vazGas", False)
+    assert vm.restate(lambda _col: cells) == {0: [us.display_text(7, "sm3/d", "vazLiq")]}  # liquid alone: STB/d
+    assert vm.columns[0]["value"] == us.display_text(5, "sm3/d", "vazLiq") != "5"
+
+
+def test_generator_loads_a_study_in_the_units_shown_and_gives_it_back(field_units):
+    base, vm = _generator_with_units()
+    cfg = st.StudyConfig("", "grouped", "", [
+        st.StudyColumn("/a/pressao", [10, 33.3]), st.StudyColumn("/sep/pressao", [[1, 2], [3]], "grouped"),
+        st.StudyColumn("/b/0/p2", [1.5, 2], "grouped", st.Match("p2", 10), ["/b/0/p2"]),
+        st.StudyColumn("/a/nome", ["x", "y"], "grouped")])
+    values = vm.load(cfg)
+    assert values[0] == ["142.233433075", "473.637332139"] and values[3] == ["x", "y"]
+    assert vm.columns[2]["value"] == "142.233433075"
+    again = vm.config(base, None, "", "grouped", "", values)
+    assert st.config_to_json(again) == st.config_to_json(cfg)
+
+
+def test_generator_series_typed_in_a_cell(field_units):
+    from marlim3_ui.core import ap_input as ap
+
+    base, vm = _generator_with_units()
+    vm.set_path(0, "/a/pressao", base)
+    assert vm.series(0, "100:300:100", base) == ["100", "200", "300"]
+    assert vm.series(0, "1::100::10 bar", base) == ["1 bar", "10 bar", "100 bar"]
+    assert vm.series(0, "10, 20", base) is None and vm.series(0, "12", base) is None
+    vm.set_path(0, "/a/nome", base)
+    assert vm.series(0, "08:30:10", base) is None  # a text
+    vm.set_path(0, "/sep/pressao", base)
+    assert vm.series(0, "5, 10:30:10", base) == ["5, 10, 20, 30"]  # a list: one cell
+    assert vm.config(base, None, "", "combination", "", [["5, 10, 20, 30"]]).columns[0].values == [
+        [pytest.approx(p * 0.0703069579) for p in (5, 10, 20, 30)]]
+    with pytest.raises(us.UnitError):
+        vm.series(0, "10:30:10 m", base)
+    vm.set_path(0, "/a/pressao", base)
+    with pytest.raises(ap.SeriesError):
+        vm.series(0, "10:30:-1", base)
 
 
 # ---------------------------------------------------------------- preferences

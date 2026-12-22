@@ -1,4 +1,4 @@
-"""Bottom panel of a window: Problemas (current model), Execuções and Log.
+"""Bottom panel of a window: Problemas (current model), Execuções and Log (what a run writes).
 
 Toggled with Ctrl+J or from the problem counter in the status bar. The job
 list and the log tail follow the shared job service; the Simulação page keeps
@@ -7,42 +7,29 @@ the full status table, batch and log browser.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, QUrl, Qt, Signal
-from PySide6.QtGui import QDesktopServices, QTextCursor
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QHeaderView, QLabel, QMenu, QPlainTextEdit, QTabWidget, QTreeWidget,
-    QTreeWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QFrame, QHBoxLayout, QHeaderView, QMenu, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+    QWidget,
 )
 
 from .live import Retranslatable
 from ..core import results as results_mod
 from ..core.i18n import tr
 from ..core.jobs import Job
-from ..core.results import read_tail
 from . import icons
 from .edit.views import ProblemsView
+from .simulation.log_view import LogView, open_at
 from ..app.services import services
-from .theme import mono_font
+from ..app.viewmodels.simulation import SimulationViewModel
 from .table_tools import TableTools
-from .widgets import connect_while, icon_button
+from .widgets import ElidedLabel, connect_while, icon_button
 
 LOG_TAIL = 64 * 1024
-LOG_SUFFIXES = (".log", ".txt")
-EVENT_LOGS = ("LogEvento.dat", "EventosExternos.dat")  # core.results.EVENT_LOGS
 JOB_ROLE = Qt.ItemDataRole.UserRole
-
-
-def log_files(job: Job) -> list[Path]:
-    folder = Path(job.logDirectory or job.output)
-    try:
-        return sorted((Path(e.path) for e in os.scandir(folder)
-                       if e.is_file() and (e.name.lower().endswith(LOG_SUFFIXES) or e.name in EVENT_LOGS)),
-                      key=lambda p: p.stat().st_mtime, reverse=True)
-    except OSError:
-        return []
 
 
 class JobsList(QTreeWidget):
@@ -127,22 +114,26 @@ class JobsList(QTreeWidget):
 
 
 class LogTail(QWidget):
-    """Tail of the newest log of one job, refreshed every second while shown."""
+    """The log of one job, refreshed every second while shown: what the engine prints while it runs, then
+    its own log (``simulacao.log``, written when it ends)."""
 
-    def __init__(self, parent: QWidget | None = None):
+    def __init__(self, window, parent: QWidget | None = None):
         super().__init__(parent)
+        self.window_ = window
         self.svc = services()
         self.job_id: str | None = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
-        self.label = QLabel(objectName="muted")
-        self.label.setContentsMargins(8, 4, 8, 0)
-        lay.addWidget(self.label)
-        self.view = QPlainTextEdit(readOnly=True)
-        self.view.setFont(mono_font())
-        self.view.setMaximumBlockCount(5000)
-        self.view.setFrameShape(QFrame.Shape.NoFrame)
+        self.label = ElidedLabel(objectName="muted")
+        self.view = LogView(limit=LOG_TAIL)
+        self.view.plain.setFrameShape(QFrame.Shape.NoFrame)
+        self.view.located.connect(self._locate)
+        top = QHBoxLayout()
+        top.setContentsMargins(8, 4, 8, 0)
+        top.addWidget(self.label, 1)
+        top.addWidget(self.view.raw_cb)
+        lay.addLayout(top)
         lay.addWidget(self.view, 1)
         self.timer = QTimer(self, interval=1000)
         self.timer.timeout.connect(self.refresh)
@@ -153,34 +144,16 @@ class LogTail(QWidget):
 
     def refresh(self) -> None:
         job = self.svc.jobs.jobs.get(self.job_id) if self.job_id else None
-        if job is None:
-            self.label.setText(tr("logs.noJobs"))
-            self.view.clear()
-            return
-        files = log_files(job)
-        if not files:
-            self.label.setText(f"{Path(job.input).name} · {tr('logs.none')}")
-            self.view.clear()
-            return
-        self.label.setText(f"{Path(job.input).name} · {files[0]}")
-        try:
-            st = os.stat(files[0])
-            seen: tuple | None = (str(files[0]), st.st_size, st.st_mtime_ns)
-        except OSError:
-            seen = None
-        if seen is not None and seen == getattr(self, "_seen", None):
-            return  # the timer's tick: the log did not change
-        self._seen = seen
-        try:
-            text = read_tail(files[0], LOG_TAIL)
-        except OSError as e:
-            text = str(e)
-        if text != self.view.toPlainText():
-            bar = self.view.verticalScrollBar()
-            at_end = bar.value() >= bar.maximum() - 2
-            self.view.setPlainText(text)
-            if at_end:
-                self.view.moveCursor(QTextCursor.MoveOperation.End)
+        files = SimulationViewModel.log_files(job) if job is not None else []
+        text = f"{Path(job.input).name} · {files[0] if files else tr('logs.none')}" if job else tr("logs.noJobs")
+        self.label.setText(text)
+        self.label.setToolTip(text)
+        self.view.show_file(files[0] if files else None)
+
+    def _locate(self, pointer: str, line: int) -> None:
+        job = self.svc.jobs.jobs.get(self.job_id) if self.job_id else None
+        if job is not None:
+            open_at(self.window_, job.input, pointer, line)
 
     def showEvent(self, e) -> None:  # noqa: N802 - Qt API
         super().showEvent(e)
@@ -208,7 +181,7 @@ class BottomPanel(Retranslatable, QFrame):
         self.problems.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.problems.customContextMenuRequested.connect(self._problems_menu)
         self.jobs = JobsList(window)
-        self.log = LogTail()
+        self.log = LogTail(window)
         self.jobs.showLog.connect(self.show_log)
         self.tabs.addTab(self.problems, "")
         self.tabs.addTab(self.jobs, "")
@@ -216,9 +189,13 @@ class BottomPanel(Retranslatable, QFrame):
         corner = QWidget()
         cl = QHBoxLayout(corner)
         cl.setContentsMargins(0, 0, 8, 0)
+        self.check_btn = icon_button("check-model", tr("menu.check"))  # beside Problemas only
+        self.check_btn.clicked.connect(lambda: window.check_current())
+        cl.addWidget(self.check_btn)
         self.close_btn = icon_button("close", tr("bottom.close"))
         self.close_btn.clicked.connect(self.closed)
         cl.addWidget(self.close_btn)
+        self.tabs.currentChanged.connect(lambda _i: self.check_btn.setVisible(self.tabs.currentWidget() is self.problems))
         self.tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
         lay.addWidget(self.tabs)
         window.docs.changed.connect(self.update_counts)
@@ -246,6 +223,8 @@ class BottomPanel(Retranslatable, QFrame):
             menu.addAction(tr("problems.copy"), lambda: QApplication.clipboard().setText(
                 "\t".join(item.text(c) for c in range(item.columnCount()))))
         menu.addAction(tr("problems.copyAll"), self.copy_all_problems).setEnabled(self.problems.count > 0)
+        menu.addSeparator()
+        menu.addAction(tr("menu.check"), self.window_.check_current).setEnabled(self.window_.current_tab() is not None)
         return menu
 
     def copy_all_problems(self) -> None:
@@ -266,6 +245,10 @@ class BottomPanel(Retranslatable, QFrame):
         self.log.show_job(job_id)
         self.tabs.setCurrentWidget(self.log)
 
+    def refresh_problems(self) -> None:
+        self.problems.refresh()
+        self.update_counts()
+
     def update_counts(self) -> None:
         n = self.problems.count
         self.tabs.setTabText(0, tr("bottom.problems") + (f" ({n})" if n else ""))
@@ -275,6 +258,7 @@ class BottomPanel(Retranslatable, QFrame):
         self.log.refresh()
         self.tabs.setTabText(1, tr("bottom.jobs"))
         self.tabs.setTabText(2, tr("bottom.log"))
-        self.close_btn.setToolTip(tr("bottom.close"))
-        self.close_btn.setAccessibleName(tr("bottom.close"))
+        for button, key in ((self.check_btn, "menu.check"), (self.close_btn, "bottom.close")):
+            button.setToolTip(tr(key))
+            button.setAccessibleName(tr(key))
         self.update_counts()

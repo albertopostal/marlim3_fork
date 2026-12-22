@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, Signal, SignalInstance
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
     QLineEdit, QSizePolicy,
@@ -26,7 +26,7 @@ from ..core.schema import for_language
 from . import icons, tasks
 from .components.icon_label import IconView
 from .run_controller import export_tplppl
-from ..app.services import services
+from ..app.services import INPUT, TOOL, services
 
 
 def _file_row(edit: QLineEdit, button_text: str, pick) -> QHBoxLayout:
@@ -84,7 +84,10 @@ class ConverterBox(QGroupBox):
             edit.textChanged.connect(self._tool_state)
         self.svc.toolStateChanged.connect(self._tool_state)
 
-    def finish_form(self) -> None:
+    def finish_form(self, *changed: SignalInstance) -> None:
+        """The form is whole; ``changed`` are the signals of the fields a subclass added."""
+        for signal in (self.source.textChanged, self.dest.textChanged, *changed):
+            signal.connect(lambda _v: self.svc.settled.emit(INPUT, ""))  # what was missing may be this
         if not self.options_form.rowCount():
             self.options_form.addRow(QLabel(tr("conv.noOptions"), objectName="muted"))
         self._tool_state()
@@ -138,7 +141,7 @@ class ConverterBox(QGroupBox):
         try:
             cancel = self.svc.begin_tool(self.tool)
         except RuntimeError as e:
-            self.svc.error.emit(str(e))
+            self.svc.problem.emit(TOOL, str(e))
             return
         python = self.svc.settings.python
         self.status.setText(tr("conv.running"))
@@ -155,7 +158,7 @@ class ConverterBox(QGroupBox):
                 self.svc.notice.emit(tr("conv.cancelled"))
             else:
                 self.status.setText(tr("conv.failed", error=str(e).splitlines()[0] if str(e) else e))
-                self.svc.error.emit(tr("conv.failed", error=e))
+                self.svc.problem.emit(TOOL, tr("conv.failed", error=e))
 
         tasks.run(lambda: converters.run(req, python, cancel), done, failed)
 
@@ -164,7 +167,7 @@ class ConverterBox(QGroupBox):
         try:
             text = converters.document_text(result.document)
         except converters.ConversionError as e:
-            self.svc.error.emit(str(e))
+            self.svc.problem.emit(TOOL, str(e))
             return
         schema = for_language("pt")
         warnings = list(result.warnings) + notes
@@ -182,7 +185,7 @@ class ConverterBox(QGroupBox):
         try:
             converters.publish(text, dest, source, overwrite)
         except (OSError, converters.ConversionError) as e:
-            self.svc.error.emit(tr("conv.failed", error=e))
+            self.svc.problem.emit(TOOL, tr("conv.failed", error=e))
             return
         msg = tr("conv.done", path=dest)
         if warnings:
@@ -202,7 +205,7 @@ class Mr2Box(ConverterBox):
         self.allow.setToolTip(tr("conv.mr2.allowRun.tip"))
         self.input_form.addRow(tr("conv.pvt"), _file_row(self.pvt, tr("common.browse"), self._pick_pvt))
         self.options_form.addRow("", self.allow)
-        self.finish_form()
+        self.finish_form(self.pvt.textChanged, self.allow.toggled)
 
     def _pick_pvt(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, tr("conv.pvt"), self.pvt.text() or self.source.text(),
@@ -213,11 +216,11 @@ class Mr2Box(ConverterBox):
     def request(self) -> dict | None:
         src = self.source.text().strip()
         if not src or not Path(src).is_file() or not self.dest.text().strip():
-            self.svc.error.emit(tr("conv.err.paths"))
+            self.svc.problem.emit(INPUT, tr("conv.err.paths"))
             return None
         exe = self.svc.settings.mr2Executable.strip()
         if self.allow.isChecked() and not exe:
-            self.svc.error.emit(tr("conv.mr2.noExe"))
+            self.svc.problem.emit(INPUT, tr("conv.mr2.noExe"))
             return None
         return {"kind": "mr2", "source": src, "pvt": self.pvt.text().strip() or None,
                 "allowMr2Run": self.allow.isChecked(), "mr2Executable": exe if self.allow.isChecked() else None}
@@ -239,7 +242,7 @@ class FloweditBox(ConverterBox):
         self.options_form.addRow(tr("conv.fluid"), self.model)
         self.options_form.addRow("", self.keep_xy)
         self.options_form.addRow("", self.template)
-        self.finish_form()
+        self.finish_form(self.pvt.textChanged, self.model.currentIndexChanged, self.template.toggled)
 
     def _pick_pvt(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, tr("conv.pvt"), self.pvt.text() or self.source.text(),
@@ -250,18 +253,18 @@ class FloweditBox(ConverterBox):
     def request(self) -> dict | None:
         src = self.source.text().strip()
         if not src or not Path(src).is_file() or not self.dest.text().strip():
-            self.svc.error.emit(tr("conv.err.paths"))
+            self.svc.problem.emit(INPUT, tr("conv.err.paths"))
             return None
         model = self.model.currentData()
         pvt = self.pvt.text().strip()
         if model in ("tab", "compositional") and not pvt:
-            self.svc.error.emit(tr("conv.flowedit.needsPvt"))
+            self.svc.problem.emit(INPUT, tr("conv.flowedit.needsPvt"))
             return None
         template = None
         if self.template.isChecked():
             docs = self.page.docs
             if not docs.has_document or not docs.doc.visual_ok or not isinstance(docs.value, dict):
-                self.svc.error.emit(tr("conv.flowedit.noTemplate"))
+                self.svc.problem.emit(INPUT, tr("conv.flowedit.noTemplate"))
                 return None
             docs.flush()
             template = docs.doc.value  # a fresh copy: the conversion may change it
@@ -277,6 +280,7 @@ class TplPplBox(QGroupBox):
         lay = QVBoxLayout(self)
         single = QFormLayout()
         self.folder = QLineEdit()
+        self.folder.textChanged.connect(lambda _text: self.svc.settled.emit(INPUT, ""))
         row = QHBoxLayout()
         row.addWidget(self.folder, 1)
         self.pick_btn = QPushButton(tr("results.pick"))
@@ -334,7 +338,7 @@ class TplPplBox(QGroupBox):
     def _convert(self) -> None:
         text = self.folder.text().strip()
         if not text or not Path(text).is_dir():
-            self.svc.error.emit(tr("results.missingFolder", path=text))
+            self.svc.problem.emit(INPUT, tr("results.missingFolder", path=text))
             return
         export_tplppl(self.page.window_, [Path(text)])  # uses the displayed path directly
 
@@ -399,6 +403,7 @@ class TplPplBox(QGroupBox):
         self._render()
 
 
+LANDING = "home"  # the page with one card per tool
 TOOLS = (("mr2", "conv.mr2.title"), ("flowedit", "conv.flowedit.title"), ("tplppl", "tplppl.title"))
 
 
@@ -446,6 +451,8 @@ class ToolCard(QToolButton):
 class ToolsPage(Retranslatable, QWidget):
     """Master-detail: the tool list on the left; on the right a landing with one card per tool, or the tool."""
 
+    tabChanged = Signal()
+
     def __init__(self, docs, window, parent: QWidget | None = None):
         super().__init__(parent)
         self.docs = docs
@@ -483,6 +490,7 @@ class ToolsPage(Retranslatable, QWidget):
             self.stack.addWidget(self._detail(widget, python_note=name in ("mr2", "flowedit")))
             self.nav.addItem(QListWidgetItem())
         self.nav.currentRowChanged.connect(lambda row: self.stack.setCurrentIndex(row + 1))
+        self.stack.currentChanged.connect(lambda _i: self.tabChanged.emit())
         lay.addLayout(side)
         lay.addWidget(self.stack, 1)
         self.retranslate_nav()
@@ -518,6 +526,15 @@ class ToolsPage(Retranslatable, QWidget):
         """The tool shown, or "" on the landing."""
         row = self.nav.currentRow()
         return TOOLS[row][0] if row >= 0 else ""
+
+    def current_tab(self) -> str:
+        return self.current_tool() or LANDING
+
+    def show_tab(self, name: str) -> None:
+        self.show_landing() if name == LANDING else self.show_tool(name)
+
+    def tab_title(self, name: str) -> str:
+        return "" if name == LANDING else tr(dict(TOOLS)[name])
 
     def retranslate_nav(self) -> None:
         for i, (name, key) in enumerate(TOOLS):

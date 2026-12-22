@@ -1,15 +1,16 @@
 """Modelos › Saída: what a run writes (rules in ``core/output.py``), in two panes.
 
 * **Perfis**: the instants of the profiles (``perfilProducao.tempo`` and ``perfilServico.tempo``) from a
-  sampling plan, rows of *from (s)* and *every (s)*, so the rate can change over time (600 s proposed
-  for a transient model without one), previewed and written to one or both; below, the variables of each
+  sampling plan, rows of *from* and *every*, so the rate can change over time (600 s proposed for a
+  transient model without one), previewed and written to one or both; below, the variables of each
   line as check lists with a filter and *Todas* / *Nenhuma*.
 * **Tendências**: the trend points of ``tendP`` or ``tendS`` in a table (active, label, measured length,
   dt, edited in place), *Adicionar ponto*, *Distribuir pontos…* (N points evenly along the line, copying
   the selected point's variables) and *Remover*; the check list beside it sets the variables of every
   selected point at once.
 
-Every change is one ``set_values`` (one undo step).
+Times and lengths are shown and typed in the units of Preferências (``core.unit_system``); the model keeps the
+engine's. Every change is one ``set_values`` (one undo step).
 """
 
 from __future__ import annotations
@@ -22,19 +23,21 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ..live import Retranslatable
+from ..live import Retranslatable, UnitAware
 from ...core import jsonpointer as jp
 from ...core import output as out
 from ...core import schema as schema_mod
+from ...core import unit_system as us
 from ...core.i18n import tr
-from ...core.presentation import format_cell
 from ...core.steady import set_changes
 from ..components.search_field import SearchField
 from ..components.segmented import SegmentedControl
 from ..widgets import LazyRefresh, Panel, PaneSplitter
-from .steady_view import model_of, parse_number, write
+from .steady_view import model_of, typed_number, write
 
 KEY_ROLE = Qt.ItemDataRole.UserRole
+TIME = ("s", "tempo")  # the engine's unit of the instants and intervals, and their name
+LENGTH = ("m", "comprimentoMedido")
 
 
 def schema_variables(pointer: str) -> list[str]:
@@ -144,57 +147,100 @@ class VariableList(Retranslatable, QWidget):
         self._count()
 
 
-class PlanTable(QTableWidget):
-    """From (s) × every (s); one empty row at the end for the next one."""
+class PlanTable(UnitAware, QTableWidget):
+    """From × every, in the unit of time shown; one empty row at the end for the next one."""
+
+    refused = Signal(str)  # a unit typed that is not one of time
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(0, 2, parent)
+        self.units = us.current()  # the units the cells are written in
         self.verticalHeader().setDefaultSectionSize(26)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.setMaximumHeight(170)
         self.itemChanged.connect(self._grow)
 
     def set_plan(self, plan: list[tuple[float, float]]) -> None:
+        self.units = us.current()
         self.blockSignals(True)
         self.setRowCount(0)
-        for a, b in plan:
-            self._append(format_cell(a), format_cell(b))
-        self._append("", "")
+        for row in plan:
+            self._append(*row)
+        self._append()
         self.blockSignals(False)
 
-    def _append(self, a: str, b: str) -> None:
+    def _append(self, *seconds: float) -> None:
         r = self.rowCount()
         self.insertRow(r)
-        for c, text in enumerate((a, b)):
-            item = QTableWidgetItem(text)
+        for c in range(2):
+            item = QTableWidgetItem()
             item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            if seconds:
+                self._write(item, seconds[c])
             self.setItem(r, c, item)
 
-    def _grow(self, _item: QTableWidgetItem) -> None:
+    def _write(self, item: QTableWidgetItem, seconds: float) -> None:
+        item.setData(KEY_ROLE, seconds)  # while its text stays, this is the cell's value (no rounding back)
+        item.setText(us.display_text(seconds, *TIME))
+
+    def seconds(self, item: QTableWidgetItem | None) -> float | None:
+        """The engine's value of a cell, typed in the unit shown or with its own (``2 h``); None for no number."""
+        text = item.text().strip() if item is not None else ""
+        kept = item.data(KEY_ROLE) if item is not None else None
+        if kept is not None and text == us.display_text(kept, *TIME, system=self.units):
+            return float(kept)
+        value = us.engine_number(text, *TIME, system=self.units)
+        return None if value is None else float(value)
+
+    def apply_units(self) -> None:
+        """The same instants in the unit shown now; what is not a number stays as typed."""
+        cells = [i for r in range(self.rowCount()) for c in (0, 1) if (i := self.item(r, c)) is not None]
+        values = []
+        for item in cells:
+            try:
+                values.append(self.seconds(item))
+            except us.UnitError:
+                values.append(None)
+        self.units = us.current()
+        self.blockSignals(True)
+        for item, value in zip(cells, values):
+            if value is not None:
+                self._write(item, value)
+        self.blockSignals(False)
+
+    def _grow(self, item: QTableWidgetItem) -> None:
+        try:
+            self.seconds(item)
+        except us.UnitError as e:
+            self.refused.emit(str(e))
         last = self.rowCount() - 1
         cells = [self.item(last, c) for c in (0, 1)] if last >= 0 else []
         if last < 0 or any(i is not None and i.text().strip() for i in cells):
             self.blockSignals(True)
-            self._append("", "")
+            self._append()
             self.blockSignals(False)
 
     def plan(self) -> list[tuple[float, float]]:
+        """The rows with an interval, in the engine's seconds."""
         rows = []
         for r in range(self.rowCount()):
-            a, b = self.item(r, 0), self.item(r, 1)
-            start = parse_number(a.text()) if a else None
-            every = parse_number(b.text()) if b else None
+            try:
+                start, every = self.seconds(self.item(r, 0)), self.seconds(self.item(r, 1))
+            except us.UnitError:  # told when it was typed
+                continue
             if every is not None and every > 0:
-                rows.append((float(start or 0), float(every)))
+                rows.append((start or 0.0, every))
         return rows
 
 
-class ProfilesPane(Retranslatable, Panel):
+class ProfilesPane(Retranslatable, UnitAware, Panel):
     def __init__(self, docs, parent: QWidget | None = None):
         super().__init__(tr("out.profiles"), parent)
         self.docs = docs
         self.plan = PlanTable()
         self.plan.itemChanged.connect(lambda _i: self.preview_times())
+        self.plan.refused.connect(lambda unit: docs.error.emit(
+            tr("units.err.typed", unit=unit, expected=us.current().shown(*TIME))))
         self.plan_label, self.final_label = QLabel(objectName="sectionTitle"), QLabel(objectName="muted")
         self.preview = QLabel(objectName="muted", wordWrap=True)
         self.to_prod, self.to_serv = QCheckBox(), QCheckBox()
@@ -238,7 +284,7 @@ class ProfilesPane(Retranslatable, Panel):
         self.note.setText(tr("out.profiles.note" if transient else "out.profiles.steady"))
         final = out.final_time(model)
         self.final_label.setText(tr("out.profiles.final",
-                                    final=format_cell(out.tidy(final)) if final is not None else "—"))
+                                    final=us.measure(final, *TIME) if final is not None else "—"))
         service = model.get("configuracaoInicial", {}).get("linhaGas") is True if isinstance(
             model.get("configuracaoInicial"), dict) else False
         self.to_serv.setEnabled(service)
@@ -258,9 +304,11 @@ class ProfilesPane(Retranslatable, Panel):
         if not times:
             self.preview.setText(tr("out.profiles.noFinal"))
         else:
-            shown = ", ".join(format_cell(t) for t in times[:8]) + (" … " + format_cell(times[-1]) if len(times) > 8
-                                                                    else "")
-            self.preview.setText(tr("out.profiles.preview", count=len(times), times=shown))
+            shown = ", ".join(us.display_text(t, *TIME) for t in times[:8])
+            if len(times) > 8:
+                shown += " … " + us.display_text(times[-1], *TIME)
+            self.preview.setText(tr("out.profiles.preview", count=len(times),
+                                    times=f"{shown} {us.current().shown(*TIME)}"))
         self.generate_btn.setEnabled(bool(times))
 
     def generate(self) -> bool:
@@ -286,17 +334,21 @@ class ProfilesPane(Retranslatable, Panel):
         if model is not None:
             write(self.docs, out.flags_changes(model, jp.join([out.PROFILES[line]]), keys, on))
 
+    def apply_units(self) -> None:
+        self.retranslate()  # the header; the view refreshes the rest
+
     def retranslate(self) -> None:
         self.title.setText(tr("out.profiles"))
         self.plan_label.setText(tr("out.profiles.plan"))
-        self.plan.setHorizontalHeaderLabels([tr("out.plan.from"), tr("out.plan.every")])
+        self.plan.setHorizontalHeaderLabels([us.titled(tr(k), *TIME) for k in ("out.plan.from", "out.plan.every")])
         self.to_prod.setText("perfilProducao")
         self.to_serv.setText("perfilServico")
         self.generate_btn.setText(tr("out.profiles.generate"))
 
 
-class TrendsPane(Retranslatable, Panel):
+class TrendsPane(Retranslatable, UnitAware, Panel):
     COLUMNS = ("active", "label", "length", "dt", "vars")
+    UNITS = {"length": LENGTH, "dt": ("s", "dt")}  # column -> its engine unit, and its key
 
     def __init__(self, docs, parent: QWidget | None = None):
         super().__init__(tr("out.trends"), parent)
@@ -355,8 +407,9 @@ class TrendsPane(Retranslatable, Panel):
             active.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsSelectable)
             active.setCheckState(Qt.CheckState.Checked if p.active else Qt.CheckState.Unchecked)
             self.table.setItem(r, 0, active)
-            texts = (p.label, format_cell(out.tidy(p.length)) if p.length is not None else "",
-                     format_cell(out.tidy(p.dt)) if p.dt is not None else "", str(len(p.variables)))
+            texts = (p.label, us.display_text(out.tidy(p.length), *LENGTH) if p.length is not None else "",
+                     us.display_text(out.tidy(p.dt), *self.UNITS["dt"]) if p.dt is not None else "",
+                     str(len(p.variables)))
             for c, text in enumerate(texts, 1):
                 item = QTableWidgetItem(text)
                 if c == 4:
@@ -372,7 +425,7 @@ class TrendsPane(Retranslatable, Panel):
             if r < self.table.rowCount():
                 sel.select(self.table.model().index(r, 0), flags)
         length = out.line_length(model, line)
-        self.length_label.setText(tr("out.trends.length", length=format_cell(round(length, 3))))
+        self.length_label.setText(tr("out.trends.length", length=us.measure(length, *LENGTH)))
         self._selected()
 
     def selected_indexes(self) -> list[int]:
@@ -399,7 +452,8 @@ class TrendsPane(Retranslatable, Panel):
         elif c == 1:
             value, key = item.text().strip(), "rotulo"
         else:
-            value, key = parse_number(item.text()), "comprimentoMedido" if c == 2 else "dt"
+            key = "comprimentoMedido" if c == 2 else "dt"
+            value = typed_number(self.docs, jp.child(ptr, key), item.text())
             if value is None:
                 self.docs.changed.emit()
                 return
@@ -439,7 +493,7 @@ class TrendsPane(Retranslatable, Panel):
             return False
         length = out.line_length(model, self.which())
         count, ok = QInputDialog.getInt(self, tr("out.trends.spread"), tr("out.trends.spread.ask",
-                                        length=format_cell(round(length, 3))), 5, 1, 500)
+                                        length=us.measure(length, *LENGTH)), 5, 1, 500)
         if not ok:
             return False
         return self._append(model, out.distribute(length, count), self._template(model))
@@ -462,16 +516,20 @@ class TrendsPane(Retranslatable, Panel):
             return self.docs.append_items(jp.join([key]), out.new_items(model, self.which(), lengths, template))
         return write(self.docs, out.new_points(model, self.which(), lengths, template))
 
+    def apply_units(self) -> None:
+        self.retranslate()  # the headers; the view refreshes the rest
+
     def retranslate(self) -> None:
         self.title.setText(tr("out.trends"))
-        self.table.setHorizontalHeaderLabels([tr("out.trends.col." + c) for c in self.COLUMNS])
+        self.table.setHorizontalHeaderLabels(
+            [us.titled(tr("out.trends.col." + c), *self.UNITS.get(c, (None,))) for c in self.COLUMNS])
         self.add_btn.setText(tr("out.trends.add"))
         self.spread_btn.setText(tr("out.trends.spread"))
         self.spread_btn.setToolTip(tr("out.trends.spread.tip"))
         self.remove_btn.setText(tr("out.trends.remove"))
 
 
-class OutputView(Retranslatable, LazyRefresh, QWidget):
+class OutputView(Retranslatable, UnitAware, LazyRefresh, QWidget):
     """Saída: Perfis │ Tendências."""
 
     def __init__(self, docs, parent: QWidget | None = None):
@@ -499,6 +557,9 @@ class OutputView(Retranslatable, LazyRefresh, QWidget):
         if model is not None:
             self.profiles.refresh(model)
             self.trends.refresh(model)
+
+    def apply_units(self) -> None:
+        self.request_refresh()
 
     def retranslate(self) -> None:
         self.empty.setText(tr("steady.empty"))

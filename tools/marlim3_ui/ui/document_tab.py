@@ -2,6 +2,7 @@
 
 Layout (Tramo)::
 
+    view switcher (Tramo, Permanente…; at the end, ▥ and ⋯)
     timeline (every change over simulated time on one line, and the run's progress)
     banner (parse errors, run messages; only while there is one)
     ┌XY (controls + plot)──┐┌Árvore──┐┌Edição───┐
@@ -11,9 +12,8 @@ Layout (Tramo)::
     └──────────────────────┘└───────────────────┘
 
 The view switcher (Tramo · Permanente · Tabela · Resumo · Texto · Seções, ▥ and ⋯) is ``view_bar``: the
-window's tab strip shows the current tab's bar beside the tabs (``DocumentTabWidget``), so it
-takes no row of its own, and it moves with the tab to another window. Running, the run state
-and the results live in the window's command bar.
+first row of the tab, under the line of open models. Running, the run state and the results live in the
+window's command bar.
 
 The right block (Árvore | Edição over Ajuda Contextual) is one widget, the
 *workbench*. Tabela shows the same workbench at full size: it moves between
@@ -39,7 +39,7 @@ from .live import Retranslatable, Themed
 from ..app.preferences import Preferences
 from ..core import jsonpointer as jp
 from ..core.i18n import tr
-from .controller import DocumentController
+from .controller import DocumentController, nearest
 from .document_parts import (  # noqa: F401 - VIEW_KEYS, DEFAULT_SIZES and reveal_in_folder are imported from here
     DEFAULT_SIZES, PANEL_KEYS, VIEW_KEYS, VIEW_PANES, VIEWS, FileActions, LayoutMemory, TabMessages, ViewBar,
     reveal_in_folder,
@@ -248,8 +248,8 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        self.view_bar = ViewBar(self)  # shown in the window's tab strip while this tab is current
-        self.view_bar.hide()
+        self.view_bar = ViewBar(self)
+        lay.addWidget(self.view_bar)
         self.view_buttons, self.view_group = self.view_bar.buttons, self.view_bar.group
         self.panels_btn, self.panels_menu = self.view_bar.panels_btn, self.view_bar.panels_menu
         self.more_btn, self.more_menu = self.view_bar.more_btn, self.view_bar.more_menu
@@ -412,7 +412,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         if offset is not None:
             self.text.reveal_offset(offset)
         else:
-            self.text.reveal(pointer)
+            self.text.reveal(nearest(self.docs, pointer))  # the problem may be that something is missing
 
     def _selection(self, pointer: str, _reveal: bool) -> None:
         if self.current_view() == "text" and not self.text.has_pending:

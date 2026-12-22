@@ -15,7 +15,7 @@ from ..core.results import FolderInspection
 from ..core.settings import Settings
 from . import tasks
 from .launcher import launch
-from ..app.services import services
+from ..app.services import INPUT, TOOL, services
 from .widgets import alive
 
 POLL_MS = 4000
@@ -204,12 +204,12 @@ class RunController(QObject):
         """Saída TPL/PPL: the results read now (not the last poll's, a run may have just written them); when
         there are none, or a conversion is running, says so instead of doing nothing."""
         if self.tplppl_busy:
-            self.svc.error.emit(tr("tools.busy"))
+            self.svc.problem.emit(TOOL, tr("tools.busy"))
             return
         where = self.destination()
         folder = self.result_folder(results_mod.inspect_folder(where)) if where is not None else None
         if folder is None:
-            self.svc.error.emit(tr("tplppl.noResults", path=where or "—"))
+            self.svc.problem.emit(INPUT, tr("tplppl.noResults", path=where or "—"))
             return
         export_tplppl(window, [folder])
 
@@ -227,7 +227,7 @@ def export_tplppl(window: QWidget, folders: list[Path], on_done=None) -> bool:
     try:
         cancel = svc.begin_tplppl()
     except tplppl.Busy as e:
-        svc.error.emit(str(e))
+        svc.problem.emit(TOOL, str(e))
         return False
     queue = list(folders)
     summary: list[tuple[Path, str, str]] = []  # folder, outcome, detail
@@ -241,13 +241,16 @@ def export_tplppl(window: QWidget, folders: list[Path], on_done=None) -> bool:
             if outcome == "converted":
                 svc.notice.emit(tr("tplppl.done", path=f, files=detail))
             elif outcome == "failed":
-                svc.error.emit(tr("tplppl.failed", error=detail))
+                svc.problem.emit(TOOL, tr("tplppl.failed", error=detail))
             else:
                 svc.notice.emit(detail)
         elif rows:
             text = "\n".join(f"• {f}: {tr('tplppl.batch.' + o)} {d}".rstrip() for f, o, d in rows)
-            (svc.error if any(o == "failed" for _f, o, _d in rows) else svc.notice).emit(
-                tr("tplppl.batch.summary") + "\n" + text)
+            text = tr("tplppl.batch.summary") + "\n" + text
+            if any(o == "failed" for _f, o, _d in rows):
+                svc.problem.emit(TOOL, text)
+            else:
+                svc.notice.emit(text)
         if on_done:
             on_done(rows)
 

@@ -6,7 +6,8 @@ screen sits one ``UnitSystem``: a **preset** (``engine``: every value as the eng
 ``field``: oilfield units) and per-quantity **overrides** (pressure in bar, everything else SI…).
 
 * A value is shown converted (``to_display``) and converted back only when it is edited (``from_display``),
-  so untouched values keep the file's exact text; a converted value is tidied to 12 significant digits.
+  so untouched values keep the file's exact text; a converted value is tidied to 12 significant digits, or
+  the few more a typed value needs to read back as it was typed.
 * A typed value may carry its own unit (``parse``: ``"10 bar"``, ``"50 °F"``), converted from it.
 * ``sm3/d`` measures liquid and gas alike: the quantity follows the name of what it measures (``hint``).
 * A temperature *difference* (a subcooling, a temperature step: ``is_difference``) converts by the factor
@@ -29,34 +30,36 @@ from .presentation import CellError, format_cell, parse_number
 
 # quantity -> its family of units (``core.units.FAMILIES``); the order of the Preferences table
 QUANTITIES: dict[str, str] = {
-    "length": "length", "pressure": "pressure", "temperature": "temperature", "time": "time",
+    "length": "length", "diameter": "length", "pressure": "pressure", "temperature": "temperature", "time": "time",
     "velocity": "velocity", "massflow": "massflow", "volflow": "volflow", "stdliquid": "stdflow",
     "stdgas": "stdflow", "gor": "gor", "fraction": "fraction", "density": "density", "viscosity": "viscosity",
     "power": "power", "frequency": "frequency", "angle": "angle", "volume": "volume", "mass": "mass",
-    "gradient": "gradient", "conductivity": "conductivity", "specificheat": "specificheat",
-    "expansion": "expansion", "compressibility": "compressibility", "productivity": "productivity",
-    "surfacetension": "surfacetension", "permeability": "permeability",
+    "gradient": "gradient", "conductivity": "conductivity", "heattransfer": "heattransfer",
+    "specificheat": "specificheat", "expansion": "expansion", "compressibility": "compressibility",
+    "productivity": "productivity", "surfacetension": "surfacetension", "permeability": "permeability",
 }
 ENGINE, SI, FIELD = "engine", "si", "field"
 PRESETS: dict[str, dict[str, str]] = {
     ENGINE: {},  # every value in the engine's own unit
-    SI: {"length": "m", "pressure": "bar", "temperature": "C", "time": "s", "velocity": "m/s", "massflow": "kg/s",
-         "volflow": "m3/d", "stdliquid": "Sm3/d", "stdgas": "Sm3/d", "gor": "Sm3/Sm3", "fraction": "m3/m3",
+    SI: {"length": "m", "diameter": "m", "pressure": "bar", "temperature": "C", "time": "s", "velocity": "m/s",
+         "massflow": "kg/s", "volflow": "m3/d", "stdliquid": "Sm3/d", "stdgas": "Sm3/d", "gor": "Sm3/Sm3", "fraction": "m3/m3",
          "density": "kg/m3", "viscosity": "cP", "power": "kW", "frequency": "Hz", "angle": "degree",
          "volume": "m3", "mass": "kg", "gradient": "bar/m", "conductivity": "W/(m.K)",
-         "specificheat": "J/(kg.K)", "expansion": "1/K", "compressibility": "1/bar",
+         "heattransfer": "W/(m2.K)", "specificheat": "J/(kg.K)", "expansion": "1/K", "compressibility": "1/bar",
          "productivity": "(Sm3/d)/bar", "surfacetension": "N/m", "permeability": "mD"},
-    FIELD: {"length": "ft", "pressure": "psi", "temperature": "F", "time": "s", "velocity": "ft/s",
+    FIELD: {"length": "ft", "diameter": "in", "pressure": "psi", "temperature": "F", "time": "s", "velocity": "ft/s",
             "massflow": "lb/s", "volflow": "bbl/d", "stdliquid": "STB/d", "stdgas": "Mscf/d", "gor": "scf/STB",
             "fraction": "m3/m3", "density": "lb/ft3", "viscosity": "cP", "power": "hp", "frequency": "Hz",
             "angle": "degree", "volume": "bbl", "mass": "lb", "gradient": "psi/ft",
-            "conductivity": "Btu/(h.ft.F)", "specificheat": "Btu/(lb.F)", "expansion": "1/F",
-            "compressibility": "1/psi", "productivity": "(STB/d)/psi", "surfacetension": "dyn/cm",
+            "conductivity": "Btu/(h.ft.F)", "heattransfer": "Btu/(h.ft2.F)", "specificheat": "Btu/(lb.F)",
+            "expansion": "1/F", "compressibility": "1/psi", "productivity": "(STB/d)/psi", "surfacetension": "dyn/cm",
             "permeability": "mD"},
 }
 DIGITS = 12  # significant digits a converted value keeps
 NOISE = 1e-12  # relative to the terms of a conversion, below this it is zero (32 °F is 0 °C, not 7e-15)
 _GAS = re.compile(r"g[aá]s", re.IGNORECASE)
+_DIAMETER = re.compile(r"di[aâ]metr|diameter|rugosidade|roughness|espessura|thickness", re.IGNORECASE)
+_EFFICIENCY = re.compile(r"(?<!co)eff?ic", re.IGNORECASE)  # eficiencia, eficLiq, efficiency; not coeficiente
 # names of temperature differences: subcooling (Subresfriamento), steps (miniTabDinDt, dT), deltas
 _DIFFERENCE = re.compile(r"subresfriamento|subcooling|superaquecimento|superheat|delta|Δ|diferen[cç]a|dindt"
                          r"|(?:^|[^a-z])dt(?:$|[^a-z])", re.IGNORECASE)
@@ -68,12 +71,18 @@ class UnitError(ValueError):
 
 
 def quantity_of(unit: str | None, hint: str = "") -> str | None:
-    """The quantity ``unit`` measures (``hint``: the name of the value, for standard flow rates)."""
+    """The quantity ``unit`` measures. ``hint``, the name of the value, tells the gas of the liquid standard flow
+    rates and the diameters (roughness, thickness) of the other lengths; an efficiency in % is none: it is no
+    volume fraction, and stays in %."""
     fam = units.family(unit)
     if fam is None:
         return None
     if fam == "stdflow":
         return "stdgas" if _GAS.search(hint or "") else "stdliquid"
+    if fam == "length":
+        return "diameter" if _DIAMETER.search(hint or "") else "length"
+    if fam == "fraction" and _EFFICIENCY.search(hint or ""):
+        return None
     return next((q for q, f in QUANTITIES.items() if f == fam), None)
 
 
@@ -82,14 +91,14 @@ def is_difference(unit: str | None, hint: str = "") -> bool:
     return units.family(unit) == "temperature" and bool(_DIFFERENCE.search(hint or ""))
 
 
-def tidy(value: float, scale: float | None = None) -> float | int:
+def tidy(value: float, scale: float | None = None, digits: int = DIGITS) -> float | int:
     """A converted value without the noise of the conversion (12 significant digits); ``scale``: the size of
     the terms it was computed from, so a value that is only their rounding error is zero."""
     if not math.isfinite(value):
         return value
     if scale is not None and abs(value) <= NOISE * scale:
         return 0
-    r = float(f"{value:.{DIGITS}g}")
+    r = float(f"{value:.{digits}g}")
     return int(r) if r.is_integer() and abs(r) < 1e15 else r
 
 
@@ -136,16 +145,28 @@ class UnitSystem:
             return value
         if units.canonical(source) is None or units.family(source) != units.family(engine_unit):
             raise UnitError(source)
-        return _convert(value, source, engine_unit, difference or is_difference(engine_unit, hint))
+        return _engine_value(value, source, engine_unit, difference or is_difference(engine_unit, hint))
 
     @property
     def converts(self) -> bool:
         return bool(self.overrides) or bool(PRESETS.get(self.preset))
 
 
-def _convert(value: float, src: str, dst: str, difference: bool) -> float | int:
+def _convert(value: float, src: str, dst: str, difference: bool, digits: int = DIGITS) -> float | int:
     a, b = units.transform(src, dst, difference)
-    return tidy(a * float(value) + b, abs(a * float(value)) + abs(b))
+    return tidy(a * float(value) + b, abs(a * float(value)) + abs(b), digits)
+
+
+def _engine_value(value: float, source: str, engine_unit: str, difference: bool) -> float | int:
+    """``value``, typed in ``source``, in the engine's unit: with the fewest digits (12 or more) that read back
+    as what was typed (9.1 STB/d is 1.446784383845 Sm3/d: with 12 digits it would read 9.09999999997)."""
+    typed = tidy(float(value))
+    stored: float | int = 0
+    for digits in range(DIGITS, 18):  # 17 digits tell any two numbers apart
+        stored = _convert(value, source, engine_unit, difference, digits)
+        if _convert(stored, engine_unit, source, difference) == typed:
+            break
+    return stored
 
 
 def parse(text: str) -> tuple[str, str | None]:
@@ -157,16 +178,21 @@ def parse(text: str) -> tuple[str, str | None]:
     return m.group(1), m.group(2)
 
 
-def display_text(value: Any, engine_unit: str | None, hint: str = "", system: UnitSystem | None = None) -> str:
-    """A stored value as a cell shows it: numbers (and lists of numbers) in the unit shown."""
+def display_value(value: Any, engine_unit: str | None, hint: str = "", system: UnitSystem | None = None) -> Any:
+    """A stored value in the unit shown: a number, or a list of numbers; anything else as it is."""
     system = system or current()
     if system.display_unit(engine_unit, hint) is None:
-        return format_cell(value)
+        return value
     if _is_number(value):
-        return format_cell(system.to_display(value, engine_unit, hint))
+        return system.to_display(value, engine_unit, hint)
     if isinstance(value, list) and value and all(_is_number(v) for v in value):
-        return format_cell([system.to_display(v, engine_unit, hint) for v in value])
-    return format_cell(value)
+        return [system.to_display(v, engine_unit, hint) for v in value]
+    return value
+
+
+def display_text(value: Any, engine_unit: str | None, hint: str = "", system: UnitSystem | None = None) -> str:
+    """A stored value as a cell shows it: numbers (and lists of numbers) in the unit shown."""
+    return format_cell(display_value(value, engine_unit, hint, system))
 
 
 def engine_text(text: str, engine_unit: str | None, hint: str = "", system: UnitSystem | None = None,
@@ -262,6 +288,18 @@ def _converted_rows(ds: dat.Dataset, convert: list[str | None]) -> list[list[flo
     return [list(r) + row[width:] for r, row in zip(zip(*columns), ds.rows)] if columns else [list(r) for r in ds.rows]
 
 
+def titled(name: str, engine_unit: str | None, hint: str = "") -> str:
+    """A header: ``name (unit)``, in the unit shown; ``name`` alone for a value without one."""
+    return f"{name} ({current().shown(engine_unit, hint or name)})" if engine_unit else name
+
+
+def measure(value: float, engine_unit: str, hint: str = "", decimals: int = 3) -> str:
+    """A value with its unit, for a sentence: ``1234.5 m``, in the unit shown."""
+    system = current()
+    return f"{format_cell(tidy(round(system.to_display(value, engine_unit, hint), decimals)))} " \
+           f"{system.shown(engine_unit, hint)}"
+
+
 def key_of(pointer: str) -> str:
     """The last key of ``pointer`` that is not an index: the name that tells a gas flow from a liquid one."""
     names = [t for t in pointer.split("/") if t and not t.isdigit()]
@@ -285,5 +323,5 @@ def set_current(system: UnitSystem) -> None:
 
 
 __all__ = ["ENGINE", "FIELD", "PRESETS", "QUANTITIES", "SI", "UnitError", "UnitSystem", "current", "display_text",
-           "engine_number", "engine_text", "is_difference", "key_of", "shown_dataset", "parse", "quantity_of",
-           "set_current", "tidy"]
+           "display_value", "engine_number", "engine_text", "is_difference", "key_of", "measure", "shown_dataset", "parse",
+           "quantity_of", "set_current", "tidy", "titled"]

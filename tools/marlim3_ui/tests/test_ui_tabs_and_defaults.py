@@ -19,7 +19,7 @@ pytest.importorskip("pytestqt")
 pytest.importorskip("pyqtgraph")
 
 from PySide6.QtCore import QSettings, QStandardPaths, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QTabBar  # noqa: E402
+from PySide6.QtWidgets import QApplication, QStyleOptionTab, QTabBar  # noqa: E402
 
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
 from marlim3_ui.core.i18n import tr  # noqa: E402
@@ -73,6 +73,30 @@ def test_case_tabs_close_like_model_tabs(window, tmp_path):
     assert window.documents.count() == 1 and window.documents.tab(0) is b and strip.count() == 1
     assert a not in window.documents.all_tabs()
     assert not strip.isMovable()
+
+
+def test_a_tab_with_no_room_drops_the_extension_then_the_middle_of_the_name(window, tmp_path):
+    def shown(bar) -> list[str]:
+        QApplication.processEvents()
+        out = []
+        for i in range(bar.count()):
+            option = QStyleOptionTab()
+            bar.initStyleOption(option, i)
+            out.append(option.text.replace("…", "..."))
+        return out
+
+    names = [f"model{i:02}" for i in range(1, 15)]
+    for name in names:
+        window.documents.add_pending(_copy(tmp_path, f"{name}.mr3"))
+    bar = window.documents.bar
+    window.show_page("models")
+    window.models.setCurrentIndex(1)
+    window.resize(3000, 900)
+    assert shown(bar) == [f"{n}.mr3" for n in names]  # all of it while there is room
+    window.resize(1024, 700)
+    assert shown(bar) == [f"{n[:2]}...{n[-2:]}" for n in names]
+    window.show_page("simulation")
+    assert shown(window.case_strip) == [f"{n[:2]}...{n[-2:]}" for n in names]
 
 
 def test_editing_shows_defaults_in_italic(window, tmp_path):

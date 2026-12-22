@@ -83,7 +83,7 @@ class SimulationPage(Retranslatable, QWidget):
 
         self.batch_panel = BatchPanel(self.vm, window, self.engines)
         self.status_panel = RunsPanel(self.vm, window)
-        self.log_panel = LogPanel(self.vm)
+        self.log_panel = LogPanel(self.vm, window)
         # panes as in a model tab: Lote | Execuções over Log, each hidden and shown again (▥)
         self.right = right = PaneSplitter(Qt.Orientation.Vertical)
         right.add_pane("runs", self.status_panel, 3, scroll=False)

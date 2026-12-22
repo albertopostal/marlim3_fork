@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..live import Retranslatable, Themed
-from ...core import ambient, geometry
+from ...core import ambient, geometry, summary
 from ...core.i18n import tr
 from ..charts import MultiAxisPlot, series_color
 from ..overview.xy_view import XYOptions, XYPanel, trend_marks_icon
@@ -21,8 +21,8 @@ from ..components.multi_select import MultiSelect
 from ..widgets import FlowLayout, LazyRefresh, Panel, PaneSplitter, ghost_button, icon_button
 
 
-def _pair(label: QLabel, field: QWidget) -> QWidget:
-    """A label and its field, kept on the same line when the bar wraps."""
+def _pair(label: QWidget, field: QWidget) -> QWidget:
+    """A label and its field, or two check boxes, kept on the same line when the bar wraps."""
     w = QWidget()
     lay = QHBoxLayout(w)
     lay.setContentsMargins(0, 0, 0, 0)
@@ -32,7 +32,11 @@ def _pair(label: QLabel, field: QWidget) -> QWidget:
 
 
 class AmbientChart(Retranslatable, LazyRefresh, Panel):
-    """Second chart, always against measured length, one Y axis per unit (service dashed)."""
+    """Second chart, always against measured length, one Y axis per unit (service dashed).
+
+    Check boxes choose the lines (Produção, Serviço) and which part of them (Poço, Linha), split where Resumo
+    splits them: at the wellhead valves.
+    """
 
     def __init__(self, controller, parent: QWidget | None = None):
         super().__init__(tr("ambient.title"), parent)
@@ -43,12 +47,21 @@ class AmbientChart(Retranslatable, LazyRefresh, Panel):
                                   ([(k, tr("ambient." + k)) for k in ambient.AMBIENT_FIELDS],
                                    [(k, tr("ambient." + k)) for k in ambient.WALL_FIELDS]), self.selected)
         self.series.changed.connect(self._chosen)
+        self.prod_cb, self.serv_cb, self.well_cb, self.line_cb = (QCheckBox(checked=True) for _ in range(4))
+        for box in (self.prod_cb, self.serv_cb, self.well_cb, self.line_cb):
+            box.toggled.connect(self.rebuild)
+        choices = QWidget()  # one row while it fits, else the check boxes over the series
+        flow = FlowLayout(choices)
+        flow.setContentsMargins(0, 0, 0, 0)
+        flow.addWidget(_pair(self.prod_cb, self.serv_cb))
+        flow.addWidget(_pair(self.well_cb, self.line_cb))
+        flow.addWidget(self.series)
         box_row = QWidget()
         bl = QHBoxLayout(box_row)
         bl.setContentsMargins(8, 4, 8, 0)
-        self.export_btn = icon_button("image", tr("export.image"))  # as on the XY toolbar
+        self.export_btn = icon_button("image")  # as on the XY toolbar
         self.export_btn.clicked.connect(lambda: save_image_dialog(self, self.plot.getPlotItem(), "ambiente.png"))
-        bl.addWidget(self.series, 1)
+        bl.addWidget(choices, 1)
         bl.addWidget(self.export_btn, 0, Qt.AlignmentFlag.AlignTop)
         self.plot = MultiAxisPlot(export_name="ambiente")
         self.note = IconLabel(objectName="muted", wrap=True)
@@ -59,12 +72,17 @@ class AmbientChart(Retranslatable, LazyRefresh, Panel):
         lay.addWidget(self.plot, 1)
         lay.addWidget(self.note)
         self.body_layout.addWidget(content)
+        self.retranslate()
 
     def retranslate(self) -> None:
         self.set_title(tr("ambient.title"))
         self.series.set_title(tr("ambient.series"))
         for key in ambient.AMBIENT_FIELDS + ambient.WALL_FIELDS:
             self.series.set_text(key, tr("ambient." + key))
+        for box, key in ((self.prod_cb, "xy.production"), (self.serv_cb, "xy.service"), (self.well_cb, "ambient.well"),
+                         (self.line_cb, "ambient.line")):
+            box.setText(tr(key))
+        self.line_cb.setToolTip(tr("ambient.line.tip"))
         self.export_btn.setToolTip(tr("export.image"))
         self.export_btn.setAccessibleName(tr("export.image"))
         self.rebuild()
@@ -85,14 +103,21 @@ class AmbientChart(Retranslatable, LazyRefresh, Panel):
             return
         prod = geometry.build_line(value, geometry.PRODUCTION)
         serv = geometry.build_line(value, geometry.SERVICE)
+        wells = summary.wells(value, prod, serv)
+        self.serv_cb.setEnabled(serv.usable)
+        self.well_cb.setEnabled(any(wells))
+        self.well_cb.setToolTip(tr("ambient.well.tip" if any(wells) else "ambient.noWell"))
+        windows = [(line, ambient.window(line.total_length, well, self.well_cb.isChecked(), self.line_cb.isChecked()))
+                   for line, well, box in ((prod, wells[0], self.prod_cb), (serv, wells[1], self.serv_cb))
+                   if line.usable and box.isChecked()]
         issues = []
         keys = [k for k in ambient.AMBIENT_FIELDS + ambient.WALL_FIELDS if k in self.selected]
         for n, key in enumerate(keys):
             color = series_color(n)
-            for line in (prod, serv):
-                if not line.usable:
+            for line, window in windows:
+                if window is None:
                     continue
-                s = ambient.series(line, key)
+                s = ambient.within(ambient.series(line, key), *window)
                 issues += s.issues
                 if not any(not math.isnan(v) for v in s.values):
                     continue

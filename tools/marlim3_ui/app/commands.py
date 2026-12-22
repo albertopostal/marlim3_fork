@@ -46,6 +46,7 @@ class AppState:
     running: bool = False
     has_results: bool = False
     has_closed: bool = False  # Reabrir aba fechada
+    can_go_back: bool = False  # Voltar
     tab_count: int = 0
     tab_index: int = -1
     explorer: bool = False
@@ -143,6 +144,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("edit.redo", "menu.redo", "redo", (Std.Redo,), "redo", when=lambda s: s.can_redo),
     Command("edit.sort", "edit.sort", "sort", ("Ctrl+Alt+O",), "sort_by_schema", when=lambda s: s.can_sort),
     # ---- view
+    Command("go.back", "menu.back", "back", ("Alt+Left",), "go_back", when=lambda s: s.can_go_back),
     Command("go.anything", "palette.goTo", "search", ("Ctrl+K",), "show_palette", ("",)),
     Command("view.palette", "palette.commands", "command", ("Ctrl+Shift+P",), "show_palette", (">",)),
     *(Command(f"view.theme.{mode}", f"menu.theme.{mode}", f"theme-{mode}", (), "set_theme", (mode,),
@@ -171,6 +173,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("tab.previous", "tab.previous", "previous", ("Ctrl+Shift+Tab", "Ctrl+PgUp"), "cycle_tab", (-1,),
             when=lambda s: s.several_tabs),
     # ---- model
+    Command("model.check", "menu.check", "check-model", ("F7",), "check_current", when=_has_doc),
     Command("model.run", "bar.run", "run", ("F5",), "run_current", when=lambda s: s.can_run),
     Command("model.stop", "bar.stop", "stop", ("Shift+F5",), "stop_current", when=lambda s: s.running),
     Command("model.addToBatch", "menu.addToBatch", "add-to-batch", ("Ctrl+Shift+B",), "add_current_to_batch",
@@ -224,7 +227,7 @@ MENUS: tuple[Any, ...] = (
         "app.quit")),
     ("menu.edit", None, ("edit.undo", "edit.redo", SEPARATOR, "edit.sort")),
     ("menu.view", None, (
-        "go.anything", "view.palette", SEPARATOR,
+        "go.back", "go.anything", "view.palette", SEPARATOR,
         ("menu.theme", "theme-system", ("view.theme.system", "view.theme.dark", "view.theme.light", SEPARATOR,
                                         "view.highContrast")),
         ("menu.language", "language", ("view.language.pt-BR", "view.language.en")), SEPARATOR,
@@ -233,13 +236,13 @@ MENUS: tuple[Any, ...] = (
         "tab.next", "tab.previous", SEPARATOR,
         "view.restoreSession", "view.fullScreen", SEPARATOR, "view.nextRegion", "view.previousRegion")),
     ("menu.model", None, (
-        "model.run", "model.stop", "model.addToBatch", "model.tplppl", "model.openResults", SEPARATOR,
+        "model.check", "model.run", "model.stop", "model.addToBatch", "model.tplppl", "model.openResults", SEPARATOR,
         "model.openExternal", "model.reveal")),
     ("menu.simulation", None, ("page.simulation", "simulation.engine", SEPARATOR, "simulation.stopAll")),
     ("menu.help", None, ("help.openLogs", "help.copyDiagnostics", SEPARATOR, "help.checkUpdates", "help.about")),
 )
 
-TOOLBAR: tuple[Any, ...] = ("file.open", "file.save", "edit.undo", "edit.redo")
+TOOLBAR: tuple[Any, ...] = ("go.back", "file.open", "file.save", "edit.undo", "edit.redo")
 
 TAB_MENU: tuple[Any, ...] = (
     "tab.save", SEPARATOR, "tab.run", "tab.addToBatch", SEPARATOR,

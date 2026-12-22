@@ -6,7 +6,6 @@ and the right-click menu is the same; only moving and tearing off stay in Modelo
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize
 from PySide6.QtWidgets import QTabBar, QWidget
 
 from ..document_tabs import DocumentTabBar
@@ -20,8 +19,6 @@ class CaseStrip(DocumentTabBar):
         self.setObjectName("caseStrip")
         self.window_ = window
         self.setMovable(False)  # the order is Modelos'
-        self.setDrawBase(False)
-        self.setIconSize(QSize(8, 8))
         self.closeRequested.connect(lambda i: window.close_tab(window.documents.entry(i)))
         self.menuRequested.connect(window._tab_menu)
         self._syncing = False

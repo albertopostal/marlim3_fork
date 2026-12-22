@@ -1,7 +1,7 @@
 """Units: families of compatible units and the conversion between them.
 
 ``display = a * value + b`` (``b`` only for absolute temperatures). Pressures are absolute (no gauge units).
-Coefficients per degree (conductivity, specific heat, expansion) are temperature *differences*: a factor,
+Coefficients per degree (conductivity, heat transfer, specific heat, expansion) are temperature *differences*: a factor,
 never an offset. Which unit the interface shows for each quantity is ``core.unit_system``.
 """
 
@@ -19,6 +19,7 @@ FAMILIES: dict[str, dict[str, tuple[float, float]]] = {
     "time": {"s": (1, 0), "min": (60, 0), "h": (3600, 0), "d": (86400, 0)},
     "velocity": {"m/s": (1, 0), "km/h": (1 / 3.6, 0), "ft/s": (0.3048, 0)},
     "conductivity": {"W/(m.K)": (1, 0), "Btu/(h.ft.F)": (1.730734666, 0)},
+    "heattransfer": {"W/(m2.K)": (1, 0), "Btu/(h.ft2.F)": (5.678263341, 0)},
     "specificheat": {"J/(kg.K)": (1, 0), "kJ/(kg.K)": (1e3, 0), "Btu/(lb.F)": (4186.8, 0)},
     "expansion": {"1/K": (1, 0), "1/F": (1.8, 0)},
     "compressibility": {"1/Pa": (1, 0), "1/kPa": (1e-3, 0), "1/bar": (1e-5, 0), "1/(kgf/cm2)": (1 / 98066.5, 0),
@@ -54,7 +55,8 @@ ALIASES = {
     "of": "F", "degf": "F", "ºf": "F", "sm3/d": "Sm3/d", "sm³/d": "Sm3/d", "m³/d": "m3/d", "m³/s": "m3/s",
     "kg/m³": "kg/m3", "pa·s": "Pa.s", "pa s": "Pa.s", "cp": "cP", "seg": "s", "sec": "s", "lbm/ft3": "lb/ft3",
     "dias": "d", "dia": "d", "day": "d", "days": "d", "bpd": "bbl/d", "stb/d": "STB/d", "°": "degree", "deg": "degree",
-    "w/m.k": "W/(m.K)", "w/(m.degc)": "W/(m.K)", "w/(m.°c)": "W/(m.K)", "j/kg.k": "J/(kg.K)",
+    "w/m.k": "W/(m.K)", "w/(m.degc)": "W/(m.K)", "w/(m.°c)": "W/(m.K)", "w/(m-k)": "W/(m.K)", "j/kg.k": "J/(kg.K)",
+    "j/[kg c]": "J/(kg.K)",
     "j/(kg/k)": "J/(kg.K)", "j/(kg.degc)": "J/(kg.K)", "j/(kg.°c)": "J/(kg.K)", "[kgf/cm2]^(-1)": "1/(kgf/cm2)",
     "1/°c": "1/K", "1/°f": "1/F", "(sm3/d)/bar": "(Sm3/d)/bar", "m^3/m^3": "m3/m3", "m³/m³": "m3/m3",
     "fração volumétrica": "m3/m3", "fraction": "m3/m3", "-": None,
@@ -62,6 +64,7 @@ ALIASES = {
 _CANON = {u.casefold(): u for fam in FAMILIES.values() for u in fam}
 # how a unit reads in the interface (the table's spelling otherwise)
 LABELS = {"C": "°C", "F": "°F", "degree": "°", "m3/m3": "m³/m³", "Btu/(h.ft.F)": "Btu/(h.ft.°F)",
+          "W/(m2.K)": "W/(m².K)", "Btu/(h.ft2.F)": "Btu/(h.ft².°F)",
           "Btu/(lb.F)": "Btu/(lb.°F)", "1/F": "1/°F"}
 
 

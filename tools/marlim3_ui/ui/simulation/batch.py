@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from ...app.services import BATCH, INPUT
 from ...app.viewmodels.simulation import PathRole
 from ...core.i18n import tr
 from .. import icons
@@ -82,6 +83,8 @@ class BatchPanel(Retranslatable, Panel):
         self.stack.addWidget(self.empty)
         self.stack.addWidget(self.batch_list)
         lay.addWidget(self.stack, 1)
+        for edit in (self.case_edit, self.path_edit):  # a path refused before was changed
+            edit.textChanged.connect(lambda _text: vm.svc.settled.emit(INPUT, ""))
         self.batch_count = QLabel(objectName="muted")  # a row of its own: it wraps as a sentence
         self.batch_count.setWordWrap(True)
         lay.addWidget(self.batch_count)
@@ -128,7 +131,7 @@ class BatchPanel(Retranslatable, Panel):
     def run_case(self) -> None:
         case, why = self.vm.case_path()
         if case is None:
-            self.vm.svc.error.emit(why)
+            self.vm.svc.problem.emit(INPUT, why)
             return
         launch(self.window_, [case], self.engines.selected())
 
@@ -155,7 +158,7 @@ class BatchPanel(Retranslatable, Panel):
             return
         error = self.vm.add_typed_path(self.path_edit.text())
         if error:
-            self.vm.svc.error.emit(error)
+            self.vm.svc.problem.emit(INPUT, error)
         else:
             self.path_edit.clear()
 
@@ -164,9 +167,11 @@ class BatchPanel(Retranslatable, Panel):
 
     def run_batch(self) -> None:
         files, missing = self.vm.batch_files()
+        self.vm.svc.settled.emit(BATCH, "")
         if missing:
-            self.vm.svc.error.emit(tr("batch.missing", files="\n".join(map(str, missing[:10]))))
-        launch(self.window_, files, self.engines.selected())
+            self.vm.svc.problem.emit(BATCH, tr("batch.missing", files="\n".join(map(str, missing[:10]))))
+        if files:
+            launch(self.window_, files, self.engines.selected())
 
     def run_files(self, files: list[Path]) -> None:
         files = [f for f in files if f.is_file()]

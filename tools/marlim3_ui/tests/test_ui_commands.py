@@ -108,7 +108,7 @@ def test_actions_carry_icon_shortcut_and_a_tooltip_with_the_shortcut(window):
     assert a.toolTip().endswith(f"({QKeySequence('Ctrl+J').toString(QKeySequence.NativeText)})")
     assert a in window.actions()  # the shortcut works without opening a menu
     tool_texts = [x.iconText() for x in window.toolbar.actions() if x.objectName() in cmd.TOOLBAR]
-    assert tool_texts == [i18n.tr("toolbar.open"), i18n.tr("toolbar.save"), "Desfazer", "Refazer"]
+    assert tool_texts == ["Voltar", i18n.tr("toolbar.open"), i18n.tr("toolbar.save"), "Desfazer", "Refazer"]
 
 
 def test_menus_are_relabelled_in_place_on_a_language_change(window):

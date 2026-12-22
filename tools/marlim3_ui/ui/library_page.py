@@ -20,7 +20,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QStandardPaths, Qt, QUrl
+from PySide6.QtCore import QStandardPaths, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
@@ -522,6 +522,8 @@ class HydrateTab(Retranslatable, Themed, QWidget):
 class LibraryPage(Retranslatable, QWidget):
     """The Biblioteca page: the library folder and one tab per kind of profile."""
 
+    tabChanged = Signal()
+
     def __init__(self, docs, window, parent: QWidget | None = None):
         super().__init__(parent)
         self.docs, self.window_ = docs, window
@@ -544,6 +546,7 @@ class LibraryPage(Retranslatable, QWidget):
         self.profiles["hydrate"] = HydrateTab(self)
         for kind, tab in self.profiles.items():
             self.tabs.addTab(tab, icons.icon(TAB_ICONS[kind]), "")
+        self.tabs.currentChanged.connect(lambda _i: self.tabChanged.emit())
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 8, 12, 12)
         lay.addLayout(top)
@@ -553,6 +556,15 @@ class LibraryPage(Retranslatable, QWidget):
         self.retranslate()
         self.refresh_library()
         self.model_changed()
+
+    def current_tab(self) -> str:
+        return list(self.profiles)[self.tabs.currentIndex()]
+
+    def show_tab(self, kind: str) -> None:
+        self.tabs.setCurrentWidget(self.profiles[kind])
+
+    def tab_title(self, kind: str) -> str:
+        return self.tabs.tabText(self.tabs.indexOf(self.profiles[kind]))
 
     def library(self) -> Path:
         value = self.prefs.get(pref.LIBRARY_FOLDER) if self.prefs is not None else ""
