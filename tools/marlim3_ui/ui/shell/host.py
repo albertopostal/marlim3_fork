@@ -57,6 +57,8 @@ if TYPE_CHECKING:
         load: Any
         # built when first used (PageHost)
         built_page: Any
+        side_editor: Any
+        side_editors: Any
         activity: Any
         case_strip: Any
         # where the window has been (PlaceHost)

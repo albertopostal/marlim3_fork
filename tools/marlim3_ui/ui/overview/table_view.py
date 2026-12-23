@@ -20,7 +20,7 @@ from ...core import unit_system as us
 from ...core.i18n import tr
 from ...core.jsondoc import Node
 from ...core.presentation import format_cell
-from ..table_tools import TableTools
+from ..table_tools import TableTools, paste_columns, span_columns, visible_columns
 from .. import icons
 from ..components.breadcrumb import Breadcrumb
 from ..widgets import HelpCard, Panel, alive, engine_unit, ghost_button, help_tooltip
@@ -780,7 +780,7 @@ class TablePanel(Retranslatable, UnitAware, Panel):
     def copy_row(self, row: int) -> None:
         self.controller.flush()
         cells = [tsv_escape(self.model.data(self.model.index(row, c), Qt.ItemDataRole.EditRole) or "")
-                 for c in range(self.model.columnCount())]
+                 for c in visible_columns(self.view)]
         QGuiApplication.clipboard().setText("\t".join(cells))
 
     # ---- clipboard (TSV)
@@ -794,12 +794,11 @@ class TablePanel(Retranslatable, UnitAware, Panel):
         if not indexes:
             return
         rows = sorted({i.row() for i in indexes})
-        cols = sorted({i.column() for i in indexes})
-        r0, r1, c0, c1 = rows[0], rows[-1], cols[0], cols[-1]
+        cols = span_columns(self.view, {i.column() for i in indexes})
         lines = []
-        for r in range(r0, r1 + 1):
+        for r in range(rows[0], rows[-1] + 1):
             cells = []
-            for c in range(c0, c1 + 1):
+            for c in cols:
                 cells.append(tsv_escape(self.model.data(self.model.index(r, c), Qt.ItemDataRole.EditRole) or ""))
             lines.append("\t".join(cells))
         QGuiApplication.clipboard().setText("\r\n".join(lines))
@@ -816,13 +815,14 @@ class TablePanel(Retranslatable, UnitAware, Panel):
         if not cur.isValid():
             return
         nrows, ncols = len(block), max(len(r) for r in block)
-        if cur.row() + nrows > self.model.rowCount() or cur.column() + ncols > self.model.columnCount():
+        cols = paste_columns(self.view, ncols)
+        if cur.row() + nrows > self.model.rowCount() or cols is None:
             self.controller.error.emit(tr("table.pasteTooBig", rows=nrows, cols=ncols))
             return
         cells: list[tuple[str, str]] = []
         for dr, row in enumerate(block):
             for dc, value in enumerate(row):
-                r, c = cur.row() + dr, cur.column() + dc
+                r, c = cur.row() + dr, cols[dc]
                 if not self.model.is_value_editable(r, c):
                     where = jp.display(self.model.pointer_at(r, c) or '')
                     self.controller.error.emit(f"{where}: {tr('table.keyNotEditable')}")

@@ -11,6 +11,7 @@ from typing import Any, TYPE_CHECKING
 
 from .. import jsonpointer as jp
 from .. import translation
+from ..file_refs import references, with_ap_file
 from ..i18n import tr
 from ..jsondoc import Issue, parse
 from ..results import output_base
@@ -22,9 +23,6 @@ from ..model import as_dict
 if TYPE_CHECKING:
     from ..schema import SchemaIndex
 
-DEPENDENCY_KEYS = frozenset({"pvtsimArq", "SnapShotArq", "arquivoAP", "arquivoPvtsim", "arquivoWax", "arquivo"})
-MESH_KEYS = frozenset({"elemento", "no", "poly"})  # files of a "malha" object (solver.cpp reads them from -p)
-AP_DEFAULT = "leituraAP.json"
 FILES = "files"  # the ``source`` of an issue about a file the model names
 _CONTROL = re.compile(r"[\x00-\x1f]")
 
@@ -56,15 +54,6 @@ class PreparedCase:
     dependencies: list[Dependency]
 
 
-def _pointer_tokens(obj: Any, base: str) -> Any:
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            yield jp.child(base, k), k, v
-    elif isinstance(obj, list):
-        for i, v in enumerate(obj):
-            yield jp.child(base, i), None, v
-
-
 def model_files(value: Any, base_dir: Path, shown: Callable[[str], str] = jp.display,
                 hashed: bool = True) -> tuple[list[Dependency], list[Issue]]:
     """The files ``value`` names, looked for as the engine does (from the model's folder), and what is wrong
@@ -73,14 +62,9 @@ def model_files(value: Any, base_dir: Path, shown: Callable[[str], str] = jp.dis
     issues: list[Issue] = []
     visited: set[str] = set()
 
-    def visit(node: Any, ptr: str, base: Path, owner: Path | None, origin: str) -> None:
-        in_mesh = jp.split(ptr)[-1:] == ["malha"]
-        for child_ptr, key, child in _pointer_tokens(node, ptr):
-            if (key in DEPENDENCY_KEYS or (in_mesh and key in MESH_KEYS)) and isinstance(child, str):
-                if child.strip():
-                    check(child, child_ptr, base, owner, origin or child_ptr)
-            elif isinstance(child, (dict, list)):
-                visit(child, child_ptr, base, owner, origin)
+    def visit(node: Any, base: Path, owner: Path | None, origin: str) -> None:
+        for pointer, name in references(node):
+            check(name, pointer, base, owner, origin or pointer)
 
     def check(name: str, ptr: str, base: Path, owner: Path | None, origin: str) -> None:
         where = f"{owner} {jp.display(ptr)}" if owner else shown(ptr)
@@ -110,10 +94,10 @@ def model_files(value: Any, base_dir: Path, shown: Callable[[str], str] = jp.dis
         dep.is_json = True
         if path_key(source) not in visited:
             visited.add(path_key(source))
-            visit(parsed.root.to_python() if parsed.root else None, "", source.parent, source, origin)
+            visit(parsed.root.to_python() if parsed.root else None, source.parent, source, origin)
         return None
 
-    visit(value, "", base_dir, None, "")
+    visit(value, base_dir, None, "")
     return deps, issues
 
 
@@ -123,18 +107,27 @@ def collect_dependencies(value: Any, base_dir: Path) -> tuple[list[Dependency], 
     return deps, [i.message for i in issues]
 
 
-def _with_ap_file(model: dict[str, Any]) -> dict[str, Any]:
-    """``model`` (Portuguese keys) as the engine reads it: an AP with no file named reads ``leituraAP.json``."""
-    cfg = model.get("configuracaoInicial")
-    if isinstance(cfg, dict) and cfg.get("AP") is True and "arquivoAP" not in cfg:
-        return dict(model, configuracaoInicial=dict(cfg, arquivoAP=AP_DEFAULT))
-    return model
+def ap_file(input_file: Path) -> Path | None:
+    """The parametric analysis file that a run of the model at ``input_file`` reads, there or not."""
+    try:
+        parsed = parse(Path(input_file).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return None
+    value = parsed.root.to_python() if parsed.ok and parsed.root is not None else None
+    if not isinstance(value, dict):
+        return None
+    from ..schema import detect_language
+
+    model = translation.to_pt(value) if detect_language(value) == "en" else value
+    cfg = as_dict(with_ap_file(model).get("configuracaoInicial"))
+    name = cfg.get("arquivoAP")
+    return Path(input_file).parent / name if cfg.get("AP") is True and isinstance(name, str) and name.strip() else None
 
 
 def file_issues(model: Any, folder: Path) -> list[Issue]:
     """What is wrong with the files a ``model`` (Portuguese keys) kept in ``folder`` names: with any of these,
     a run does not start."""
-    return model_files(_with_ap_file(model), folder, hashed=False)[1] if isinstance(model, dict) else []
+    return model_files(with_ap_file(model), folder, hashed=False)[1] if isinstance(model, dict) else []
 
 
 def schema_warnings(value: dict[str, Any], schema: SchemaIndex | None) -> list[str]:
@@ -177,7 +170,7 @@ def prepare_case(input_file: Path, schema: SchemaIndex | None = None,
     warnings += schema_warnings(value, schema)
     english = detect_language(value) == "en"  # read with Portuguese keys, as the engine does
     model = translation.to_pt(value) if english else value
-    working = _with_ap_file(model)
+    working = with_ap_file(model)
     deps, issues = model_files(
         working, input_file.parent, lambda p: jp.display(translation.doc_pointer(value, p) if english else p))
     if issues:

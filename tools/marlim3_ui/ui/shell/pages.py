@@ -21,6 +21,7 @@ from ..widgets import swap_in
 from .host import Window
 
 if TYPE_CHECKING:
+    from ..generator.ap_file import APFilePage
     from ..generator_window import GeneratorWindow
     from ..library_page import LibraryPage
     from ..results_page import ResultsPage
@@ -60,6 +61,7 @@ class PageHost(Window):
         self.pages = QStackedWidget()
         for w in self._page_widgets.values():
             self.pages.addWidget(w)
+        self.pages.currentChanged.connect(lambda _i: self._update_actions())
         return self.pages
 
     def page(self, name: str) -> QWidget:
@@ -69,6 +71,8 @@ class PageHost(Window):
             return widget
         page = self._page_widgets[name] = _build(name, self)
         swap_in(self.pages, self.pages.indexOf(widget), page)
+        if name == "generator":  # another file, or another state of it, for the commands
+            self.generator.editorChanged.connect(self._update_actions)
         if hasattr(page, "tabChanged"):  # its own tabs are places to go back to (``shell/places.py``)
             page.tabChanged.connect(self._moved)
         return page
@@ -77,6 +81,16 @@ class PageHost(Window):
         """The page if it was built; nothing is built to answer."""
         widget = self._page_widgets.get(name)
         return None if widget is None or isinstance(widget, _Placeholder) else widget
+
+    def side_editors(self) -> list[APFilePage]:
+        """The AP and VFP tabs, if they were built: each edits a file that isn't a model."""
+        page = self.built_page("generator")
+        return [] if page is None else [self.generator.ap, self.generator.vfp]
+
+    def side_editor(self) -> APFilePage | None:
+        """The AP or VFP tab when it is the one shown: Desfazer, Refazer and Salvar act on its file, not on the
+        model behind it."""
+        return next((e for e in self.side_editors() if e.isVisibleTo(self)), None)
 
     @property
     def results(self) -> ResultsPage:

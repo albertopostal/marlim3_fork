@@ -18,6 +18,7 @@ TABS = ("cases", "ap", "vfp")
 
 class GeneratorWindow(Retranslatable, QWidget):
     tabChanged = Signal()
+    editorChanged = Signal()  # another tab, or the AP or VFP file it edits
 
     def __init__(self, docs, window, parent: QWidget | None = None):
         super().__init__(parent)
@@ -31,6 +32,8 @@ class GeneratorWindow(Retranslatable, QWidget):
         for page in (self.cases, self.ap, self.vfp):
             self.tabs.addTab(page, "")
         self.tabs.currentChanged.connect(lambda _i: self.tabChanged.emit())
+        for changed in (self.tabs.currentChanged, self.ap.edited, self.vfp.edited):
+            changed.connect(lambda *_: self.editorChanged.emit())
         lay.addWidget(self.tabs, 1)
         self.retranslate()
 

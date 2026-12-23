@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import numbers
 from . import unit_system as us
 from .model import as_dict, as_list, is_active, is_obj
 
@@ -116,16 +117,21 @@ def sections(schema: dict[str, Any]) -> list[Section]:
 
 # ---------------------------------------------------------------- series text
 
-_NUM = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+_NUM = numbers.NUMBER
 _SPLIT = re.compile(r"[;,\s]+")
 _COLONS = re.compile(r"\s*(:+)\s*")
 _STEPS = re.compile(rf"({_NUM}):({_NUM}):({_NUM})")
 _TIMES = re.compile(rf"({_NUM})::({_NUM})::({_NUM})")
+_ONLY_NUMBERS = re.compile(rf"\s*{_NUM}(?:[\s,;:]+{_NUM})*\s*")
 _WITH_UNIT = re.compile(rf"\s*({_NUM}(?:[\s,;:]+{_NUM})*)\s*((?:1/)?[^\d\s,;:.+-].*?)\s*")
 
 
 class SeriesError(ValueError):
     pass
+
+
+class DecimalComma(SeriesError):
+    """``1,5`` in a series: 1.5, or 1 and 5 (``numbers``)."""
 
 
 def _number(text: str, integer: bool) -> int | float:
@@ -148,7 +154,7 @@ def _pieces(text: str) -> list[str]:
 
 def split_unit(text: str) -> tuple[str, str | None]:
     """``"10:50:10 psi"`` → ``("10:50:10", "psi")``: the values, and the unit typed after them."""
-    m = _WITH_UNIT.fullmatch(text)
+    m = None if _ONLY_NUMBERS.fullmatch(text) else _WITH_UNIT.fullmatch(text)  # "1e3" has no unit "e3"
     return (m.group(1), m.group(2)) if m else (text, None)
 
 
@@ -161,7 +167,9 @@ def parse_series(text: str, integer: bool = False) -> list[int | float]:
     """``"10, 20 30"`` → ``[10, 20, 30]``; ``"10:50:10"`` (start:end:step) → ``[10, 20, 30, 40, 50]``;
     ``"1::1000::10"`` (start::end::multiplier) → ``[1, 10, 100, 1000]``.
 
-    Raises ``SeriesError`` with the offending piece."""
+    Raises ``SeriesError`` with the offending piece, ``DecimalComma`` when it is a ``1,5``."""
+    if (comma := numbers.ambiguous(text)) is not None:
+        raise DecimalComma(comma)
     out: list[int | float] = []
     for piece in _pieces(text):
         if m := _STEPS.fullmatch(piece):

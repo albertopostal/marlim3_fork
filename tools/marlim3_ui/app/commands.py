@@ -38,7 +38,8 @@ class AppState:
     has_doc: bool = False
     has_path: bool = False
     dirty: bool = False  # the tab has unsaved changes
-    any_dirty: bool = False  # some tab of the window has
+    any_dirty: bool = False  # some tab of the window has, or an AP or VFP file
+    side_file: bool = False  # the page shown edits an AP or VFP file: ``dirty``, ``can_undo``… are that file's
     can_undo: bool = False
     can_redo: bool = False
     can_sort: bool = False
@@ -109,6 +110,10 @@ def _state_is(attr: str, value: str) -> Predicate:
     return lambda s: getattr(s, attr) == value
 
 
+def _has_file(s: AppState) -> bool:
+    return s.has_doc or s.side_file
+
+
 def _has_doc(s: AppState) -> bool:
     return s.has_doc
 
@@ -128,9 +133,9 @@ COMMANDS: tuple[Command, ...] = (
     Command("file.reopenClosed", "menu.reopenClosed", "reopen", ("Ctrl+Shift+T",), "reopen_closed",
             when=lambda s: s.has_closed),
     Command("window.new", "menu.newWindow", "new-window", (Std.New,), "new_window"),
-    Command("file.save", "menu.save", "save", (Std.Save,), "save", when=lambda s: s.has_doc and s.dirty,
+    Command("file.save", "menu.save", "save", (Std.Save,), "save", when=lambda s: _has_file(s) and s.dirty,
             short="toolbar.save"),
-    Command("file.saveAs", "menu.saveAs", "save-as", (Std.SaveAs, "Ctrl+Shift+S"), "save_as", when=_has_doc),
+    Command("file.saveAs", "menu.saveAs", "save-as", (Std.SaveAs, "Ctrl+Shift+S"), "save_as", when=_has_file),
     Command("file.saveAll", "menu.saveAll", "save-all", ("Ctrl+Alt+S",), "save_all", when=lambda s: s.any_dirty),
     Command("file.reload", "menu.reload", "reload", ("Ctrl+Shift+R",), "reload_current", when=_has_doc),
     Command("tab.closeCurrent", "menu.closeTab", "close", (Std.Close, "Ctrl+W"), "close_current_tab",

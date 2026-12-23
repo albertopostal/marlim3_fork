@@ -94,6 +94,16 @@ def _shown(axis, value: float) -> tuple[str, str]:
     return getattr(axis, "title", "") or "", f"{text} {unit}" if unit and unit != "-" else text
 
 
+def _samples(curve) -> tuple:
+    """Every sample of ``curve`` in the coordinates of its view (``getData`` gives a long curve reduced)."""
+    xs, ys = curve.getOriginalDataset()
+    if xs is None or not len(xs):
+        return None, None
+    log_x, log_y = curve.opts.get("logMode", (False, False))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.log10(xs) if log_x else xs, np.log10(ys) if log_y else ys
+
+
 class Tracker:
     """Track values: the point of the curve nearest to the pointer gets a dot and a label with its X and Y,
     in the units the axes show."""
@@ -126,8 +136,8 @@ class Tracker:
         best, best_d = None, math.inf
         for c in self.view.named_curves():
             vb = c.getViewBox()
-            xs, ys = c.getData()
-            if vb is None or xs is None or not len(xs):
+            xs, ys = _samples(c)
+            if vb is None or xs is None:
                 continue
             pw, ph = vb.viewPixelSize()
             if not pw or not ph:
@@ -209,10 +219,10 @@ class Crosshair:
         x_axis = self.view.getPlotItem().getAxis("bottom")
         lines = [f"{x_axis.title or 'x' if hasattr(x_axis, 'title') else 'x'} = {_shown(x_axis, x)[1]}"]
         for c in self.view.named_curves()[:MAX_READOUT_CURVES]:
-            xs, ys = c.getData()
-            if xs is None or not len(xs):
+            xs, ys = _samples(c)
+            if xs is None or not np.isfinite(xs).any():
                 continue
-            i = min(range(len(xs)), key=lambda k: abs(float(xs[k]) - x))
+            i = int(np.nanargmin(np.abs(xs - x)))
             log_y = c.opts.get("logMode", (False, False))[1]
             y = 10 ** float(ys[i]) if log_y else float(ys[i])
             lines.append(f"{c.name()}: {_shown(_axis_for(self.view, c.getViewBox()), y)[1]}")

@@ -82,18 +82,18 @@ class FileTargets(_Window):
         return w
 
     def save(self) -> bool:
-        tab = self.current_tab()
-        return tab.save() if tab else False
+        shown = self.side_editor() or self.current_tab()
+        return shown.save() if shown else False
 
     def save_as(self) -> bool:
-        tab = self.current_tab()
-        return tab.save_as() if tab else False
+        shown = self.side_editor() or self.current_tab()
+        return shown.save_as() if shown else False
 
     def save_all(self) -> bool:
         for t in self.documents.all_tabs():
             if t.dirty and not t.save():
                 return False
-        return True
+        return all(editor.save() for editor in self.side_editors() if editor.is_dirty_now())
 
     def save_tab(self, tab: DocumentTab) -> None:
         tab.save()
@@ -119,10 +119,10 @@ class FileTargets(_Window):
         self.docs.reload()
 
     def undo(self) -> None:
-        self.docs.undo()
+        (self.side_editor() or self.docs).undo()
 
     def redo(self) -> None:
-        self.docs.redo()
+        (self.side_editor() or self.docs).redo()
 
     def sort_by_schema(self) -> None:
         self.docs.sort_by_schema()
@@ -199,21 +199,22 @@ class AppTargets(_Window):
     """The state commands are enabled by, appearance, language and help."""
 
     def state(self, tab: DocumentTab | None = None) -> AppState:
-        """What the commands' enabled and checked states depend on, for ``tab`` (default: the current one)."""
-        tab = tab if tab is not None else self.current_tab()
+        """What the commands' states depend on, for ``tab`` (default: the current one, or the AP or VFP file shown)."""
+        side, tab = (self.side_editor(), self.current_tab()) if tab is None else (None, tab)
         doc = tab.docs.doc if tab is not None else None
         runs = tab.runs if tab is not None else self.runs
         job = runs.current_job() if tab is not None else None
         bottom = getattr(self, "bottom", None)
+        edited = side.history if side is not None else doc
         return AppState(
             has_tab=tab is not None, has_doc=doc is not None, has_path=bool(tab is not None and tab.path),
-            dirty=bool(tab is not None and tab.is_dirty_now()),
-            any_dirty=any(t.is_dirty_now() for t in self.documents.all_tabs()),
-            can_undo=bool(doc and doc.can_undo), can_redo=bool(doc and doc.can_redo),
+            side_file=side is not None, can_go_back=bool(self._trail.past),
+            dirty=side.is_dirty_now() if side is not None else bool(tab is not None and tab.is_dirty_now()),
+            any_dirty=any(t.is_dirty_now() for t in [*self.documents.all_tabs(), *self.side_editors()]),
+            can_undo=bool(edited and edited.can_undo), can_redo=bool(edited and edited.can_redo),
             can_sort=bool(doc and doc.visual_ok and tab.docs.schema), can_run=bool(runs.can_run()[0]),
             running=bool(job and results_mod.is_active(job.state) and job.state != "stopping"),
             has_results=bool(tab is not None and tab.runs.result_folder()), has_closed=bool(self.workspace.closed),
-            can_go_back=bool(self._trail.past),
             tab_count=self.documents.count(), tab_index=self.documents.indexOf(tab) if tab is not None else -1,
             explorer=bool(tab is not None and tab.panel_visible("explorer")),
             inspector=bool(tab is not None and tab.panel_visible("inspector")),

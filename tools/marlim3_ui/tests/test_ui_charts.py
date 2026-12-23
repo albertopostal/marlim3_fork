@@ -195,3 +195,65 @@ def test_kept_curves_take_new_data_and_names_in_place_until_the_chart_is_cleared
     assert plot._axes == axes and plot.named_curves() == [p, t]  # the same chart, the same axes
     plot.reset()
     assert not kept.same(("bar", "C"))  # cleared: those curves are gone
+
+
+def _oscillating(n: int) -> tuple[list[float], list[float]]:
+    """``n`` records, a slug every 25."""
+    return [10.0 * i for i in range(n)], [50 + 10 * math.sin(2 * math.pi * i / 25) for i in range(n)]
+
+
+@pytest.mark.parametrize("n", [5001, 100_000])
+def test_long_series_are_drawn_reduced_on_every_axis_and_kept_whole(request, n):
+    """pyqtgraph needs the curve in its view box before it can reduce it; the values read stay the file's."""
+    _qt()
+    request.getfixturevalue("app")
+    qtbot = request.getfixturevalue("qtbot")
+    from marlim3_ui.ui.charts import MultiAxisPlot
+
+    plot = MultiAxisPlot()
+    qtbot.addWidget(plot)
+    plot.resize(1000, 600)
+    plot.show()
+    xs, ys = _oscillating(n)
+    curves = [plot.add_curve(xs, ys, unit, name, "#000000") for unit, name in (("bar", "P"), ("C", "T"))]
+    plot.finish()
+    qtbot.wait(20)
+    assert plot.named_curves() == curves
+    for curve in curves:
+        assert len(curve.xData) == n
+        assert 0 < len(curve.getData()[0]) <= max(5001, 10_000)
+    assert len(plot.table()) == n + 1
+    k = n - 7
+    plot.set_crosshair(True)
+    assert f"P: {ys[k]:.6g} bar" in plot.crosshair.readout(xs[k] + 1)
+
+
+def test_oscillating_curves_paint_fast_and_smooth_ones_keep_their_line(request):
+    """Qt outlines a wide line that turns often as one shape: 0.5 s for 5,000 records, more with dashes."""
+    _qt()
+    request.getfixturevalue("app")
+    qtbot = request.getfixturevalue("qtbot")
+    import time
+
+    from marlim3_ui.ui.charts import KeptCurves, MultiAxisPlot
+
+    plot = MultiAxisPlot()
+    qtbot.addWidget(plot)
+    plot.resize(1000, 600)
+    plot.show()
+    xs, ys = _oscillating(5000)
+    solid = plot.add_curve(xs, ys, "bar", "solid", "#000000")
+    dashed = plot.add_curve(xs, ys, "bar", "dash", "#000000", dashed="dash")
+    smooth = plot.add_curve(xs, xs, "bar", "smooth", "#000000", dashed="dash")
+    assert solid.curve.opts["segmentedLineMode"] == "on" and solid.opts["pen"].widthF() == charts.LINE_WIDTH
+    assert dashed.opts["pen"].widthF() == 1 and dashed.opts["pen"].style() == smooth.opts["pen"].style()
+    assert smooth.opts["pen"].widthF() == charts.LINE_WIDTH
+    plot.finish()
+    plot.grab()
+    t0 = time.perf_counter()
+    plot.grab()
+    assert time.perf_counter() - t0 < 0.5  # about 0.05 s here; 1.5 s as one outline each
+    kept = KeptCurves(plot)
+    kept.keep("layout", [(plot, smooth)])
+    kept.update([(xs, ys, "smooth")])  # the same curve takes data that turns
+    assert smooth.opts["pen"].widthF() == 1

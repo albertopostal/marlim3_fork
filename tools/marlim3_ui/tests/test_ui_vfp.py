@@ -92,6 +92,81 @@ def test_a_new_file_is_always_for_vfp_and_the_table_makes_its_sections(window, c
     page.history.dirty = False
 
 
+def test_undo_and_save_act_on_the_file_shown_not_on_the_model_behind_it(window, case):  # noqa: F811
+    """Ctrl+Z and Ctrl+S in the VFP table changed and saved the model, which isn't on the screen."""
+    doc, page = _open(window, case)
+    assert doc.docs.set_values([("/configuracaoInicial/paralelizaAP", False)])
+    model, vfp = doc.docs.doc.text, page.path.read_text(encoding="utf-8")
+    action = window.commands.action
+    assert not action("edit.undo").isEnabled() and not action("file.save").isEnabled()  # nothing to undo in the file
+    before = page.history.data["psep"]
+    page.change(lambda data: data.update(psep={"pressao": [7]}))
+    assert action("edit.undo").isEnabled() and action("file.save").isEnabled()
+    action("edit.undo").trigger()
+    assert page.history.data["psep"] == before and doc.docs.doc.text == model
+    action("edit.redo").trigger()
+    action("file.save").trigger()
+    assert ap.load(page.path)["psep"] == {"pressao": [7]} and not page.history.dirty and doc.docs.doc.dirty
+    page.path.write_text(vfp, encoding="utf-8")
+    window.show_page("models")
+    assert action("file.save").isEnabled()
+    action("edit.undo").trigger()  # the model is shown: its own edit
+    assert not doc.docs.doc.dirty and page.history.data["psep"] == {"pressao": [7]}
+
+
+def test_a_decimal_comma_is_pasted_as_one_value_and_refused_when_typed(window, case):  # noqa: F811
+    from marlim3_ui.app.services import services
+
+    _doc, page = _open(window, case)
+    table, told = page.sweeps, []
+    services().problem.connect(lambda _about, text: told.append(text))
+    before = page.history.data["psep"]
+    table.item(0, 1).setText("1,5")  # was written as 1 and 5
+    assert page.history.data["psep"] == before and tr("edit.commaNumber", text="1,5") in told[0]
+    table.item(0, 1).setText("1e3")  # was refused, as a unit "e3"
+    assert page.history.data["psep"]["pressao"][0] == 1000
+    table.clearSelection()
+    table.setCurrentCell(0, 1)
+    QApplication.clipboard().setText("10,5\r\n1.234\r\n30,5\r\n")
+    table.paste()
+    assert page.history.data["psep"]["pressao"][:3] == [10.5, 1234, 30.5]
+    table.tools.set_hidden(1, True)
+    table.setCurrentCell(0, 0)
+    QApplication.clipboard().setText("500\t100")  # the separator pressure isn't on the screen: GOR comes next
+    table.paste()
+    assert page.history.data["FonteLiquido"][0]["vazLiq"][0] == 500
+    assert page.history.data["RGO-fluido0"]["RGO"][0] == 100 and page.history.data["psep"]["pressao"][0] == 10.5
+    table.tools.show_all()
+    page.history.dirty = False
+
+
+def test_a_run_asks_about_the_unsaved_vfp_file_its_model_reads(window, case, monkeypatch):  # noqa: F811
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QLineEdit
+
+    from marlim3_ui.ui import launcher
+
+    _doc, page = _open(window, case)
+    table = page.sweeps
+    table.setCurrentCell(0, 1)
+    table.setFocus()
+    QTest.keyClicks(table, "1")  # opens the cell
+    QTest.keyClicks(table.findChild(QLineEdit), "2")  # typed, Enter not pressed yet
+    assert not page.history.dirty
+    asked = []
+    answer = QMessageBox.StandardButton.Cancel
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or answer)
+    assert not launcher._save_dirty(window, [case])
+    assert page.history.dirty and len(asked) == 1 and "VFP.json" in asked[0]
+    answer = QMessageBox.StandardButton.Save
+    assert launcher._save_dirty(window, [case]) and ap.load(page.path)["psep"]["pressao"][0] == 12
+    page.change(lambda data: data.update(nthread=2))
+    other = case.with_name("outro.mr3")  # a model that doesn't read this file
+    other.write_text("{}", encoding="utf-8")
+    assert launcher._save_dirty(window, [other]) and len(asked) == 2
+    page.history.dirty = False
+
+
 def test_the_lift_quantity_is_one_and_its_values_wait_while_another_is_chosen(window, case):  # noqa: F811
     _doc, page = _open(window, case)
     before = ap.dumps(page.history.data)

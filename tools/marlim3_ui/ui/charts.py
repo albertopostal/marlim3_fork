@@ -31,11 +31,44 @@ def series_color(n: int) -> str:
 
 
 DOWNSAMPLE_FROM = 5000  # points; fewer are drawn as they are
+SAMPLES_PER_PIXEL = 2.0  # of a reduced curve, each a minimum and a maximum
+MANY_TURNS = 50  # Qt takes about 1 ms per turn (slugs, valve cycles) to outline one wide antialiased line
 
 
 def _ascending(xs) -> bool:
     d = np.diff(np.asarray(xs, dtype=float))
     return bool(len(d)) and bool(np.all(d[np.isfinite(d)] >= 0))
+
+
+def _turns(values) -> int:
+    """How many times ``values`` change direction."""
+    d = np.diff(np.asarray(values, dtype=float))
+    d = np.sign(d[np.isfinite(d) & (d != 0)])
+    return int(np.count_nonzero(d[1:] != d[:-1]))
+
+
+def draw_fast(curve: pg.PlotDataItem) -> None:
+    """Keep a long or an oscillating curve cheap to paint. To call with the curve already in its chart: pyqtgraph
+    asks its view box for the visible range at once.
+
+    A long time series is reduced to what is in view, a few points per pixel with the peaks kept; copies and
+    exports still take every sample (``xData``/``yData``). A line with many turns is drawn segment by segment
+    when solid, and thin otherwise (a dash pattern would start again at each segment)."""
+    xs, ys = curve.xData, curve.yData
+    if xs is None or len(xs) < 2:
+        return
+    if len(xs) > DOWNSAMPLE_FROM and _ascending(xs):
+        curve.opts["autoDownsampleFactor"] = SAMPLES_PER_PIXEL
+        curve.setDownsampling(auto=True, method="peak")
+        curve.setClipToView(True)
+    pen = pg.mkPen(curve.opts["pen"])
+    if _turns(ys) + _turns(xs) <= MANY_TURNS:
+        return
+    if pen.style() == Qt.PenStyle.SolidLine:
+        curve.curve.setSegmentedLineMode("on")
+    elif pen.widthF() > 1:
+        pen.setWidthF(1)
+        curve.setPen(pen)
 
 
 def pen_style(dash: str | bool) -> Qt.PenStyle:
@@ -150,11 +183,6 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
                                 name=name, connect="finite", symbol=symbol, symbolSize=5,
                                 symbolBrush=color if symbol else None, symbolPen=color if symbol else None)
         curve.own_symbol = own  # the markers button adds and takes away only its own dots
-        if len(curve.xData) > DOWNSAMPLE_FROM and _ascending(curve.xData):
-            # a time series: draw only what is in view, at most a few points per pixel (peaks kept);
-            # copies and exports still take every sample (``xData``/``yData``)
-            curve.setDownsampling(auto=True, method="peak")
-            curve.setClipToView(True)
         if vb is self.getPlotItem().getViewBox():
             self.getPlotItem().addItem(curve)  # registers the named curve in the legend
         else:
@@ -162,6 +190,7 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
             self.legend.addItem(curve, name)
         if self.log_y:
             curve.setLogMode(False, True)
+        draw_fast(curve)
         return curve
 
     def rename(self, curve: pg.PlotDataItem, name: str) -> None:
@@ -228,4 +257,5 @@ class KeptCurves:
         """``(xs, ys, name)`` per kept curve, in the order they were drawn."""
         for (plot, curve), (xs, ys, name) in zip(self.curves, data):
             curve.setData(xs, ys)
+            draw_fast(curve)
             plot.rename(curve, name)

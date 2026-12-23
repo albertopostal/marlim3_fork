@@ -7,7 +7,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ..live import Retranslatable, Themed
@@ -18,6 +18,7 @@ from ..overview.xy_view import XYOptions, XYPanel, trend_marks_icon
 from ..plotting import save_image_dialog, submenu
 from ..components.icon_label import IconLabel
 from ..components.multi_select import MultiSelect
+from ..components.number_field import DecimalBox
 from ..widgets import FlowLayout, LazyRefresh, Panel, PaneSplitter, ghost_button, icon_button
 
 
@@ -148,8 +149,8 @@ class FullXYView(Retranslatable, Themed, QWidget):
         self.projection = QComboBox()
         for key in ("xy", "md", "tvd"):
             self.projection.addItem(tr("xy.proj." + key), key)
-        self.xref = QDoubleSpinBox(minimum=-1e9, maximum=1e9, decimals=3, prefix="Xref ")
-        self.yref = QDoubleSpinBox(minimum=-1e9, maximum=1e9, decimals=3, prefix="Yref ")
+        self.xref = DecimalBox(minimum=-1e9, maximum=1e9, decimals=3, prefix="Xref ")
+        self.yref = DecimalBox(minimum=-1e9, maximum=1e9, decimals=3, prefix="Yref ")
         self.color = QComboBox()
         for key in ("line", "section", "temperature", "roughness", "diameter"):
             self.color.addItem(tr("xy.color." + key), key)

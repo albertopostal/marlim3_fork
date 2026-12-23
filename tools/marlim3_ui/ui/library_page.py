@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QStandardPaths, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QKeySequence
+from PySide6.QtGui import QBrush, QColor, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
@@ -29,7 +29,9 @@ from PySide6.QtWidgets import (
 )
 
 from ..app import preferences as pref
+from ..app.services import VALUE, services
 from ..core import library as lib
+from ..core import numbers
 from ..core import unit_system as us
 from ..core.i18n import tr
 from ..core.presentation import format_cell
@@ -58,11 +60,16 @@ def _model_of(docs) -> dict[str, Any] | None:
 COLUMN_UNITS = {"temperature": ("m", "C"), "velocity": ("m", "m/s"), "hydrate": ("C", "kgf/cm2")}  # the engine's
 
 
-class ProfileTable(QTableWidget):
+def _row_list(rows: list[int]) -> str:
+    return ", ".join(map(str, rows[:8])) + (", …" if len(rows) > 8 else "")
+
+
+class ProfileTable(Themed, UnitAware, QTableWidget):
     """Y × value; one empty row at the end for the next point; Ctrl+V pastes two columns.
 
     The cells are in the units shown (Preferências › Unidades, or typed: ``10 bar``); ``points()`` and
-    ``set_points`` in the engine's (``units``), as the library stores them."""
+    ``set_points`` in the engine's (``units``), as the library stores them. A cell that is no number stays as
+    typed, in red with the reason in its tooltip: ``unread()`` says which rows have one, or lack a value."""
 
     def __init__(self, units: tuple[str, str] = ("", ""), parent: QWidget | None = None):
         super().__init__(0, 2, parent)
@@ -75,14 +82,42 @@ class ProfileTable(QTableWidget):
         self.set_points([], [])
 
     def set_points(self, ys: list[float], values: list[float]) -> None:
+        self.system = us.current()
+        self._fill([(self._shown(y, 0), self._shown(v, 1)) for y, v in zip(ys, values)])
+
+    def _fill(self, rows: list[tuple[str, str]]) -> None:
         self.blockSignals(True)
         self.setRowCount(0)
-        self.system = us.current()
-        for y, v in zip(ys, values):
-            self._append(self._shown(y, 0), self._shown(v, 1))
+        for y, v in rows:
+            self._append(y, v)
         self._append("", "")
         self.blockSignals(False)
         self.itemChanged.emit(self.item(0, 0))
+
+    def _texts(self, row: int) -> tuple[str, str]:
+        a, b = self.item(row, 0), self.item(row, 1)
+        return (a.text().strip() if a else "", b.text().strip() if b else "")
+
+    def _rows(self) -> list[tuple[str, str]]:
+        """The text of every row that has some."""
+        return [texts for r in range(self.rowCount()) if any(texts := self._texts(r))]
+
+    def apply_units(self) -> None:
+        """The same points in the units now shown; what is no number stays as typed."""
+        rows = [tuple((self._engine(text, c), text) for c, text in enumerate(row)) for row in self._rows()]
+        self.system = us.current()
+        self._fill([(self._shown(a, 0) if a is not None else x, self._shown(b, 1) if b is not None else y)
+                    for (a, x), (b, y) in rows])
+
+    def apply_theme(self) -> None:
+        self.blockSignals(True)
+        self._mark()
+        self.blockSignals(False)
+
+    def unread(self) -> list[int]:
+        """The rows (from 1) with something else than two numbers."""
+        return [r + 1 for r in range(self.rowCount())
+                if any(row := self._texts(r)) and any(self._engine(text, c) is None for c, text in enumerate(row))]
 
     def _shown(self, value: float, column: int) -> str:
         unit = self.units[column]
@@ -103,6 +138,18 @@ class ProfileTable(QTableWidget):
             item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.setItem(r, c, item)
 
+    def _mark(self) -> None:
+        """The cells that are no number in red, with the reason in their tooltips. Signals are blocked."""
+        for r in range(self.rowCount()):
+            for c in (0, 1):
+                item = self.item(r, c)
+                if item is None:
+                    continue
+                text = item.text().strip()
+                wrong = bool(text) and self._engine(text, c) is None
+                item.setForeground(QColor(tokens().error) if wrong else QBrush())
+                item.setToolTip(numbers.refusal(text) if wrong else "")
+
     def _grow(self, _item: QTableWidgetItem | None = None) -> None:
         last = self.rowCount() - 1
         items = [self.item(last, c) for c in (0, 1)] if last >= 0 else []
@@ -110,6 +157,9 @@ class ProfileTable(QTableWidget):
             self.blockSignals(True)
             self._append("", "")
             self.blockSignals(False)
+        self.blockSignals(True)
+        self._mark()
+        self.blockSignals(False)
 
     def points(self) -> tuple[list[float], list[float]]:
         ys, vs = [], []
@@ -123,21 +173,38 @@ class ProfileTable(QTableWidget):
         return ys, vs
 
     def paste(self) -> None:
+        """Two columns from the clipboard, all or nothing: a row that can't be read is told, never left out
+        (but a title above the numbers is no row)."""
         rows = []
         for line in QApplication.clipboard().text().splitlines():
-            parts = [p for p in line.replace(";", "\t").split("\t") if p.strip()] if "\t" in line or ";" in line \
+            parts = [p.strip() for p in line.replace(";", "\t").split("\t")] if "\t" in line or ";" in line \
                 else line.split()
-            if len(parts) >= 2 and self._engine(parts[0], 0) is not None and self._engine(parts[1], 1) is not None:
-                rows.append((parts[0].strip(), parts[1].strip()))
+            if any(parts):
+                rows.append((*parts, "", "")[:2])
+        while rows and not any(any(ch.isdigit() for ch in text) for text in rows[0]):
+            rows.pop(0)
         if not rows:
             return
-        ys, vs = self.points()
-        start = max(0, self.currentRow()) if self.selectedIndexes() else len(ys)
-        start = min(start, len(ys))
-        merged = list(zip(ys, vs))
-        new = [(self._engine(a, 0) or 0.0, self._engine(b, 1) or 0.0) for a, b in rows]
+        try:
+            columns = [numbers.pasted([row[c] for row in rows]) for c in (0, 1)]
+        except numbers.AmbiguousNumber as e:
+            services().problem.emit(VALUE, tr("edit.ambiguousPaste", text=str(e)))
+            return
+        new, wrong = [], []
+        for n, (a, b) in enumerate(zip(*columns), 1):
+            y, v = self._engine(a, 0), self._engine(b, 1)
+            if y is None or v is None:
+                wrong.append(n)
+            else:
+                new.append((self._shown(y, 0), self._shown(v, 1)))
+        if wrong:
+            services().problem.emit(VALUE, tr("lib.err.paste", rows=_row_list(wrong)))
+            return
+        merged = self._rows()
+        start = min(max(0, self.currentRow()) if self.selectedIndexes() else len(merged), len(merged))
         merged[start:start + len(new)] = new
-        self.set_points([p[0] for p in merged], [p[1] for p in merged])
+        self._fill(merged)
+        services().settled.emit(VALUE, "")  # a paste refused before
 
     def remove_selected(self) -> None:
         rows = sorted({i.row() for i in self.selectedIndexes()}, reverse=True)
@@ -245,8 +312,17 @@ class ProfileEditor(Retranslatable, UnitAware, Panel):
         self.table.set_points([], [])
         self.delete_btn.setEnabled(False)
 
+    def complete(self) -> bool:
+        """True when every row was read; else says which weren't: a profile never loses points in silence."""
+        rows = self.table.unread()
+        if rows:
+            QMessageBox.information(self, tr("lib.profile"), tr("lib.err.unread", rows=_row_list(rows)))
+        return not rows
+
     def save(self) -> Path | None:
         p = self.profile()
+        if not self.complete():
+            return None
         if not p.name:
             self.name.setFocus()
             QMessageBox.information(self, tr("lib.save"), tr("lib.err.name"))
@@ -284,8 +360,7 @@ class ProfileEditor(Retranslatable, UnitAware, Panel):
         self.list_saved()
 
     def apply_units(self) -> None:
-        self.table.set_points(*self.table.points())  # the same points, in the units now shown
-        self.retranslate()
+        self.retranslate()  # the headers' units; the table converts its own cells
 
     def retranslate(self) -> None:
         hydrate = self.kind == "hydrate"
@@ -412,7 +487,7 @@ class ProfileTab(Retranslatable, QWidget):
         tab = win.current_tab() if hasattr(win, "current_tab") else None
         model = self.model()
         p = self.editor.profile()
-        if tab is None or model is None or not p.valid():
+        if tab is None or model is None or not p.valid() or not self.editor.complete():
             return False
         plans = lib.plan(model, p, self.current_reference())
         found = lib.changes(model, plans, target)
@@ -432,7 +507,7 @@ class ProfileTab(Retranslatable, QWidget):
 
     def apply_many(self) -> list[lib.FileResult]:
         p = self.editor.profile()
-        if not p.valid():
+        if not p.valid() or not self.editor.complete():
             return []
         paths, _ = QFileDialog.getOpenFileNames(self, tr("lib.applyMany"), str(self.page.last_folder()),
                                                 tr("dialog.open.filter"))

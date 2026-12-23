@@ -16,7 +16,7 @@ Protections kept from the full specification:
 * schema warnings never block the run; invalid JSON, missing dependencies
   and path collisions do;
 * a run writes in place: before it, the files the previous run wrote there
-  (its manifest's list, else the result patterns) go to the Recycle Bin (or
+  (its manifest's list, else the engine's file names) go to the Recycle Bin (or
   are deleted where there is none), after confirmation; other files stay;
 * failure evidence in output wins over exit code zero; a confirmed
   cancellation is "cancelled" and partial results are kept;
@@ -32,15 +32,15 @@ from __future__ import annotations
 
 from .common import IS_WINDOWS, STOP_GRACE_SECONDS, RunError, overlaps, path_key, sha256_file, write_json_atomic
 from .history import Job, _Tail
-from .plan import AP_DEFAULT, DEPENDENCY_KEYS, Dependency, PreparedCase, RunPlan, collect_dependencies, destination, \
-    file_issues, prepare_case, schema_warnings
+from .plan import Dependency, PreparedCase, RunPlan, ap_file, \
+    collect_dependencies, destination, file_issues, prepare_case, schema_warnings
 from .process import EngineCheck, check_engine, check_wsl_engine, terminate, wsl_wrapper
 from .service import JobService
 from .staging import RESULT_RE, Inventory, inventory, rewrite_references
 
 __all__ = [
-    "AP_DEFAULT", "DEPENDENCY_KEYS", "IS_WINDOWS", "RESULT_RE", "STOP_GRACE_SECONDS", "Dependency", "EngineCheck",
-    "Inventory", "Job", "JobService", "PreparedCase", "RunError", "RunPlan", "_Tail", "check_engine",
+    "IS_WINDOWS", "RESULT_RE", "STOP_GRACE_SECONDS", "Dependency", "EngineCheck",
+    "Inventory", "Job", "JobService", "PreparedCase", "RunError", "RunPlan", "_Tail", "ap_file", "check_engine",
     "check_wsl_engine", "collect_dependencies", "destination", "file_issues", "inventory", "overlaps", "path_key",
     "prepare_case", "rewrite_references", "schema_warnings", "sha256_file", "terminate", "write_json_atomic",
     "wsl_wrapper",

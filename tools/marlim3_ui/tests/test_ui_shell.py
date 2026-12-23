@@ -1702,6 +1702,42 @@ def test_edit_table_keeps_spreadsheet_paste_and_remembers_columns_per_path(windo
     assert window.docs.value["dutosProducao"][0]["angulo"] == 0.5
 
 
+def test_copy_and_paste_skip_the_hidden_columns(window, models, monkeypatch):
+    """H8: they counted the model's columns, so a block went one column to the left of where it was seen."""
+    from PySide6.QtCore import QItemSelectionModel
+    from PySide6.QtWidgets import QMessageBox
+
+    tab = window.open_path(models[0])
+    tab.show_view("table")
+    window.docs.select("/dutosProducao")
+    QApplication.processEvents()
+    table, columns = tab.table, tab.table.model.layout.columns
+    view, header = table.view, table.tools.header
+    table.tools.show_all()
+    ducts = window.docs.value["dutosProducao"]
+    editable = [c for c, key in enumerate(columns) if isinstance(ducts[0].get(key), (int, float))
+                and not isinstance(ducts[0][key], bool) and table.model.is_value_editable(0, c)]
+    left, hidden, right = next(t for t in zip(editable, editable[1:], editable[2:]) if t[2] - t[0] == 2)
+    header.moveSection(header.visualIndex(right), header.visualIndex(left))  # and in the order on the screen
+    table.tools.set_hidden(hidden, True)
+    view.selectionModel().clear()
+    for c in (left, right):
+        view.selectionModel().select(table.model.index(0, c), QItemSelectionModel.SelectionFlag.Select)
+    table.copy()
+    copied = QApplication.clipboard().text().split("\t")
+    assert [float(v) for v in copied] == [ducts[0][columns[right]], ducts[0][columns[left]]]
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    view.setCurrentIndex(table.model.index(0, right))
+    kept = ducts[0][columns[hidden]]
+    QApplication.clipboard().setText("0.25\t3")
+    table.paste()
+    duct = window.docs.value["dutosProducao"][0]
+    assert (duct[columns[right]], duct[columns[left]], duct[columns[hidden]]) == (0.25, 3, kept)
+    table.copy_row(0)
+    assert len(QApplication.clipboard().text().split("\t")) == header.count() - header.hiddenSectionCount()
+    table.tools.show_all()
+
+
 def test_generator_header_menu_keeps_its_items_and_adds_the_table_ones(window):
     window.show_page("generator")  # built when first shown: its columns fit the header once laid out
     QApplication.processEvents()
@@ -1837,13 +1873,77 @@ def test_unsaved_edits_are_drafted_and_offered_back_after_a_crash(window, models
     saver.timer.stop()  # the crash: the draft stays
     tab.docs.set_document_text(text)
     assert not tab.docs.doc.dirty
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
-    assert autosave.recover(window, drafts) == 1
-    assert tab.docs.doc.text == text + " " and tab.docs.doc.dirty and not drafts.entries()
-    saver.tick()
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Open)
+    after = Drafts(drafts.folder)
+    saver = autosave.Autosave(window.workspace, after)
+    assert autosave.recover(window, saver) == 1
+    assert tab.docs.doc.text == text + " " and tab.docs.doc.dirty
+    assert not after.left() and [d.text for d in after.entries()] == [text + " "]  # drafted again, at once
     tab.docs.set_document_text(text)
     saver.tick()  # clean again: its draft is removed
-    assert not drafts.entries()
+    assert not after.entries()
+
+
+def test_no_draft_is_lost_or_keeps_the_interface_from_starting(window, models, tmp_path, monkeypatch):
+    """A model that can't be read, one that doesn't open, a question closed without an answer."""
+    from marlim3_ui.core.drafts import Drafts
+    from marlim3_ui.ui import autosave
+
+    crashed = Drafts(tmp_path / "drafts")
+    gone, unreadable = tmp_path / "rede" / "poco.mr3", tmp_path / "pasta.mr3"
+    unreadable.mkdir()  # reading it raises OSError
+    crashed.write(gone, "{}")
+    crashed.write(unreadable, "{}")
+    asked = []
+    answer = QMessageBox.StandardButton.Cancel
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or answer)
+    drafts = Drafts(crashed.folder)
+    saver = autosave.Autosave(window.workspace, drafts)
+    saver.timer.stop()
+    assert autosave.recover(window, saver) == 0 and not asked  # nothing to open now
+    assert {d.path for d in drafts.left()} == {gone, unreadable}
+    assert "poco.mr3" in window.banner.text.text() and "pasta.mr3" in window.banner.text.text()
+
+    text = models[0].read_text(encoding="utf-8")
+    crashed.write(models[0], text + " ")
+    assert autosave.recover(window, saver) == 0 and len(asked) == 1 and str(gone) not in asked[0]
+    assert len(drafts.left()) == 3  # Cancel, Escape and closing the question decide nothing
+    answer = QMessageBox.StandardButton.Open
+    monkeypatch.setattr(window, "open_path", lambda path: None)
+    assert autosave.recover(window, saver) == 0 and len(drafts.left()) == 3  # it did not open
+    monkeypatch.undo()
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Discard)
+    assert autosave.recover(window, saver) == 0
+    assert {d.path for d in drafts.left()} == {gone, unreadable}  # only what the question named
+    monkeypatch.setattr("marlim3_ui.core.drafts.KEEP_DAYS", 0)
+    autosave.recover(window, saver)
+    assert not drafts.left()
+
+
+def test_the_drafts_of_an_interface_still_running_are_its_own(tmp_path):
+    import json
+    import subprocess
+    import sys
+
+    from marlim3_ui.core.drafts import Drafts
+    from marlim3_ui.core.jobs.process import process_start
+
+    first, second = Drafts(tmp_path / "drafts"), Drafts(tmp_path / "drafts")
+    model = tmp_path / "a.mr3"
+    first.write(model, "first")
+    second.write(model, "second")
+    second.remove(model)
+    assert [d.text for d in first.entries()] == ["first"]
+    other = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+    try:
+        file = first.entries()[0].file
+        record = json.loads(file.read_text(encoding="utf-8"))
+        record.update(pid=other.pid, processStart=process_start(other.pid))
+        file.write_text(json.dumps(record), encoding="utf-8")
+        assert not second.left()
+    finally:
+        other.communicate(b"\n")
+    assert [d.text for d in second.left()] == ["first"]
 
 
 def test_a_file_deleted_outside_counts_as_unsaved(window, models):

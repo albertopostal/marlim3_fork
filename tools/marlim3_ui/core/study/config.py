@@ -22,7 +22,6 @@ PREVIEW_PAGE = 100
 MAX_NAME = 200
 MANIFEST = "study-manifest.json"
 NAME_SYNTAX = "Sintaxe: %n: número sequencial; %k1: chave da coluna 1; %v1: valor da coluna 1; %b: nome base."
-DEPENDENCY_KEYS = frozenset({"pvtsimArq", "SnapShotArq", "arquivoAP", "arquivoPvtsim", "arquivoWax", "arquivo"})
 _RESERVED_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 _MAX_SAFE = 2**53 - 1

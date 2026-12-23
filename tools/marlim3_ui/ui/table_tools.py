@@ -213,6 +213,21 @@ def visible_columns(view) -> list[int]:
     return sorted(cols, key=header.visualIndex)
 
 
+def span_columns(view, selected: set[int]) -> list[int]:
+    """The columns on the screen from the first to the last of ``selected``: what a block copied from it holds."""
+    visible = visible_columns(view)
+    at = [n for n, c in enumerate(visible) if c in selected]
+    return visible[at[0]:at[-1] + 1] if at else []
+
+
+def paste_columns(view, width: int) -> list[int] | None:
+    """The ``width`` columns a pasted block goes to: those on the screen from the current cell on, in their
+    order there (a hidden one gets nothing); None when they are not enough."""
+    header, current = _header(view), max(0, view.currentIndex().column())
+    cols = [c for c in visible_columns(view) if header.visualIndex(c) >= header.visualIndex(current)][:width]
+    return cols if len(cols) == width else None
+
+
 def selection_tsv(view, with_headers: bool = False) -> str:
     """Selected cells as TSV (rows in screen order, visible columns only)."""
     sm = view.selectionModel()

@@ -31,20 +31,31 @@ def _same(a: Path, b: Path) -> bool:
     return jobs_mod.path_key(Path(a)) == jobs_mod.path_key(Path(b))
 
 
+def _save_first(window: QWidget, name: str) -> bool:
+    return QMessageBox.question(window, tr("run.title"), tr("dialog.saveBeforeRun.named", name=name),
+                                QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel,
+                                QMessageBox.StandardButton.Save) == QMessageBox.StandardButton.Save
+
+
 def _save_dirty(window: QWidget, inputs: list[Path]) -> bool:
+    """Ask to save what a run of ``inputs`` reads from the disk: the open models and their AP or VFP files."""
     for ctl in list(context().workspace.controllers):
         doc = getattr(ctl, "doc", None)
         if doc is None or doc.path is None:
             continue
         ctl.flush()
         if doc.dirty and any(_same(doc.path, p) for p in inputs):
-            answer = QMessageBox.question(window, tr("run.title"),
-                                          tr("dialog.saveBeforeRun.named", name=doc.path.name),
-                                          QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel,
-                                          QMessageBox.StandardButton.Save)
-            if answer != QMessageBox.StandardButton.Save or not ctl.save():
+            if not _save_first(window, doc.path.name) or not ctl.save():
                 return False
-    return True
+    editors = [e for w in context().workspace.windows for e in w.side_editors()]
+    for editor in editors:
+        editor.flush()
+    editors = [e for e in editors if e.is_dirty_now() and e.path is not None]
+    if not editors:
+        return True
+    read = {jobs_mod.path_key(p.resolve()) for p in map(jobs_mod.ap_file, inputs) if p is not None}  # the models as saved
+    return all(_save_first(window, e.path.name) and e.save() for e in editors
+               if jobs_mod.path_key(e.path.resolve()) in read)
 
 
 def _schema_for(path: Path):
@@ -92,7 +103,8 @@ def launch(window: QWidget, inputs: list[Path], engines: list[Engine],
         if replace and not svc.settings.confirmReplace:  # off by default (Preferências › Execução)
             confirmed = {id(p) for p in replace}
         elif replace:
-            listing = "\n".join(f"• {p.output} ({len(p.existing.files)})" for p in replace[:15])
+            listing = "\n".join(f"• {p.output} ({len(p.existing.files)}): {p.existing.shown(8 if len(replace) < 4 else 3)}"
+                                for p in replace[:15])
             answer = QMessageBox.warning(window, tr("run.title"),
                                          tr("run.confirmReplaceMany", count=len(replace), list=listing),
                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,

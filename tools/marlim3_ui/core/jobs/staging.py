@@ -15,15 +15,16 @@ from typing import TYPE_CHECKING
 from .. import jsonpointer as jp
 from ..i18n import tr
 from ..jsondoc import parse
-from ..results import DAT_RE, MANIFEST_FILE
+from ..results import DAT_RE, MANIFEST_FILE, TERMINAL
 from .common import RunError, sha256_file
 
 if TYPE_CHECKING:
     from .plan import RunPlan
 
+#: Files known by their name as an engine's, besides ``DAT_RE``: for a folder without the record of a run that ended.
 RESULT_RE = re.compile(
-    r"^(?:.*\.(?:dat|ppl|tpl|snp)|simulacao\.log|resultado\.log|execution_log(?:\.txt)?|stdout\.log|stderr\.log"
-    r"|.*(?:event|evento).*\.log)$",
+    r"^(?:LogEvento\.dat|EventosExternos\.dat|simulacao\.log|resultado\.log|execution_log(?:\.txt)?"
+    r"|stdout\.log|stderr\.log)$",
     re.IGNORECASE,
 )
 
@@ -80,8 +81,34 @@ class Inventory:
     def names(self) -> list[str]:
         return [f[0] for f in self.files]
 
+    def shown(self, limit: int) -> str:
+        """The first ``limit`` names, for a question; those that don't look like an engine's come first."""
+        names = sorted((n for n in self.names if n != MANIFEST_FILE),
+                       key=lambda n: bool(DAT_RE.match(n) or RESULT_RE.match(n)))
+        return ", ".join(names[:limit]) + (", …" if len(names) > limit else "")
+
+
+def _recorded(manifest: Path) -> set[str] | None:
+    """The files a run that ended says it wrote; None without such a record (another program's results, an
+    interface closed during the run)."""
+    try:
+        m = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    listed = m.get("outputs") if isinstance(m, dict) else None
+    if not isinstance(listed, list) or m.get("state") not in TERMINAL:
+        return None
+    names = set()
+    for n in listed:
+        parts = re.split(r"[\\/]", n) if isinstance(n, str) else []
+        if parts and not os.path.isabs(n) and not any(p in ("..", ".", "") for p in parts):
+            names.add(n.replace("\\", "/"))
+    return names
+
 
 def inventory(folder: Path) -> Inventory:
+    """The files of the previous run in ``folder``, which the next one replaces: those its manifest lists, or
+    those with an engine's file names when there is no such list. Every other file is the user's."""
     try:
         st = os.lstat(folder)
     except FileNotFoundError:
@@ -95,26 +122,14 @@ def inventory(folder: Path) -> Inventory:
     if not _stat.S_ISDIR(st.st_mode):
         return Inventory(True, errors=[tr("run.err.destNotDir", path=folder)])
     inv = Inventory(True)
-    names: set[str] = set()
-    manifest = folder / MANIFEST_FILE
-    if manifest.exists():
-        names.add(MANIFEST_FILE)
-        try:
-            m = json.loads(manifest.read_text(encoding="utf-8"))
-            listed = m.get("outputs") if isinstance(m, dict) else None
-            for n in listed if isinstance(listed, list) else []:
-                parts = re.split(r"[\\/]", n) if isinstance(n, str) else []
-                if isinstance(n, str) and n and not os.path.isabs(n) and not any(p in ("..", ".", "") for p in parts):
-                    names.add(n.replace("\\", "/"))
-        except (OSError, ValueError):
-            pass
+    recorded = _recorded(folder / MANIFEST_FILE)
     try:
-        for entry in os.scandir(folder):
-            if RESULT_RE.match(entry.name) or DAT_RE.match(entry.name):
-                names.add(entry.name)
+        there = os.listdir(folder)
     except OSError as e:
         inv.errors.append(str(e))
         return inv
+    names = {n for n in there if RESULT_RE.match(n) or DAT_RE.match(n)} if recorded is None else recorded
+    names |= {MANIFEST_FILE} & set(there)
     real_root = os.path.realpath(folder)
     for name in sorted(names):
         p = folder / name
@@ -177,7 +192,7 @@ def listing(folder: Path, limit: int = 50_000) -> dict[str, tuple[int, int]]:
 
 
 def clear_previous(output: Path, names: list[str], discard: Callable[[Path], bool] | None = None) -> None:
-    """Remove the files the previous run wrote (``names``, from its manifest or the result patterns) before
+    """Remove the files the previous run wrote (``names``, from ``inventory``) before
     a new run writes in the same folder: the engine overwrites what it writes again but never deletes what
     it no longer writes (profiles of instants removed, trends of points moved…). ``discard`` sends a file
     to the Recycle Bin when it can (True), else it is deleted. Other files of the folder are not touched."""

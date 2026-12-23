@@ -272,6 +272,30 @@ def test_tendencias_keeps_different_variables_per_position(window, model, qtbot)
     assert trends.variables_at("production", "WH|TENDP-2.dat") == []
 
 
+def test_trend_files_stay_in_memory_by_their_size_not_their_number(window, tmp_path, monkeypatch):
+    """*Todas as posições* with more files than a fixed count would read every file again at each click."""
+    from types import SimpleNamespace
+
+    from marlim3_ui.ui import results_page as rp
+
+    files = []
+    for i in range(40):
+        files.append(tmp_path / f"TENDP-{i}.dat")
+        files[-1].write_text("Tempo (s);P (bar) F;\n" + "".join(f"{t};{t};\n" for t in range(10)))
+    positions = [SimpleNamespace(file=f) for f in files]
+    reads = []
+    monkeypatch.setattr(rp.dat, "read_trend", lambda f, read=rp.dat.read_trend: (reads.append(f), read(f))[1])
+    window.show_page("results")
+    trends = window.results.ws.trends
+    for _click in range(2):
+        assert len(trends._datasets(positions)) == 40
+    assert len(reads) == 40
+    monkeypatch.setattr(rp, "TREND_MEMORY", 5 * rp.trend_bytes(trends._datasets(positions[:1])[0]))
+    trends.loaded.clear()
+    trends._datasets(positions)
+    assert len(trends.loaded) == 5  # the ones used last
+
+
 def test_a_removed_case_stays_out_until_imported_again(window, tmp_path):
     root = tmp_path / "estudo"
     a, b = _write_results(root / "a"), _write_results(root / "b")

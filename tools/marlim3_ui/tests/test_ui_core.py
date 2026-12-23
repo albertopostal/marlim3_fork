@@ -491,8 +491,8 @@ def test_dat_classification():
 def test_output_base_rules(tmp_path):
     inp = tmp_path / "case.mr3"
     assert results.output_base(inp, "") == tmp_path / "case"
-    assert results.output_base(inp, "out") == tmp_path / "out"
-    assert results.output_base(inp, str(tmp_path / "abs")) == tmp_path / "abs"
+    assert results.output_base(inp, "out") == tmp_path / "out" / "case"  # every model keeps a folder of its own
+    assert results.output_base(inp, str(tmp_path / "abs")) == tmp_path / "abs" / tmp_path.name / "case"
 
 
 def test_status_derivation(tmp_path):
@@ -721,6 +721,49 @@ def test_a_rerun_writes_in_place_and_removes_only_the_previous_runs_files(
     assert not svc.leftover_backups()
 
 
+def test_the_previous_run_is_what_its_manifest_lists_else_the_engines_own_names(tmp_path):
+    """The user's measurements, OLGA files and snapshots beside the results are never part of it."""
+    out = tmp_path / "caso"
+    out.mkdir()
+    mine = ("medidas_campo.dat", "olga_caso.tpl", "olga_caso.ppl", "restart.snp", "eventos_campo.log", "notas.txt")
+    for name in (*mine, "PERFISP-0.dat", "TENDP-9.dat", "LogEvento.dat", "simulacao.log"):
+        (out / name).write_text("x")
+    engine = {"PERFISP-0.dat", "TENDP-9.dat", "LogEvento.dat", "simulacao.log"}
+    assert set(jobs.inventory(out).names) == engine  # results brought from elsewhere: known by their names
+    manifest = out / results.MANIFEST_FILE
+    manifest.write_text(json.dumps({"state": "running", "outputs": []}))  # the interface closed during the run
+    assert set(jobs.inventory(out).names) == engine | {results.MANIFEST_FILE}
+    listed = ["PERFISP-0.dat", "simulacao.log", "Saida0-caso.snp", "../fora.txt"]
+    (out / "Saida0-caso.snp").write_text("x")
+    manifest.write_text(json.dumps({"state": "completed", "outputs": listed}))
+    inv = jobs.inventory(out)
+    assert set(inv.names) == {"PERFISP-0.dat", "simulacao.log", "Saida0-caso.snp", results.MANIFEST_FILE}
+    assert inv.shown(2) == "Saida0-caso.snp, PERFISP-0.dat, …"  # what isn't obviously a result is named first
+
+
+def test_models_with_one_results_folder_configured_keep_their_results(fake_engine, tmp_path, monkeypatch):
+    svc = jobs.JobService(tmp_path / "storage")
+    svc.parallelism = 2
+    monkeypatch.setenv("FAKE_MODE", "ok")
+    models = []
+    for folder, name in (("campo1", "a"), ("campo1", "b"), ("campo2", "a")):
+        (tmp_path / folder).mkdir(exist_ok=True)
+        models.append(tmp_path / folder / f"{name}.mr3")
+        models[-1].write_text(json.dumps(model()))
+    for setting in ("resultados", str(tmp_path / "todos")):
+        plans = [svc.plan(m, fake_engine, setting) for m in models]  # a batch: planned before any starts
+        assert len({p.output for p in plans}) == 3 and not any(p.errors or p.needs_confirmation for p in plans)
+        started = [_wait(svc, svc.start(p, False)) for p in plans]
+        assert all((Path(j.output) / "TENDP-1.dat").exists() for j in started)
+    # the same names in another place: the one folder for every model can't hold both
+    twin = tmp_path / "outro" / "campo1" / "a.mr3"
+    twin.parent.mkdir(parents=True)
+    twin.write_text(json.dumps(model()))
+    assert "a.mr3" in svc.plan(twin, fake_engine, str(tmp_path / "todos")).errors[0]
+    models[0].unlink()  # moved there, not copied
+    assert svc.plan(twin, fake_engine, str(tmp_path / "todos")).ok
+
+
 def test_failed_cases_complete_the_run_with_a_count(fake_engine, case, tmp_path, monkeypatch):
     """H11: "falha no caso" fails that case, not the run."""
     svc = jobs.JobService(tmp_path / "storage")
@@ -729,6 +772,36 @@ def test_failed_cases_complete_the_run_with_a_count(fake_engine, case, tmp_path,
     assert job.state == "completed" and job.failedCases == 2 and job.shown_state == "partial"
     from marlim3_ui.core import results as res
     assert res.derive_status(res.inspect_folder(Path(job.output))) == "partial"
+
+
+@pytest.mark.parametrize("nth", [1, 2, 3, 4])
+def test_a_history_that_cannot_be_written_never_changes_a_run(fake_engine, case, tmp_path, monkeypatch, nth):
+    """A full disk at any of the four changes of a run: queued, preparing, running, ended."""
+    from marlim3_ui.core.jobs import service
+
+    monkeypatch.setenv("FAKE_MODE", "ok")
+    states, told, writes = [], [], []
+    svc = jobs.JobService(tmp_path / "storage", on_change=lambda j: states.append(j.state), on_history=told.append)
+    write = service.write_json_atomic
+
+    def full(path, value):
+        if path.name == "job.json":
+            writes.append(path)
+            if len(writes) == nth:
+                raise OSError(28, "No space left on device")
+        write(path, value)
+
+    monkeypatch.setattr(service, "write_json_atomic", full)
+    job = _wait(svc, svc.start(svc.plan(case, fake_engine, ""), False))
+    assert job.state == "completed"
+    deadline = time.time() + 5
+    while (svc._active or states[-1:] != ["completed"]) and time.time() < deadline:
+        time.sleep(0.02)
+    assert states == ["queued", "preparing", "running", "completed"] and not svc._active
+    assert "No space" in told[0] and len(told) == (1 if nth == 4 else 2) and told[1:] in ([], [""])
+    again = _wait(svc, svc.start(svc.plan(case, fake_engine, ""), True))  # its folder and slot are free
+    assert again.state == "completed" and told[-1] == ""
+    assert jobs.JobService(tmp_path / "storage").jobs[job.id].state == "completed"  # written with the next one
 
 
 def test_the_output_pump_drains_the_pipe_when_its_log_cannot_be_written(tmp_path):
@@ -803,7 +876,11 @@ def test_input_changed_after_planning_is_refused(fake_engine, case, tmp_path):
 
 def test_output_overlapping_input_is_blocked(fake_engine, case, tmp_path):
     svc = jobs.JobService(tmp_path / "storage")
-    assert not svc.plan(case, fake_engine, ".").ok
+    assert svc.plan(case, fake_engine, ".").ok  # <model's folder>/caso, as with no folder configured
+    (case.parent / "caso").mkdir()
+    (case.parent / "caso" / "fluido.tab").write_text("pvt")
+    case.write_text(json.dumps(model(configuracaoInicial={"pvtsimArq": "caso/fluido.tab"})))
+    assert not svc.plan(case, fake_engine, ".").ok  # a file it reads is where it would write
 
 
 def test_unreconciled_job_keeps_destination_locked(fake_engine, case, tmp_path):  # A28
@@ -1204,6 +1281,40 @@ def test_what_is_wrong_with_a_model_s_files_is_told_where_it_names_them(tmp_path
     assert [i.pointer for i in jobs.file_issues({"configuracaoInicial": {"AP": True}}, tmp_path)] == [
         "/configuracaoInicial/arquivoAP"]  # none named: the engine reads leituraAP.json
     assert not jobs.file_issues({"configuracaoInicial": {"AP": False}}, tmp_path) and not jobs.file_issues([], tmp_path)
+
+
+@pytest.mark.parametrize("model, folder, name", [
+    ({"system": "MULTIPHASE", "n": 1, "initialConfig": {"pvtFile": "fluid.tab"}}, "initialConfig", "pvtFile"),
+    ({"sistema": "MULTIFASICO", "n": 1, "configuracaoInicial": {"AP": True}}, "configuracaoInicial", "arquivoAP"),
+    ({"system": "MULTIPHASE", "n": 1, "initialConfig": {"parametricAnalysis": True}}, "initialConfig",
+     "parametricAnalysisFile"),
+    ({"sistema": "MULTIFASICO", "n": 1, "malha": {"elemento": "el.txt"}}, "malha", "elemento"),
+], ids=["English keys", "default AP file", "default AP file, English", "mesh"])
+def test_generated_cases_find_every_file_of_their_base(fake_engine, tmp_path, model, folder, name):
+    """H6: a case in the study's folder still named its files as if it were beside them, and could not run."""
+    from marlim3_ui.core import converters
+    from marlim3_ui.core import study as st
+
+    work = tmp_path / "work"
+    work.mkdir()
+    for file, text in (("fluid.tab", "pvt"), ("leituraAP.json", "{}"), ("el.txt", "1")):
+        (work / file).write_text(text)
+    base = work / "base.mr3"
+    base.write_text(json.dumps(model))
+    svc = jobs.JobService(tmp_path / "storage")
+    assert svc.plan(base, fake_engine, "").ok
+    res = st.generate(st.StudyConfig(directory="estudo", columns=[st.StudyColumn("/n", [1, 2])]), model,
+                      base.read_text(), base)
+    assert res.state == "completed" and res.warnings == []
+    for file in res.files:
+        plan = svc.plan(res.destination / file, fake_engine, "")
+        assert plan.ok, plan.errors
+        assert plan.case.dependencies[0].source.parent == work
+    case = json.loads((res.destination / res.files[0]).read_text())
+    assert case[folder][name].startswith("../") and set(case[folder]) == {*model[folder], name}
+    converted = json.loads(base.read_text())
+    assert converters.rebase(converted, work, res.destination / "novo.mr3") == []
+    assert converted[folder] == case[folder]
 
 
 def test_an_english_model_s_run_finds_its_files_and_its_kind(fake_engine, tmp_path):

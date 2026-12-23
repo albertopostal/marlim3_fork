@@ -11,7 +11,7 @@ from .breadcrumb import Breadcrumb
 from .buttons import SplitButton, button, ghost_button, icon_button
 from .empty_state import EmptyState
 from .icon_label import IconLabel, IconView
-from .number_field import NumberField
+from .number_field import DecimalBox, NumberField
 from .search_field import SearchField
 from .segmented import SegmentedControl
 from .status_chip import Spinner, StatusChip
@@ -19,7 +19,7 @@ from .switch import Switch
 from .toast import Toast
 
 __all__ = [
-    "Banner", "Breadcrumb", "EmptyState", "IconLabel", "IconView", "NumberField", "Panel", "SearchField",
-    "SegmentedControl", "Spinner", "SplitButton", "StatusChip", "Switch", "Toast", "button", "ghost_button",
+    "Banner", "Breadcrumb", "DecimalBox", "EmptyState", "IconLabel", "IconView", "NumberField", "Panel",
+    "SearchField", "SegmentedControl", "Spinner", "SplitButton", "StatusChip", "Switch", "Toast", "button", "ghost_button",
     "icon_button",
 ]

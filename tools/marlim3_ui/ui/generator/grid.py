@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QAbstractItemView, QMessageBox, QTableWidget, QTab
 
 from ...core.i18n import tr
 from ..overview.table_view import tsv_escape, tsv_parse
+from ..table_tools import paste_columns, span_columns
 
 
 class ValueGrid(QTableWidget):
@@ -86,7 +87,8 @@ class ValueGrid(QTableWidget):
         if not ranges:
             return
         r = ranges[0]
-        lines = ["\t".join(tsv_escape(self.cells(c)[row]) for c in range(r.leftColumn(), r.rightColumn() + 1))
+        cols = span_columns(self, set(range(r.leftColumn(), r.rightColumn() + 1)))
+        lines = ["\t".join(tsv_escape(self.cells(c)[row]) for c in cols)
                  for row in range(r.topRow(), r.bottomRow() + 1)]
         QGuiApplication.clipboard().setText("\r\n".join(lines))
 
@@ -95,9 +97,10 @@ class ValueGrid(QTableWidget):
         block = tsv_parse(text.rstrip("\r\n")) if text else []
         if not block:
             return
-        r0, c0 = max(0, self.currentRow()), max(0, self.currentColumn())
+        r0 = max(0, self.currentRow())
         ncols = max(len(r) for r in block)
-        if c0 + ncols > self.columnCount():
+        cols = paste_columns(self, ncols)
+        if cols is None:
             self.error.emit(tr("gen.err.pasteCols"))
             return
         if r0 + len(block) > self.rowCount():
@@ -107,12 +110,12 @@ class ValueGrid(QTableWidget):
                 tr("table.pasteConfirm", rows=len(block), cols=ncols)) != QMessageBox.StandardButton.Yes:
             return
         if len(block) * ncols == 1:
-            self.set_cell(r0, c0, block[0][0])  # as typed: it may be a series
+            self.set_cell(r0, cols[0], block[0][0])  # as typed: it may be a series
             return
         self.blockSignals(True)
         for dr, row in enumerate(block):
             for dc, value in enumerate(row):
-                self.set_cell(r0 + dr, c0 + dc, value)
+                self.set_cell(r0 + dr, cols[dc], value)
         self.blockSignals(False)
         self.edited.emit()
 

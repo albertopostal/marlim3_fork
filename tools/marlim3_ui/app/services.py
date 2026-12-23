@@ -39,9 +39,9 @@ TPLPPL = "tplppl"  # the task-lock name of the TPL/PPL conversion
 
 #: What a ``problem`` is about: a value typed in Parametrização, what a page needs to do what was asked (a path
 #: that exists, an option, a model with a file), a file read or written, a tool or a study, a folder of
-#: results, the batch, the settings (and ``blocked_runs.RUN``, the cases that did not start).
+#: results, the batch, the settings, the run history (and ``blocked_runs.RUN``, the cases that did not start).
 VALUE, INPUT, FILE, TOOL = "value", "input", "file", "tool"
-RESULTS, BATCH, SETTINGS = "results", "batch", "settings"
+RESULTS, BATCH, SETTINGS, HISTORY = "results", "batch", "settings", "history"
 
 log = logging.getLogger(__name__)
 
@@ -88,6 +88,7 @@ class Services(QObject):
             on_change=lambda job: self.tasks.call_soon(lambda: self.jobsChanged.emit(job)),
             on_output=lambda job, ch, text: self.tasks.call_soon(lambda: self.jobOutput.emit(job.id, ch, text)),
             discard=to_trash,
+            on_history=lambda error: self.tasks.call_soon(lambda: self._history_told(error)),
         )
         self.jobs.parallelism = self.settings.parallelism
         self.clipboard = TreeClipboard()
@@ -97,6 +98,13 @@ class Services(QObject):
         if isinstance(app, QGuiApplication):
             app.applicationStateChanged.connect(self._state_changed)
         self.blocked = BlockedRuns(self)  # the cases the last run left out
+
+    def _history_told(self, error: str) -> None:
+        """The run history can't be written (``error``), or it can again: the runs themselves go on."""
+        if error:
+            self.problem.emit(HISTORY, tr("jobs.historyNotSaved", error=error))
+        else:
+            self.settled.emit(HISTORY, "")
 
     def _state_changed(self, state: Qt.ApplicationState) -> None:
         if state == Qt.ApplicationState.ApplicationActive:

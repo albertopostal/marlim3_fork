@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Any, TYPE_CHECKING
 from collections.abc import Callable
 
-from .. import jsonpointer as jp
-from .config import DEPENDENCY_KEYS, MANIFEST, StudyConfig, StudyError, output_directory, save_config
+from .. import file_refs
+from .config import MANIFEST, StudyConfig, StudyError, output_directory, save_config
 from .naming import NameRegistry, effective_template
 from .planner import apply_case, plan
 
@@ -38,34 +38,15 @@ class GenerationResult:
 def _rebase_dependencies(doc: Any, base_dir: Path, dest: Path, warnings: list[str]) -> list[dict[str, Any]]:
     """Make file references relative to the destination; never copy or run them."""
     deps: list[dict[str, Any]] = []
-
-    def visit(node: Any, ptr: str) -> None:
-        if isinstance(node, dict):
-            for k, v in list(node.items()):
-                p = jp.child(ptr, k)
-                if k in DEPENDENCY_KEYS and isinstance(v, str) and v.strip():
-                    source = Path(v) if Path(v).is_absolute() else (base_dir / v)
-                    source = Path(os.path.normpath(source))
-                    try:
-                        rel = os.path.relpath(source, dest)
-                    except ValueError:
-                        raise StudyError(
-                            f"{p}: não há caminho relativo entre {source} e {dest} (volumes diferentes); "
-                            "copie a dependência para o volume do estudo.") from None
-                    rel = rel.replace("\\", "/")
-                    node[k] = rel
-                    deps.append({"pointer": p, "source": str(source), "reference": rel})
-                    if not source.exists():
-                        msg = f"{p}: dependência inexistente: {source}"
-                        if msg not in warnings:  # the same for every case: reported once per study
-                            warnings.append(msg)
-                else:
-                    visit(v, p)
-        elif isinstance(node, list):
-            for i, v in enumerate(node):
-                visit(v, jp.child(ptr, i))
-
-    visit(doc, "")
+    for file in file_refs.rebase(doc, base_dir, dest):
+        if file.reference is None:
+            raise StudyError(f"{file.pointer}: não há caminho relativo entre {file.source} e {dest} (volumes diferentes); "
+                             "copie a dependência para o volume do estudo.")
+        deps.append({"pointer": file.pointer, "source": str(file.source), "reference": file.reference})
+        if not file.source.exists():
+            msg = f"{file.pointer}: dependência inexistente: {file.source}"
+            if msg not in warnings:  # the same for every case: reported once per study
+                warnings.append(msg)
     return deps
 
 

@@ -22,13 +22,13 @@ from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout,
+    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..live import Retranslatable, UnitAware
-from ...core import geometry
+from ...core import geometry, numbers
 from ...core import jsonpointer as jp
 from ...core import run_mode as rm
 from ...core import steady as st
@@ -36,8 +36,9 @@ from ...core import unit_system as us
 from ...core import units as un
 from ...core.i18n import tr
 from ...core.model import as_list, is_obj
-from ...core.presentation import format_cell
+from ...core.presentation import CellError, format_cell, parse_number
 from ..components.icon_label import IconLabel
+from ..components.number_field import DecimalBox
 from ..components.segmented import SegmentedControl
 from ..widgets import LazyRefresh, Panel, help_tooltip, icon_button
 
@@ -52,18 +53,6 @@ def model_of(docs) -> dict[str, Any] | None:
         return None
     value = docs.model  # Portuguese keys; writes are mapped back for an English document
     return value if isinstance(value, dict) else None
-
-
-def parse_number(text: str, integer: bool = False) -> float | int | None:
-    """``"1.5"`` (a decimal point; ``"1,5"`` is no number); whole numbers as integers."""
-    text = text.strip()
-    try:
-        v = float(text)
-    except ValueError:
-        return None
-    if integer:
-        return int(v) if v.is_integer() else None
-    return int(v) if v.is_integer() and abs(v) < 1e15 else v
 
 
 def unit_of(docs, pointer: str) -> str:
@@ -83,11 +72,24 @@ def shown_unit(docs, pointer: str) -> str:
 
 def typed_number(docs, pointer: str, text: str, difference: bool = False) -> float | int | None:
     """``text`` (in the unit shown, or ``10 bar``) in the engine's unit at ``pointer``; ``None``, with the
-    reason told, when it is not a number of that quantity."""
+    reason told, when it is not a number of that quantity (an emptied field says nothing)."""
     try:
-        return us.engine_number(text, unit_of(docs, pointer), us.key_of(pointer), difference=difference)
+        value = us.engine_number(text, unit_of(docs, pointer), us.key_of(pointer), difference=difference)
     except us.UnitError as e:
         docs.error.emit(tr("units.err.typed", unit=str(e), expected=shown_unit(docs, pointer) or "—"))
+        return None
+    if value is None and text.strip():
+        docs.error.emit(numbers.refusal(text))
+    return value
+
+
+def typed_factor(docs, text: str) -> float | int | None:
+    """A plain number, without a unit; ``None``, with the reason told, for any other text."""
+    try:
+        return parse_number(text)
+    except CellError as e:
+        if text.strip():
+            docs.error.emit(str(e))
         return None
 
 
@@ -369,7 +371,7 @@ class FlowModelSection(Retranslatable, Panel):
         self.correlation.activated.connect(self._correlation)
         self.vertical = _correlation_combo(st.SS_MODELS)
         self.horizontal = _correlation_combo(st.SS_MODELS)
-        self.angle = QDoubleSpinBox()
+        self.angle = DecimalBox()
         self.angle.setRange(0, 90)
         self.angle.setDecimals(1)
         self.angle.setSuffix(" °")
@@ -612,7 +614,7 @@ class BoundarySection(Retranslatable, Panel):
         model = model_of(self.docs)
         rows = self.targets()
         op = self.operation.currentData()
-        amount = (parse_number(self.amount.text()) if op == "multiply" or not rows  # a factor has no unit
+        amount = (typed_factor(self.docs, self.amount.text()) if op == "multiply" or not rows  # a factor has no unit
                   else typed_number(self.docs, rows[0].pointer, self.amount.text(), difference=op == "add"))
         if model is None or amount is None or not rows:
             if amount is None:

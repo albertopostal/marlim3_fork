@@ -21,8 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import file_refs
 from .jsondoc import parse
-from .study import DEPENDENCY_KEYS
 
 IS_WINDOWS = sys.platform.startswith("win")
 MIN_PYTHON = (3, 12)
@@ -144,29 +144,8 @@ def _kill(proc: subprocess.Popen[Any]) -> None:
 
 def rebase(document: dict[str, Any], source_dir: Path, destination: Path) -> list[str]:
     """Relative file references are made relative to the destination folder."""
-    notes: list[str] = []
-    dest_dir = destination.parent
-
-    def visit(node: Any) -> None:
-        if isinstance(node, dict):
-            for k, v in list(node.items()):
-                if k in DEPENDENCY_KEYS and isinstance(v, str) and v.strip():
-                    p = Path(v)
-                    absolute = p if p.is_absolute() else (source_dir / p)
-                    try:
-                        node[k] = os.path.relpath(os.path.normpath(absolute), dest_dir).replace("\\", "/")
-                    except ValueError:
-                        node[k] = str(absolute)  # another volume: keep it absolute
-                    if not absolute.exists():
-                        notes.append(f"{k}: {absolute} not found")
-                else:
-                    visit(v)
-        elif isinstance(node, list):
-            for v in node:
-                visit(v)
-
-    visit(document)
-    return notes
+    return [f"{file.key}: {file.source} not found"
+            for file in file_refs.rebase(document, source_dir, destination.parent) if not file.source.exists()]
 
 
 def document_text(document: dict[str, Any]) -> str:

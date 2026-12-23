@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 
 from ...core import ap_input as ap
 from ...core import jsonpointer as jp
+from ...core import numbers
 from ...core import study as st
 from ...core import unit_system as us
 from ...core.i18n import tr
@@ -203,6 +204,8 @@ class ColumnInspector(Retranslatable, QGroupBox):
         """The cells of a series typed in one of ``col`` (``10:50:10``); None: the text stays as it is."""
         try:
             return self.vm.series(col, text, self.base())
+        except ap.DecimalComma as e:
+            self.error.emit(f"{tr('gen.column', n=col + 1)}: {numbers.refusal(str(e))}")
         except ap.SeriesError as e:
             self.error.emit(tr("ap.badSeries", key=tr("gen.column", n=col + 1), text=str(e)))
         except us.UnitError as e:

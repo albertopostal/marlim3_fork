@@ -3,16 +3,19 @@ drafts are offered back (``core.drafts``)."""
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QMessageBox
 
-from ..core.drafts import Drafts
+from ..core.drafts import Draft, Drafts
 from ..core.i18n import tr
 from ..core.jobs.common import path_key
 
 INTERVAL_MS = 60_000
+
+logger = logging.getLogger("marlim3_ui.autosave")
 
 
 class Autosave(QObject):
@@ -43,6 +46,10 @@ class Autosave(QObject):
         for key in [k for k in self.written if k not in dirty]:  # saved, discarded or closed since
             self.drafts.remove(self.written.pop(key)[0])
 
+    def keeps(self, path: Path, text: str) -> bool:
+        """Whether this session has ``text`` drafted for the model at ``path``."""
+        return self.written.get(path_key(path), (None, None))[1] == text
+
     def stop(self) -> None:
         """A normal end: every tab was saved or discarded, so no draft of this session is kept."""
         self.timer.stop()
@@ -51,24 +58,63 @@ class Autosave(QObject):
         self.written.clear()
 
 
-def recover(window, drafts: Drafts) -> int:
-    """Offer the drafts a crash left; the ones taken open as unsaved edits. Returns how many."""
-    found = [d for d in drafts.entries() if d.path.exists()]
-    for d in drafts.entries():
-        if not d.path.exists():
-            drafts.remove(d.path)  # its model is gone: nothing to put it in
-    found = [d for d in found if d.path.read_bytes().decode("utf-8", "replace") != d.text]
+def _same_as_file(draft: Draft) -> bool:
+    """Whether the model already has the draft's text. ``OSError``: it can't be read now."""
+    return draft.path.read_bytes().decode("utf-8", "replace") == draft.text
+
+
+def _names(drafts: list[Draft], sep: str) -> str:
+    return sep.join(dict.fromkeys(str(d.path) for d in drafts))
+
+
+def recover(window, saver: Autosave) -> int:
+    """Offer the drafts a crash left; the ones taken open as unsaved edits. Returns how many.
+
+    A draft is erased only when the user discards it, when its model has its text, or once ``saver`` keeps that
+    text again; it never keeps the interface from starting."""
+    drafts = saver.drafts
+    found, unreachable = [], []
+    for d in drafts.left():
+        try:
+            if _same_as_file(d):
+                drafts.discard(d)
+            else:
+                found.append(d)
+        except OSError as e:  # a network drive not there yet, a file without permission, a model erased
+            logger.warning("the model of a draft can't be read: %s", e)
+            if drafts.expired(d):
+                drafts.discard(d)
+            else:
+                unreachable.append(d)
+    if unreachable:
+        window.banner.show_message("info", tr("autosave.unreachable", list=_names(unreachable, "; ")))
     if not found:
-        for d in drafts.entries():
-            drafts.remove(d.path)
         return 0
-    listing = "\n".join(f"• {d.path}" for d in found)
-    answer = QMessageBox.question(window, tr("autosave.title"), tr("autosave.text", list=listing))
-    taken = 0
-    for d in found:
-        if answer == QMessageBox.StandardButton.Yes:
-            tab = window.open_path(d.path)
-            if tab is not None and tab.docs.set_document_text(d.text):
-                taken += 1
-        drafts.remove(d.path)
-    return taken
+    buttons = QMessageBox.StandardButton
+    answer = QMessageBox.question(window, tr("autosave.title"), tr("autosave.text", list="• " + _names(found, "\n• ")),
+                                  buttons.Open | buttons.Discard | buttons.Cancel, buttons.Open)
+    if answer == buttons.Discard:
+        for d in found:
+            drafts.discard(d)
+    if answer != buttons.Open:
+        return 0
+    kept, opened = [], set()
+    for d in found:  # oldest first: of two drafts of a model, undo goes back to the older one
+        if _take(window, saver, d):
+            opened.add(path_key(d.path))
+        else:
+            kept.append(d)
+    if kept:
+        window.banner.show_message("warning", tr("autosave.kept", list=_names(kept, "; ")))
+    return len(opened)
+
+
+def _take(window, saver: Autosave, draft: Draft) -> bool:
+    """Open the draft's model with its text as an unsaved edit, and hand the draft over to ``saver``."""
+    tab = window.open_path(draft.path)
+    if tab is None or not tab.docs.set_document_text(draft.text):
+        return False
+    saver.tick()
+    if saver.keeps(draft.path, draft.text) or not tab.docs.doc.dirty:
+        saver.drafts.discard(draft)
+    return True

@@ -17,7 +17,7 @@ from typing import Any
 
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QLineEdit, QSlider, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QSlider, QWidget
 
 from ..app import preferences as pref
 from ..app.services import services
@@ -28,6 +28,7 @@ from ..core import unit_system as us
 from ..core.i18n import tr
 from . import tasks
 from .charts import KeptCurves, MultiAxisPlot, pen_style
+from .components.number_field import DecimalBox
 from .design import charts as design
 from .library_page import default_library
 from .live import UnitAware
@@ -71,7 +72,7 @@ class PTProfilesView(UnitAware, _ChartTab):
         self.constant = QCheckBox(self)
         self.constant.setChecked(prefs.get(pref.RESULTS_PT_CONSTANT))
         self.constant.toggled.connect(self._constant_changed)
-        self.constant_t = QDoubleSpinBox(self)  # in the temperature unit shown; saved in °C
+        self.constant_t = DecimalBox(self)  # in the temperature unit shown; saved in °C
         self.constant_t.setDecimals(1)
         self.t_shown = "C"
         self.apply_units()

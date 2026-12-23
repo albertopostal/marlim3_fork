@@ -41,11 +41,14 @@ class JobService:
 
     def __init__(self, storage: Path, on_change: Callable[[Job], None] | None = None,
                  on_output: Callable[[Job, str, str], None] | None = None,
-                 discard: Callable[[Path], bool] | None = None):
+                 discard: Callable[[Path], bool] | None = None,
+                 on_history: Callable[[str], None] | None = None):
         self.storage = Path(storage)
         self.discard = discard  # sends a previous run's file to the Recycle Bin (True), else it is deleted
         self.on_change = on_change or (lambda job: None)
         self.on_output = on_output or (lambda job, channel, text: None)
+        self.on_history = on_history or (lambda error: None)  # the history can't be written ("" once it can again)
+        self._unsaved: set[str] = set()  # jobs whose last state isn't in the history yet
         self.jobs: dict[str, Job] = {}
         self.parallelism = 1
         self._queue: list[tuple[str, RunPlan]] = []
@@ -66,7 +69,34 @@ class JobService:
         return self.storage / "jobs" / job_id
 
     def _persist(self, job: Job) -> None:
-        write_json_atomic(self._job_dir(job.id) / "job.json", job.to_json())
+        """Record ``job`` in the history. A history that can't be written (a full disk) never changes a run, its
+        slot or its destination: it is said once, and what is missing is written with the next change."""
+        with self._lock:
+            missing = bool(self._unsaved)
+            error = ""
+            self._unsaved.add(job.id)
+            for job_id in list(self._unsaved):
+                known = self.jobs.get(job_id, job if job_id == job.id else None)
+                try:
+                    if known is not None:
+                        write_json_atomic(self._job_dir(job_id) / "job.json", known.to_json())
+                    self._unsaved.discard(job_id)
+                except OSError as e:
+                    error = str(e)
+        if bool(error) != missing:
+            if error:
+                logger.warning("the run history can't be written: %s", error)
+            try:
+                self.on_history(error)
+            except Exception:  # noqa: BLE001 - as in _changed
+                logger.exception("history listener failed")
+
+    def _changed(self, job: Job) -> None:
+        """Tell the interface; its error must not stop the job's thread."""
+        try:
+            self.on_change(job)
+        except Exception:  # noqa: BLE001 - see above
+            logger.exception("job %s: change listener failed", job.id)
 
     def _load_history(self) -> None:
         root = self.storage / "jobs"
@@ -98,10 +128,7 @@ class JobService:
             job.unreconciled = False
             job.error = tr("status.endedWhileClosed")
             job.finishedAt = job.finishedAt or _now()
-        try:
-            self._persist(job)
-        except OSError:
-            pass
+        self._persist(job)
 
     @staticmethod
     def _judge(output: Path, texts: list[str]) -> tuple[bool, int]:
@@ -149,7 +176,7 @@ class JobService:
             job.error = job.error or tr("status.unreconciled")
             self._persist(job)
         logger.info("job %s: recovered by the user (%s)", job_id, job.state)
-        self.on_change(job)
+        self._changed(job)
 
     def clear_finished(self) -> int:
         """Hide terminal jobs from the list; active and unreconciled jobs stay. Nothing is deleted."""
@@ -159,10 +186,7 @@ class JobService:
                 if job.state in TERMINAL and not job.unreconciled and not job.hidden:
                     job.hidden = True
                     n += 1
-                    try:
-                        self._persist(job)
-                    except OSError:
-                        pass
+                    self._persist(job)
         return n
 
     def leftover_backups(self) -> list[Path]:
@@ -195,10 +219,7 @@ class JobService:
             if job is None or job.state not in TERMINAL or job.unreconciled or job.hidden:
                 return False
             job.hidden = True
-            try:
-                self._persist(job)
-            except OSError:
-                pass
+            self._persist(job)
         return True
 
     def visible(self) -> list[Job]:
@@ -270,7 +291,23 @@ class JobService:
         inv = inventory(output)
         plan.errors.extend(inv.errors)
         plan.existing = inv
+        other_model = self._other_model(output, input_file, output_setting)
+        if other_model is not None:
+            plan.errors.append(tr("run.err.destOther", path=output, model=other_model))
         return plan
+
+    @staticmethod
+    def _other_model(output: Path, input_file: Path, setting: str) -> Path | None:
+        """The other model whose results ``output`` holds: in one folder for every model (an absolute setting),
+        two may have the same name and the same folder name. A model that was moved is not another one."""
+        if not Path((setting or "").strip()).expanduser().is_absolute():
+            return None  # beside the model: a copied project brings the original's manifest along
+        try:
+            named = json.loads((output / MANIFEST_FILE).read_text(encoding="utf-8")).get("input")
+            other = Path(named)
+            return other if path_key(other) != path_key(input_file) and other.is_file() else None
+        except (OSError, ValueError, TypeError, AttributeError):
+            return None
 
     # ---- start
 
@@ -296,7 +333,7 @@ class JobService:
             self._persist(job)
             self._queue.append((job.id, plan))
         logger.info("job %s queued: %s with %s -> %s", job.id, job.input, engine.name, job.output)
-        self.on_change(job)
+        self._changed(job)
         self._schedule()
         return job
 
@@ -320,7 +357,7 @@ class JobService:
                 self._persist(job)
                 started.append((job, plan))
         for job, plan in started:
-            self.on_change(job)
+            self._changed(job)
             threading.Thread(target=self._supervise, args=(job, plan), name=f"job-{job.id}", daemon=True).start()
 
     def _supervise(self, job: Job, plan: RunPlan) -> None:
@@ -349,7 +386,7 @@ class JobService:
             earlier = proc is None and not queued and job.id not in self._active  # no supervisor: an earlier session's
             self._persist(job)
         logger.info("job %s: stop requested (%s)", job_id, job.state)
-        self.on_change(job)
+        self._changed(job)
         if earlier:
             t = threading.Thread(target=self._stop_earlier, args=(job,), daemon=True)
             with self._lock:
@@ -419,7 +456,7 @@ class JobService:
             for k, v in changes.items():
                 setattr(job, k, v)
             self._persist(job)
-        self.on_change(job)
+        self._changed(job)
 
     def _pump(self, job: Job, stream: IO[bytes], channel: str, sink: IO[bytes]) -> None:
         """Copy the engine's output to its log and the in-memory tail. The pipe is always drained: a log

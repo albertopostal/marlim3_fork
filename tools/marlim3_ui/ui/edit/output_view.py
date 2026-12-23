@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from ..live import Retranslatable, UnitAware
 from ...core import jsonpointer as jp
+from ...core import numbers
 from ...core import output as out
 from ...core import schema as schema_mod
 from ...core import unit_system as us
@@ -150,7 +151,7 @@ class VariableList(Retranslatable, QWidget):
 class PlanTable(UnitAware, QTableWidget):
     """From × every, in the unit of time shown; one empty row at the end for the next one."""
 
-    refused = Signal(str)  # a unit typed that is not one of time
+    refused = Signal(str)  # why a text typed is no time
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(0, 2, parent)
@@ -210,9 +211,10 @@ class PlanTable(UnitAware, QTableWidget):
 
     def _grow(self, item: QTableWidgetItem) -> None:
         try:
-            self.seconds(item)
+            if self.seconds(item) is None and item.text().strip():
+                self.refused.emit(numbers.refusal(item.text()))
         except us.UnitError as e:
-            self.refused.emit(str(e))
+            self.refused.emit(tr("units.err.typed", unit=str(e), expected=us.current().shown(*TIME)))
         last = self.rowCount() - 1
         cells = [self.item(last, c) for c in (0, 1)] if last >= 0 else []
         if last < 0 or any(i is not None and i.text().strip() for i in cells):
@@ -239,8 +241,7 @@ class ProfilesPane(Retranslatable, UnitAware, Panel):
         self.docs = docs
         self.plan = PlanTable()
         self.plan.itemChanged.connect(lambda _i: self.preview_times())
-        self.plan.refused.connect(lambda unit: docs.error.emit(
-            tr("units.err.typed", unit=unit, expected=us.current().shown(*TIME))))
+        self.plan.refused.connect(docs.error.emit)
         self.plan_label, self.final_label = QLabel(objectName="sectionTitle"), QLabel(objectName="muted")
         self.preview = QLabel(objectName="muted", wordWrap=True)
         self.to_prod, self.to_serv = QCheckBox(), QCheckBox()

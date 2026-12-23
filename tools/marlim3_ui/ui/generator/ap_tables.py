@@ -22,13 +22,14 @@ from PySide6.QtWidgets import (
 )
 
 from ...core import ap_input as ap
+from ...core import numbers
 from ...core import unit_system as us
 from ...core.i18n import tr
 from .. import icons
 from ..live import Retranslatable
 from ..overview.table_view import tsv_parse
 from ...app.services import VALUE, services
-from ..table_tools import TableTools
+from ..table_tools import TableTools, paste_columns
 from ..theme import mono_font
 
 if TYPE_CHECKING:
@@ -47,6 +48,8 @@ def read_series(section: ap.Section, key: str, text: str, previous: Any = None) 
     except us.UnitError as e:
         shown = us.current().shown(unit, key) if unit else "—"
         services().problem.emit(VALUE, tr("units.err.typed", unit=str(e), expected=shown))
+    except ap.DecimalComma as e:
+        services().problem.emit(VALUE, f"{key}: {numbers.refusal(str(e))}")
     except ap.SeriesError:
         services().problem.emit(VALUE, tr("ap.badSeries", key=key, text=text))
     return None
@@ -334,21 +337,27 @@ class SweepTable(QTableWidget):
     def paste(self) -> None:
         """The clipboard's cells from the current one on: they take the place of the values there."""
         block = tsv_parse(QGuiApplication.clipboard().text().rstrip("\r\n"))
-        row, column = max(0, self.currentRow()), max(0, self.currentColumn())
+        row = max(0, self.currentRow())
         width = max((len(r) for r in block), default=0)
         if not width:
             return
-        if column + width > len(self.pointers):
+        columns = paste_columns(self, width)
+        if columns is None:
             services().problem.emit(VALUE, tr("gen.err.pasteCols"))
             return
         changes = []
-        for c in range(width):
+        for c, column in enumerate(columns):
             texts = [r[c].strip() for r in block if c < len(r) and r[c].strip()]
-            values = self._read(column + c, " ".join(texts)) if texts else []
+            try:
+                texts = numbers.pasted(texts)  # each cell is one value: the comma in it makes the decimals
+            except numbers.AmbiguousNumber as e:
+                services().problem.emit(VALUE, tr("edit.ambiguousPaste", text=str(e)))
+                return
+            values = self._read(column, " ".join(texts)) if texts else []
             if values is None:
                 return
             if values:
-                changes.append((column + c, row, values, len(texts)))
+                changes.append((column, row, values, len(texts)))
         self._put(changes)
 
     def clear_cells(self) -> None:

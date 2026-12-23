@@ -47,8 +47,14 @@ from .widgets import (
 )
 
 LINES = ("production", "service")
-TREND_CACHE_SIZE = 24  # trend files kept in memory (each case of each model)
+TREND_MEMORY = 256 * 2**20  # bytes of trend files kept in memory (each case of each model)
+CELL_BYTES = 40  # a value read from a trend file: a Python float and its place in the row
 SERIES_COLOURS = 6  # ``design.charts``: the colours repeat past six, with another dash
+
+
+def trend_bytes(ds: dat.Dataset) -> int:
+    """About the memory a trend file read takes."""
+    return len(ds.rows) * len(ds.columns) * CELL_BYTES
 
 
 # ---------------------------------------------------------------- shared pieces
@@ -1518,8 +1524,9 @@ class TrendsView(_ChartTab):
                 ds = dat.read_trend(p.file)
                 with self._loaded_lock:
                     self.loaded[key] = ds
-                    while len(self.loaded) > TREND_CACHE_SIZE:  # going back to an earlier model is instant
-                        self.loaded.popitem(last=False)
+                    used = sum(map(trend_bytes, self.loaded.values()))
+                    while used > TREND_MEMORY and len(self.loaded) > 1:
+                        used -= trend_bytes(self.loaded.popitem(last=False)[1])
             out.append(ds)
         return out
 

@@ -116,7 +116,8 @@ Other behaviour:
 - Keys written as `null` by other tools (`"CondicaoContPocInjec": null,`) are removed when a file is
   opened, line and comma included; a notice lists them and Ctrl+Z restores them. A byte-order mark is
   removed the same way: the engine refuses a model that starts with one.
-- Unsaved models are drafted every minute; after a crash, the next start offers to recover the drafts.
+- Unsaved models are drafted every minute; after a crash, the next start offers to open the drafts, discard them or
+  decide later. Drafts of a model that can't be read (a network drive not connected) stay for 90 days.
   Saving warns before writing invalid JSON or over a read-only file; a file deleted outside the app keeps
   its tab marked unsaved.
 - Every pane resizes and hides from the chevron in its header; a hidden pane leaves a small round button
@@ -207,7 +208,7 @@ reached; afterwards it reads *Last run completed in …* with the run's duration
 - **Fluids**: one row per fluid object, edited in place; the fluid options of `configuracaoInicial` (PVT
   file first); where each fluid is used, as the engine reads it. Rules in `core/fluids.py`.
 - **Table**, **Text**, **Summary**, **Cross-sections**: Editing at full size (paging, block copy/paste
-  from spreadsheets); a JSON editor with line numbers, folding, bracket matching, find/replace and schema
+  from spreadsheets, through the columns on the screen: a hidden one is skipped); a JSON editor with line numbers, folding, bracket matching, find/replace and schema
   hover; model and line cards, with the length and volume of the well and the production line (parted at
   `master1`, the wellhead valve) and of the service line and the annulus (parted at `master2`), and a warning
   when the valve is more than 100 m from where the ducts in the well (formation or thermal coupling) end;
@@ -251,7 +252,9 @@ written. The engine's own messages are in Portuguese. Rules in `core/run_log.py`
 
 A run:
 
-1. asks to save unsaved inputs;
+1. asks to save unsaved inputs, the AP or VFP file of the model included. Results go to a folder named after the case: beside the model, inside the
+   relative folder set in *Preferences › Execution* (from the model's folder), or, with an absolute one, inside
+   `<folder>/<model's folder name>`, so that no model writes over another's results;
 2. checks the engine once (`-h` must list `-i -d -o -p`), the JSON, the dependencies (recursively through
    auxiliary JSON) and path collisions; a case with something wrong is left out, and the bar says why; schema
    warnings never block;
@@ -259,7 +262,8 @@ A run:
    folders `<base>_<engine id>`);
 4. runs in the model's folder, so files it refers to are found, and starts the engine without a shell;
    results are written in place: the files the previous run recorded in its manifest are moved to the
-   Recycle Bin (deleted where the drive has none) after confirmation, and nothing else is touched;
+   Recycle Bin (deleted where the drive has none) after a confirmation that names them, and nothing else is
+   touched; in a folder without that record, only files with the engine's own names go;
 5. derives the outcome: failure evidence (`FALHA`, `FATAL`, …) beats exit code 0, a confirmed stop is
    "cancelled", partial results are kept; AP/VFP and network runs whose cases partly failed are
    "completed with N failed cases".
@@ -346,7 +350,9 @@ Three tabs:
   units chosen (each column's header says which, and `10 bar` names its own), searched for in the model as its
   tables show them, and named so in the cases (`%v1`) and the preview; the cases written and the saved
   configuration (`estudo_*.json`) are in the engine's units. A column that sets keys of different quantities
-  has no unit: its values are the engine's.
+  has no unit: its values are the engine's. The files that the base names (PVT table, snapshot, mesh, AP
+  file, `leituraAP.json` when none is named) aren't copied: each case names them from its own folder
+  (`core/file_refs.py`).
 - **AP**: a parametric-analysis file (`leituraAP.json`) in five panes: **General** (`tipoAP`, `vfp`,
   `combinacao`, `imprimePerfil`, `nthread`), **Sections** (unticking one takes it out of the file, ticking it
   again brings its values back), **Edit** (the section chosen), a **Table** of every sweep side by side, and
@@ -377,8 +383,8 @@ folder…* and the folder icon), one tab per kind: **Temperature** (ambient temp
 in `hidrato/`). Three panes:
 
 - **Library**: the saved profiles (a click opens one), New, Delete;
-- **Profile**: a name, the table Y (m) × value (Ctrl+V or *Paste* takes two columns from a spreadsheet),
-  Save, and the apply buttons: **Apply to the current model**, **Apply to several models…** (open models
+- **Profile**: a name, the table Y (m) × value (Ctrl+V or *Paste* takes two columns from a spreadsheet, all
+  of their rows or none), Save (a cell that is no number is marked in red and has to be corrected first), and the apply buttons: **Apply to the current model**, **Apply to several models…** (open models
   get an unsaved edit, other files are written in place, with a result per file) and, for temperature,
   **Apply as initial condition** (`temp`, used when `condicaoInicial` is 0);
 - **Chart**: the profile and the values the open model's production and service lines would get.
@@ -417,7 +423,11 @@ Library's tables, the results' charts and data tables, the parametric views and 
 temperature. Models, AP files, study configurations and library files stay in the engine's units: what is
 typed is converted when it is written, and a value can be typed with its own unit (`10 bar`, `50 °F`, `1.5 psi`),
 which wins over the one shown; a unit of another quantity is refused with a message. Numbers always take a
-dot for decimals and a comma between list items (`1.5`, `[1, 2]`); `1,5` is not a number. Pressures are
+dot for decimals and a comma or a space between list items (`1.5`, `1, 2`); a typed `1,5` is refused with the
+reason, since it could be one value or two. A cell pasted from a spreadsheet into the AP and VFP tables or the
+Library is one value, so there `10,5` and `1.234,5` are read as 10.5 and 1234.5; `1.234` alone is 1.234, unless
+another cell of its column shows that the dot groups thousands. Number boxes (*Xref*, the angle, the constant
+temperature) take both marks (`core/numbers.py`). Pressures are
 absolute (no gauge units), apart from the gas-lift calibration (`pressaoCalibracao`, kgf/cm² gauge). Diameters,
 thicknesses and roughness have a unit of their own (inches in *Field*, where lengths are in feet), and an
 efficiency stays in %. The interface corrects the units the engine's schemas have wrong (the gas-lift
@@ -446,6 +456,8 @@ the Windows and Linux keys are:
 | F7 | Check for errors |
 | Ctrl+Shift+B / Ctrl+Shift+E | Add to batch / Open results |
 | Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) / Ctrl+Alt+O | Undo / Redo / Sort by the schema |
+
+While the AP or VFP tab is shown, Undo, Redo, Save and Save as act on its file; elsewhere, on the open model.
 | Ctrl+B / Ctrl+Alt+B / Ctrl+J | Tree / Contextual help / bottom panel |
 | F11 / Ctrl+Q | Full screen / Quit |
 

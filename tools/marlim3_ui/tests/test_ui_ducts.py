@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from marlim3_ui.core import i18n  # noqa: E402
 from marlim3_ui.ui import theme  # noqa: E402
+from marlim3_ui.ui.charts import MultiAxisPlot  # noqa: E402
 from marlim3_ui.ui.main_window import MainWindow, windows  # noqa: E402
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
 from marlim3_ui.ui.services import Services, services  # noqa: E402
@@ -211,3 +213,17 @@ def test_schema_problem_in_a_duct_is_bold_red_and_the_model_still_runs(window, m
     assert m.data(m.index(0, col), Qt.ForegroundRole).name() == theme.tokens().status("error").lower()
     ok, why = tab.runs.can_run()  # nothing about the schema stops a run (here only the missing engine)
     assert ok or why == i18n.tr("bar.run.noEngine")
+
+
+def test_a_model_with_a_thousand_ducts_opens_and_draws_its_ambient_chart(window, tmp_path, qtbot):
+    """Seven points per duct: more points than the chart draws as they are."""
+    src = json.loads(DEMO.read_text(encoding="utf-8"))
+    ducts = src["dutosProducao"]
+    src["dutosProducao"] = [dict(ducts[i % len(ducts)], id=i) for i in range(1000)]
+    model = tmp_path / "longo.mr3"
+    model.write_text(json.dumps(src, ensure_ascii=False), encoding="utf-8")
+    window.open_path(str(model))
+    tab = window.current_tab()
+    qtbot.wait(50)
+    plots = [p for p in tab.findChildren(MultiAxisPlot) if any(len(c.xData) > 5000 for c in p.named_curves(False))]
+    assert plots

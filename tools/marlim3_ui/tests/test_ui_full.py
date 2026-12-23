@@ -666,8 +666,8 @@ def test_two_engine_destinations_are_sibling_folders(tmp_path):  # A25
     inp = tmp_path / "caso.mr3"
     assert jobs.destination(inp, "m1", 1, "") == tmp_path / "caso"
     assert jobs.destination(inp, "m1", 2, "") == tmp_path / "caso_m1"
-    assert jobs.destination(inp, "m2", 2, "out") == tmp_path / "out_m2"
-    assert jobs.destination(inp, "m2", 2, str(tmp_path / "abs")) == tmp_path / "abs_m2"
+    assert jobs.destination(inp, "m2", 2, "out") == tmp_path / "out" / "caso_m2"
+    assert jobs.destination(inp, "m2", 2, str(tmp_path / "abs")) == tmp_path / "abs" / tmp_path.name / "caso_m2"
 
 
 def test_batch_respects_parallelism(fake_engine, tmp_path, monkeypatch):  # A26  # noqa: F811 - pytest fixture

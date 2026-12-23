@@ -128,14 +128,15 @@ def assess(texts: list[str]) -> tuple[bool, int]:
 
 
 def output_base(input_file: Path, setting: str | None) -> Path:
-    """Configured absolute path, path relative to the input folder, or sibling ``<case>`` folder."""
+    """The folder of the case, never one that another model writes in: ``<case>`` beside the model; with a
+    relative path configured, ``<path>/<case>`` from the model's folder; with an absolute one, the model's folder
+    name comes between them (``D:/results/wells/case``), as many folders hold a ``model.mr3``."""
     input_file = Path(input_file).resolve()
-    folder = input_file.parent
-    value = (setting or "").strip()
-    if value:
-        p = Path(value).expanduser()
-        return (p if p.is_absolute() else folder / p).resolve()
-    return folder / input_file.stem
+    folder, case = input_file.parent, input_file.stem
+    p = Path((setting or "").strip()).expanduser()
+    if p.is_absolute():
+        return p.resolve() / folder.name / case  # no name for the model of a drive's root: ``<path>/<case>``
+    return (folder / p).resolve() / case
 
 
 def read_tail(path: Path, limit: int = LOG_TAIL_BYTES) -> str:

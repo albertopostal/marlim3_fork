@@ -149,10 +149,9 @@ def main(argv: list[str] | None = None) -> int:
         from .core.drafts import Drafts
         from .ui import autosave as autosave_mod
 
-        drafts = Drafts(ctx.services.storage / "drafts")
-        autosave_mod.recover(window, drafts)  # what a crash left
+        autosave = autosave_mod.Autosave(ctx.workspace, Drafts(ctx.services.storage / "drafts"), app)
+        autosave_mod.recover(window, autosave)  # what a crash left
         _offer_backup_removal(window, ctx.services.jobs)
-        autosave = autosave_mod.Autosave(ctx.workspace, drafts, app)
     open_request(window, args.models, args.add_to_batch or [])
     if args.models:  # before the event loop runs: part of the start
         clock.mark(f"{len(args.models)} files" if len(args.models) > 1 else "1 file")

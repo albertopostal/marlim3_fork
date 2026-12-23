@@ -18,8 +18,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 from ...core import ap_input as ap
 from ...core import run_mode as rm
@@ -84,6 +84,27 @@ class _FileCommands(QWidget):
             return self.save()
         return answer == buttons.Discard
 
+    def is_dirty_now(self) -> bool:
+        return self.history.dirty
+
+    def flush(self) -> None:
+        """A value still being typed in a cell goes to the file: its editor closes as the focus leaves it."""
+        cell = QApplication.focusWidget()
+        if cell is not None and cell is not self and self.isAncestorOf(cell):
+            self.setFocus(Qt.FocusReason.OtherFocusReason)
+            if cell.isVisible():
+                cell.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def undo(self) -> None:
+        self._step(self.history.undo)
+
+    def redo(self) -> None:
+        self._step(self.history.redo)
+
+    def _step(self, move: Callable[[], bool]) -> None:
+        if move():
+            self.refresh()
+
     def load(self, path: Path) -> bool:
         try:
             data = ap.load(path)
@@ -135,6 +156,7 @@ class _FileCommands(QWidget):
         return True
 
     def save(self) -> bool:
+        self.flush()
         return self.write(self.path) if self.path is not None else self.save_as()
 
     def _default(self) -> str:
@@ -161,6 +183,7 @@ class _FileCommands(QWidget):
         return self._asked[2]
 
     def save_as(self) -> bool:
+        self.flush()
         path, _ = QFileDialog.getSaveFileName(self, tr("ap.saveAs"), str(self.suggested_path()), FILTER)
         return self.write(Path(path)) if path else False
 
@@ -169,6 +192,7 @@ class APFilePage(UnitAware, Retranslatable, _FileCommands):
     """The AP and VFP tabs of Parametrização, but for their panes (``show_data`` fills them)."""
 
     TABLE: type[SweepTable] = SweepTable
+    edited = Signal()  # the file, or its unsaved, undo and redo states
 
     def __init__(self, docs, window, parent: QWidget | None = None):
         super().__init__(parent)
@@ -190,9 +214,9 @@ class APFilePage(UnitAware, Retranslatable, _FileCommands):
             self.buttons[key] = b
             bar.addWidget(b)
         self.undo_btn = icon_button("undo")
-        self.undo_btn.clicked.connect(lambda: self._step(self.history.undo))
+        self.undo_btn.clicked.connect(self.undo)
         self.redo_btn = icon_button("redo")
-        self.redo_btn.clicked.connect(lambda: self._step(self.history.redo))
+        self.redo_btn.clicked.connect(self.redo)
         bar.addWidget(self.undo_btn)
         bar.addWidget(self.redo_btn)
         self.panels_btn = PanesButton(self.panes)
@@ -262,10 +286,6 @@ class APFilePage(UnitAware, Retranslatable, _FileCommands):
         self.history.change(fn)
         self.refresh()
 
-    def _step(self, move: Callable[[], bool]) -> None:
-        if move():
-            self.refresh()
-
     def refresh(self) -> None:
         data = self.history.data
         self.show_data()
@@ -274,6 +294,7 @@ class APFilePage(UnitAware, Retranslatable, _FileCommands):
                          ap.check(data, self.schema, self.sections, self.model()))
         self._update_bar()
         self._update_banner()
+        self.edited.emit()
 
     def _update_bar(self) -> None:
         name = str(self.path) if self.path is not None else tr("vfp.unsaved" if self.VFP else "ap.unsaved")

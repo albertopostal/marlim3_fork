@@ -13,6 +13,7 @@ import math
 import re
 from typing import Any
 
+from . import numbers
 from .i18n import tr
 
 _NUMBER = re.compile(r"^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?$")
@@ -56,7 +57,7 @@ def _parse_number(text: str, integer: bool) -> int | float:
     if not t:
         raise CellError(tr("edit.emptyNumber"))
     if not _NUMBER.match(t):
-        raise CellError(tr("edit.notNumber", text=text))
+        raise CellError(numbers.refusal(text))
     t = t.replace("d", "e").replace("D", "e")
     if integer or (re.fullmatch(r"[+-]?\d+", t) is not None):
         try:
