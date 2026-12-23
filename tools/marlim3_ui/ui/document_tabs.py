@@ -6,10 +6,11 @@ then the window opens the model in its place (``DocumentTabWidget.pendingShown``
 
 from __future__ import annotations
 
+from math import ceil
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, Signal
-from PySide6.QtGui import QIcon, QMouseEvent
+from PySide6.QtGui import QFont, QFontMetricsF, QIcon, QMouseEvent
 from PySide6.QtWidgets import QStackedWidget, QStyle, QStyleOptionTab, QTabBar, QTabWidget, QToolButton, QWidget
 
 from ..core.i18n import tr
@@ -17,12 +18,37 @@ from . import icons
 from .document_tab import DocumentTab
 
 SHORTEST = 2  # characters kept at each end of a shortened name
+MNEMONIC = Qt.TextFlag.TextShowMnemonic  # how Qt measures and draws a tab's text
 DETACH_DISTANCE = 40  # px the pointer must leave the tab bar vertically to tear a tab off
 
 
 def short_name(text: str) -> str:
     """A tab's name without the file's extension, which every model shares: what is left to shorten."""
     return Path(text).stem or text
+
+
+def _width(font: QFontMetricsF, text: str) -> int:
+    return ceil(font.size(MNEMONIC, text).width())
+
+
+def _shortened(font: QFontMetricsF, stem: str, room: int) -> str:
+    """``stem``, without its middle if it does not fit. Qt measures the ends apart, and the font's kerning can
+    make them wider together: then it is asked for a little less."""
+    for asked in range(room, 0, -1):
+        text = font.elidedText(stem, Qt.TextElideMode.ElideMiddle, asked, MNEMONIC.value)
+        if _width(font, text) <= room:
+            return text
+    return ""
+
+
+def _least_room(font: QFontMetricsF, stem: str) -> int:
+    """The narrowest room where ``stem`` still shows ``SHORTEST`` characters at each end."""
+    start, end, whole = stem[:SHORTEST], stem[-SHORTEST:], _width(font, stem)
+    for room in range(_width(font, f"{start}…{end}"), whole):
+        text = _shortened(font, stem, room)
+        if text.startswith(start) and text.endswith(end):
+            return room
+    return whole
 
 
 class DocumentTabBar(QTabBar):
@@ -58,22 +84,27 @@ class DocumentTabBar(QTabBar):
         btn.clicked.connect(lambda _c=False, b=btn: self._close_from(b))
         self.setTabButton(index, QTabBar.ButtonPosition.RightSide, btn)
 
+    def _drawn(self) -> QFontMetricsF:
+        """The measures of the font the names are drawn in: the theme's tabs are semi-bold, the bar's own font
+        (what Qt measures a shortened name with) is not, and a name that seems to fit would be cut."""
+        font = QFont(self.font())
+        font.setWeight(QFont.Weight.DemiBold)
+        return QFontMetricsF(font)
+
     def initStyleOption(self, option, index: int) -> None:  # noqa: N802 - Qt API
         """A name that does not fit loses its extension first, then its middle."""
         super().initStyleOption(option, index)
-        name = self.tabText(index)
-        if isinstance(option, QStyleOptionTab) and option.text != name:
-            room = self.style().subElementRect(QStyle.SubElement.SE_TabBarTabText, option, self).width()
-            option.text = self.fontMetrics().elidedText(short_name(name), Qt.TextElideMode.ElideMiddle, room,
-                                                        Qt.TextFlag.TextShowMnemonic.value)
+        if not isinstance(option, QStyleOptionTab):
+            return
+        name, drawn = self.tabText(index), self._drawn()
+        room = self.style().subElementRect(QStyle.SubElement.SE_TabBarTabText, option, self).width()
+        option.text = name if _width(drawn, name) <= room else _shortened(drawn, short_name(name), room)
 
     def minimumTabSizeHint(self, index: int) -> QSize:  # noqa: N802 - Qt API
         """The whole tab less what its name loses when shortened to its ends (Qt's own hint counts the extension
         among them, and leaves out part of the style sheet's padding)."""
-        hint, name = self.tabSizeHint(index), self.tabText(index)
-        stem, width = short_name(name), self.fontMetrics().horizontalAdvance
-        ends = min(width(f"{stem[:SHORTEST]}...{stem[-SHORTEST:]}"), width(name))
-        hint.setWidth(hint.width() - width(name) + ends)
+        hint, name, drawn = self.tabSizeHint(index), self.tabText(index), self._drawn()
+        hint.setWidth(hint.width() - _width(drawn, name) + _least_room(drawn, short_name(name)))
         return hint
 
     def _close_from(self, btn: QToolButton) -> None:

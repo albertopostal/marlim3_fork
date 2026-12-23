@@ -19,11 +19,13 @@ pytest.importorskip("pytestqt")
 pytest.importorskip("pyqtgraph")
 
 from PySide6.QtCore import QSettings, QStandardPaths, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QStyleOptionTab, QTabBar  # noqa: E402
+from PySide6.QtGui import QFont, QFontMetricsF  # noqa: E402
+from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionTab, QTabBar  # noqa: E402
 
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
 from marlim3_ui.core.i18n import tr  # noqa: E402
 from marlim3_ui.ui import theme  # noqa: E402
+from marlim3_ui.ui.document_tabs import DocumentTabBar  # noqa: E402
 from marlim3_ui.ui.main_window import MainWindow, windows  # noqa: E402
 from marlim3_ui.ui.services import Services, services  # noqa: E402
 
@@ -97,6 +99,35 @@ def test_a_tab_with_no_room_drops_the_extension_then_the_middle_of_the_name(wind
     assert shown(bar) == [f"{n[:2]}...{n[-2:]}" for n in names]
     window.show_page("simulation")
     assert shown(window.case_strip) == [f"{n[:2]}...{n[-2:]}" for n in names]
+
+
+def test_a_tab_never_shows_more_of_a_name_than_fits(qtbot):
+    """The theme draws the names semi-bold: measured in the bar's own font, one that seems to fit is cut."""
+    theme.apply(QApplication.instance(), theme.LIGHT)
+    bar = DocumentTabBar()
+    qtbot.addWidget(bar)
+    names = [*(f"model{i:02}.mr3" for i in range(1, 9)), "caso.mr3", "simulacao_base_01.mr3"]
+    for name in names:
+        bar.addTab(name)
+    bar.show()
+    font = QFont(bar.font())
+    font.setWeight(QFont.Weight.DemiBold)
+    drawn = QFontMetricsF(font)
+    seen = set()
+    for width in range(300, 2600, 11):  # by about a pixel a tab
+        bar.resize(width, 40)
+        QApplication.processEvents()
+        for i, name in enumerate(names):
+            option = QStyleOptionTab()
+            bar.initStyleOption(option, i)
+            room = bar.style().subElementRect(QStyle.SubElement.SE_TabBarTabText, option, bar).width()
+            text = drawn.size(Qt.TextFlag.TextShowMnemonic, option.text).width()
+            assert text <= room, f"{option.text}: {text} px in {room}"
+            if bar.tabRect(i).width() == bar.tabSizeHint(i).width():
+                assert option.text == name and room - text < 1  # the font is the theme's: the tab is as wide as it needs
+            seen.add(option.text.replace("…", "..."))
+    assert {"mo...01", "model01", "model01.mr3", "si...01", "caso", "caso.mr3"} <= seen
+    assert "ca...so" not in seen  # no shorter than the name
 
 
 def test_editing_shows_defaults_in_italic(window, tmp_path):
