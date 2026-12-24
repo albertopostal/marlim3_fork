@@ -25,7 +25,7 @@ from ...core.i18n import tr
 from ..services import services
 from ..widgets import PaneSplitter, Panel, remember_panes
 from .ap_file import APFilePage
-from .ap_page import VFP_FORMATS, SettingsForm, format_combo, shrinking, threads_spin
+from .ap_page import VFP_FORMATS, SettingsForm, format_combo, shrinking, threads, threads_spin
 from .ap_tables import SweepTable
 
 UNTIED = 10  # indexes offered while no model says how many items there are
@@ -68,7 +68,7 @@ class VFPOptions(SettingsForm):
         self.vfp.setCurrentIndex(max(0, self.vfp.findData(vfp)))
         bottom, outlet = ap.VFP_FILES.get(self.vfp.currentData(), ("", ""))
         self.files.setText(tr("vfp.files", bottom=bottom, outlet=outlet))
-        self.nthread.setValue(int(self.value(data, "nthread") or 1))
+        self.nthread.setValue(threads(self.value(data, "nthread")))
         lift = ap.lift_of(data)
         self.lift.setCurrentIndex(max(0, self.lift.findData(lift)))
         self._sources(self.liquid, "FonteLiquido", data)

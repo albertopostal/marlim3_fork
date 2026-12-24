@@ -36,6 +36,7 @@ ENGINE_DIRS: tuple[str, ...] = ("demos",)  # shipped beside the executable (core
 ENGINE_BUILD_ICONS = "tools/marlim3_desktop/assets/icons"  # the executable's icon (.ico, .icns), build only
 ENGINE_BINARY_DIR = "tools/marlim3"  # where an engine built in the repository is found (Preferências › Motores)
 SCHEMAS_DIR = "docs/schemas"
+ENGINE_LICENSE = "LICENSE.md"  # of the whole repository, build only
 
 
 def _schema_dirs() -> list[Path]:
@@ -94,6 +95,17 @@ def marlim3_tools_dir() -> Path | None:
         if (d / "_conversores" / "_conversor_marlim3_tplppl.py").is_file() and (d / "_output_headers.py").is_file():
             return d
     return None
+
+
+def project_license() -> Path:
+    """The repository's licence, which a portable build ships (``devtools/licenses.py``)."""
+    return REPO_ROOT / ENGINE_LICENSE
+
+
+def licenses_dir() -> Path | None:
+    """The licence texts of a portable build, beside the executable; None when running from source."""
+    folder = Path(sys.executable).resolve().parent / "licenses"
+    return folder if getattr(sys, "frozen", False) and folder.is_dir() else None
 
 
 def repo_demos_dir() -> Path:

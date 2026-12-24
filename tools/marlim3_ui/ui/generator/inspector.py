@@ -17,6 +17,7 @@ from ...core.i18n import tr
 from ...core.presentation import format_cell
 from .. import icons
 from ..live import Retranslatable
+from ..widgets import plain
 from .path_field import PathField
 
 SEQUENCE_FIELDS = ("start", "end", "count", "step")
@@ -34,7 +35,7 @@ class ColumnInspector(Retranslatable, QGroupBox):
         self.loading = False
         f = QVBoxLayout(self)
         row = QHBoxLayout()
-        self.path_label = QLabel()
+        self.path_label = plain(QLabel())
         row.addWidget(self.path_label)
         self.suggest = QStringListModel(self)
         self.path = PathField(self.suggest)  # the arrow lists every path; typing filters them in place
@@ -75,7 +76,7 @@ class ColumnInspector(Retranslatable, QGroupBox):
         mb.addWidget(self.match_list)
         mrow2 = QHBoxLayout()
         self.match_all = QPushButton(clicked=self._keep_all)
-        self.match_count = QLabel(objectName="muted")
+        self.match_count = plain(QLabel(objectName="muted"))
         mrow2.addWidget(self.match_all)
         mrow2.addWidget(self.match_count, 1)
         mb.addLayout(mrow2)

@@ -20,8 +20,9 @@ from ..app import preferences as pref
 from ..core import jsonpointer as jp
 from ..core.i18n import tr
 from ..core.jsondoc import Issue
-from . import controller as controller_mod
+from ..core.results_service import file_stamp
 from .overview.responsive import NARROW
+from .problems import problems, ready
 from .widgets import PaneSplitter, PanesButton, icon_button
 
 VIEWS = ("overview", "steady", "ducts", "table", "summary", "text", "sections", "fluids", "output", "transients")
@@ -332,6 +333,7 @@ class TabMessages(QObject):
         self.tab, self.docs, self.banner = tab, tab.docs, tab.banner
         self.docs.confirm = self.confirm
         self.docs.changed.connect(self.changed)
+        self.docs.checked.connect(self.check_shown)
         self.docs.error.connect(self.error)
         self.docs.fileError.connect(self.file_error)
         self.docs.notice.connect(self.notice)
@@ -341,6 +343,7 @@ class TabMessages(QObject):
         tab.runs.jobsChanged.connect(self.run_moved_on)
         tab.runs.statusChanged.connect(self.run_moved_on)
         self._ran: str | None = None  # the text of the model whose run failed
+        self._asking = False  # the question about a file changed on disk is open
 
     def confirm(self, title: str, text: str) -> bool:
         return QMessageBox.question(self.tab, title, text) == QMessageBox.StandardButton.Yes
@@ -395,14 +398,14 @@ class TabMessages(QObject):
 
     def check_shown(self) -> None:
         """The errors *Verificar erros* found are checked again: the message says the ones left."""
-        if self.banner.tells(CHECK):
+        if self.banner.tells(CHECK) and ready(self.docs):  # a large model: once checked
             self.show_errors(self.errors())
 
     # ---- Verificar erros
 
     def errors(self) -> list[Issue]:
         """What the interface finds wrong with the model, warnings apart."""
-        return [i for i in controller_mod.problems(self.docs) if i.severity == "error"]
+        return [i for i in problems(self.docs) if i.severity == "error"]
 
     def check(self) -> None:
         """Every check of the model again. What it finds takes the place of the message shown; when there is
@@ -421,7 +424,7 @@ class TabMessages(QObject):
             return
         for about in (EDIT, RUN, CHECK):
             self.banner.settle(about)
-        warnings = len(controller_mod.problems(self.docs))
+        warnings = len(problems(self.docs))
         text = tr("check.none", name=self.tab.title())
         if warnings:
             text += " " + tr("check.warnings", count=warnings)
@@ -513,6 +516,21 @@ class TabMessages(QObject):
         self.banner.show_message("warning", tr("run.recover.text", input=job.input, output=job.output), [btn], RECOVER)
 
     def external_change(self) -> None:
+        """Ask what to do with a file changed elsewhere, one question at a time: a change made while it is open
+        is asked about once it closes."""
+        if self._asking:
+            return
+        self._asking = True
+        try:
+            while self.docs.doc is not None and self.docs.doc.disk_changed():
+                seen = file_stamp(self.docs.doc.path)
+                self._ask_reload()
+                if self.docs.doc is None or file_stamp(self.docs.doc.path) == seen:
+                    return
+        finally:
+            self._asking = False
+
+    def _ask_reload(self) -> None:
         box = QMessageBox(self.tab)
         box.setIcon(QMessageBox.Icon.Warning)
         box.setWindowTitle(tr("dialog.external.title"))

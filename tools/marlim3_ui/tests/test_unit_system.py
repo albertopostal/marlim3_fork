@@ -116,7 +116,7 @@ def test_a_dataset_is_shown_in_the_units_chosen_with_its_names_saying_so():
     assert shown.rows[0][0] == 0 and shown.rows[0][1] == pytest.approx(14.2233, rel=1e-5)
     assert shown.rows[0][2] == pytest.approx(212)
     assert shown.metrics[0].unit == "(bbl)" and shown.metrics[0].value == pytest.approx(6.28981, rel=1e-5)
-    assert "Pressao (psi) C" in dat.to_csv(shown)
+    assert "Pressao (psi) C" in dat.csv_rows(shown)[0]
     assert ds.columns[1].name == "Pressao (kgf/cm2) C"  # the engine's dataset as it was
 
 

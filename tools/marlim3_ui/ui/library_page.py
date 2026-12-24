@@ -39,7 +39,7 @@ from . import icons
 from .charts import MultiAxisPlot, series_color
 from .live import Retranslatable, Themed, UnitAware
 from .theme import tokens
-from .widgets import PaneSplitter, Panel, icon_button
+from .widgets import PaneSplitter, Panel, icon_button, plain
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 TAB_ICONS = {"temperature": "thermometer", "velocity": "waves", "hydrate": "snowflake"}
@@ -75,6 +75,7 @@ class ProfileTable(Themed, UnitAware, QTableWidget):
         super().__init__(0, 2, parent)
         self.units = units
         self.system = us.current()  # the units the cells were written in
+        self._kept: list[tuple[str, str]] = []  # the rows as opened or saved
         self.verticalHeader().setDefaultSectionSize(26)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -84,6 +85,15 @@ class ProfileTable(Themed, UnitAware, QTableWidget):
     def set_points(self, ys: list[float], values: list[float]) -> None:
         self.system = us.current()
         self._fill([(self._shown(y, 0), self._shown(v, 1)) for y, v in zip(ys, values)])
+        self.settle()
+
+    def settle(self) -> None:
+        """The rows are the profile's as opened or saved: ``changed`` counts from here."""
+        self._kept = self._rows()
+
+    @property
+    def changed(self) -> bool:
+        return self._rows() != self._kept
 
     def _fill(self, rows: list[tuple[str, str]]) -> None:
         self.blockSignals(True)
@@ -104,10 +114,13 @@ class ProfileTable(Themed, UnitAware, QTableWidget):
 
     def apply_units(self) -> None:
         """The same points in the units now shown; what is no number stays as typed."""
+        changed = self.changed
         rows = [tuple((self._engine(text, c), text) for c, text in enumerate(row)) for row in self._rows()]
         self.system = us.current()
         self._fill([(self._shown(a, 0) if a is not None else x, self._shown(b, 1) if b is not None else y)
                     for (a, x), (b, y) in rows])
+        if not changed:
+            self.settle()
 
     def apply_theme(self) -> None:
         self.blockSignals(True)
@@ -235,6 +248,8 @@ class ProfileEditor(Retranslatable, UnitAware, Panel):
     def __init__(self, kind: str, page, parent: QWidget | None = None):
         super().__init__(tr("lib.profile"), parent)
         self.kind, self.page = kind, page
+        self.opened: Path | None = None  # the profile edited, when it is one of the list
+        self._kept_name = ""
         self.list_panel = Panel(tr("lib.saved.list"))
         self.saved = QListWidget()
         self.saved.itemClicked.connect(self._open)
@@ -294,20 +309,60 @@ class ProfileEditor(Retranslatable, UnitAware, Panel):
                 self.saved.setCurrentItem(item)
         self.delete_btn.setEnabled(self.saved.currentItem() is not None)
 
+    @property
+    def changed(self) -> bool:
+        return self.table.changed or self.name.text() != self._kept_name
+
+    def settle(self) -> None:
+        """What is typed counts as kept."""
+        self._kept_name = self.name.text()
+        self.table.settle()
+
+    def may_go(self, closing: bool = False) -> bool:
+        """True when the profile typed may go: saved, or discarded by the user. ``closing``: the window closes
+        (Save offered); else another profile takes its place."""
+        if not self.changed:
+            return True
+        buttons = QMessageBox.StandardButton
+        name = self.name.text().strip() or tr("lib.unnamed")
+        choices = buttons.Discard | buttons.Cancel | (buttons.Save if closing else buttons.NoButton)
+        answer = QMessageBox.question(self, tr("dialog.unsaved.title"),
+                                      tr("lib.unsavedClose" if closing else "lib.unsaved", name=name), choices)
+        if answer == buttons.Save:
+            return self.save() is not None
+        return answer == buttons.Discard
+
+    def _select_opened(self) -> None:
+        """The list back on the profile being edited."""
+        found = [item for i in range(self.saved.count())
+                 if (item := self.saved.item(i)) is not None and Path(item.data(PATH_ROLE)) == self.opened]
+        if found:
+            self.saved.setCurrentItem(found[0])
+        else:
+            self.saved.setCurrentRow(-1)
+        self.delete_btn.setEnabled(bool(found))
+
     def _open(self, item: QListWidgetItem) -> None:
+        if not self.may_go():
+            self._select_opened()
+            return
         try:
             p = lib.load_profile(Path(item.data(PATH_ROLE)))
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, tr("lib.profile"), tr("lib.err.read", error=e))
             return
         self.saved.setCurrentItem(item)
+        self.opened, self._kept_name = Path(item.data(PATH_ROLE)), p.name
         self.name.setText(p.name)
         self.table.set_points(p.y, p.values)
         self.delete_btn.setEnabled(True)
 
     def new(self) -> None:
+        if not self.may_go():
+            return
         self.saved.clearSelection()
         self.saved.setCurrentItem(None)
+        self.opened, self._kept_name = None, ""
         self.name.clear()
         self.table.set_points([], [])
         self.delete_btn.setEnabled(False)
@@ -331,8 +386,7 @@ class ProfileEditor(Retranslatable, UnitAware, Panel):
             QMessageBox.information(self, tr("lib.save"), tr("lib.err.empty"))
             return None
         target = lib.kind_folder(self.page.library(), self.kind) / f"{lib.safe_name(p.name)}.json"
-        current = self.saved.currentItem()
-        if target.exists() and (current is None or Path(current.data(PATH_ROLE)) != target):
+        if target.exists() and self.opened != target:
             if QMessageBox.question(self, tr("lib.save"), tr("lib.overwrite", name=target.stem)) \
                     != QMessageBox.StandardButton.Yes:
                 return None
@@ -341,6 +395,8 @@ class ProfileEditor(Retranslatable, UnitAware, Panel):
         except OSError as e:
             QMessageBox.warning(self, tr("lib.save"), tr("lib.err.write", error=e))
             return None
+        self.opened = path
+        self.settle()
         self.list_saved(path)
         self.page.notify(tr("lib.saved", path=path))
         return path
@@ -392,7 +448,7 @@ class ProfileTab(Retranslatable, QWidget):
         self.chart = Panel(tr("lib.chart"))
         self.reference = QComboBox()
         self.reference.activated.connect(lambda _i: self.redraw())
-        self.reference_label, self.status = QLabel(), QLabel(objectName="muted", wordWrap=True)
+        self.reference_label, self.status = QLabel(), plain(QLabel(objectName="muted", wordWrap=True))
         ref_row = QHBoxLayout()
         ref_row.setContentsMargins(12, 4, 12, 0)
         ref_row.addWidget(self.reference_label)
@@ -553,7 +609,7 @@ class HydrateTab(Retranslatable, Themed, QWidget):
         self.editor = ProfileEditor("hydrate", page)
         self.plot = MultiAxisPlot(export_name="curva-hidrato")
         self.chart = Panel(tr("lib.chart"))
-        self.status = QLabel(objectName="muted", wordWrap=True)
+        self.status = plain(QLabel(objectName="muted", wordWrap=True))
         self.chart.body_layout.addWidget(self.plot, 1)
         sl = QVBoxLayout()
         sl.setContentsMargins(12, 4, 12, 8)
@@ -603,11 +659,11 @@ class LibraryPage(Retranslatable, QWidget):
         super().__init__(parent)
         self.docs, self.window_ = docs, window
         self.prefs = getattr(window, "prefs", None)
-        self.folder_label = QLabel(objectName="muted")
+        self.folder_label = plain(QLabel(objectName="muted"))
         self.folder_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.change_btn = QPushButton()
         self.change_btn.clicked.connect(self.choose_library)
-        self.open_btn = icon_button("folder", tr("lib.folder.open"))
+        self.open_btn = icon_button("folder", key="lib.folder.open")
         self.open_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.library()))))
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
@@ -637,6 +693,15 @@ class LibraryPage(Retranslatable, QWidget):
 
     def show_tab(self, kind: str) -> None:
         self.tabs.setCurrentWidget(self.profiles[kind])
+
+    def maybe_close(self) -> bool:
+        """True when the profiles being typed may go: saved, discarded, or without changes."""
+        for kind, tab in self.profiles.items():
+            if tab.editor.changed:
+                self.show_tab(kind)
+                if not tab.editor.may_go(closing=True):
+                    return False
+        return True
 
     def tab_title(self, kind: str) -> str:
         return self.tabs.tabText(self.tabs.indexOf(self.profiles[kind]))
@@ -703,7 +768,6 @@ class LibraryPage(Retranslatable, QWidget):
     def retranslate(self) -> None:
         self.folder_title.setText(tr("lib.folder"))
         self.change_btn.setText(tr("lib.folder.change"))
-        self.open_btn.setToolTip(tr("lib.folder.open"))
         for i, kind in enumerate(self.profiles):
             self.tabs.setTabText(i, tr(f"lib.tab.{kind}"))
 

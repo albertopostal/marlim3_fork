@@ -15,6 +15,7 @@ from ...core import ambient, geometry, summary
 from ...core.i18n import tr
 from ..charts import MultiAxisPlot, series_color
 from ..overview.xy_view import XYOptions, XYPanel, trend_marks_icon
+from ..controller import line as line_of
 from ..plotting import save_image_dialog, submenu
 from ..components.icon_label import IconLabel
 from ..components.multi_select import MultiSelect
@@ -99,11 +100,10 @@ class AmbientChart(Retranslatable, LazyRefresh, Panel):
         self.plot.reset(tr("xy.axis.md"), "m")
         self.note.setText("")
         c = self.controller
-        value = c.value if c.has_document and c.doc.visual_ok else None
+        value = c.model if c.has_document and c.doc.visual_ok else None  # its keys are Portuguese in any model
         if not isinstance(value, dict):
             return
-        prod = geometry.build_line(value, geometry.PRODUCTION)
-        serv = geometry.build_line(value, geometry.SERVICE)
+        prod, serv = line_of(c, geometry.PRODUCTION), line_of(c, geometry.SERVICE)
         wells = summary.wells(value, prod, serv)
         self.serv_cb.setEnabled(serv.usable)
         self.well_cb.setEnabled(any(wells))

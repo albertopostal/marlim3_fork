@@ -23,7 +23,7 @@ from marlim3_ui.app import preferences as pref  # noqa: E402
 from marlim3_ui.app import saved_data  # noqa: E402
 from marlim3_ui.app.context import AppContext, context, install  # noqa: E402
 from marlim3_ui.core.jobs import Job  # noqa: E402
-from marlim3_ui.ui import controller as controller_mod  # noqa: E402
+from marlim3_ui.ui import problems as problems_mod  # noqa: E402
 from marlim3_ui.ui.main_window import MainWindow, windows  # noqa: E402
 from marlim3_ui.ui.saved_data_card import SavedDataCard  # noqa: E402
 from marlim3_ui.ui.services import Services, services  # noqa: E402
@@ -139,12 +139,12 @@ def test_value_and_schema_check_are_kept_per_parse(window, model, monkeypatch):
     calls = []
     real = ctl.schema.validate
     monkeypatch.setattr(ctl.schema, "validate", lambda v: calls.append(1) or real(v))
-    first = controller_mod.schema_issues(ctl)  # already checked when the tab opened (Problemas)
-    assert controller_mod.schema_issues(window.docs) is first and not calls  # the active one shares it
+    first = problems_mod.schema_issues(ctl)  # already checked when the tab opened (Problemas)
+    assert problems_mod.schema_issues(window.docs) is first and not calls  # the active one shares it
     value = json.loads(ctl.doc.text)
     value["configuracaoInicial"]["descricao"] = "outra"
     ctl.set_document_text(json.dumps(value, indent=2))
-    controller_mod.schema_issues(ctl)
+    problems_mod.schema_issues(ctl)
     assert len(calls) == 1  # a new parse is checked again, once
 
 

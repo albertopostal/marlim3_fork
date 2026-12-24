@@ -57,6 +57,7 @@ class IconLabel(QWidget):
         lay.setSpacing(6)
         self.icon_view = IconView(size=16)
         self.label = QLabel()
+        self.label.setTextFormat(Qt.TextFormat.PlainText)  # texts of files too: never read as HTML
         self.label.setWordWrap(wrap)
         self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.label.setSizePolicy(QSizePolicy.Policy.Preferred if not wrap else QSizePolicy.Policy.Expanding,

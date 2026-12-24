@@ -7,9 +7,11 @@ name: Desktop UI portable
 # WINDOWS_CERT_PASSWORD); without them it is unsigned (Windows SmartScreen asks once: More info, Run anyway) and the
 # run says so.
 # The interface is its own uv project (tools/marlim3_ui/pyproject.toml, which holds its version) and is
-# released under ui-v<version> tags, which build it; so do pull requests that change its packaging, and manual
-# runs (any branch, one or both platforms). No schedule and nothing on engine changes: the engine files it ships
+# released under ui-v<version> tags, which build it and put both archives in a GitHub release (the one that the
+# interface's update check looks for, core/updates.py); pull requests that change its packaging and manual runs (any
+# branch, one or both platforms) only build it. No schedule and nothing on engine changes: the engine files it ships
 # (tools/marlim3_ui/resources.py) are checked by ui.yml.
+# Actions are pinned by commit (a tag can be moved by its owner); the version is in the comment beside it.
 
 on:
   pull_request:  # only a change to how the interface is packaged; the engine files it ships are checked by ui.yml
@@ -57,15 +59,15 @@ jobs:
         working-directory: tools/marlim3_ui
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
         with:
           python-version: "3.12"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v7.0.0
+        uses: astral-sh/setup-uv@eb1897b8dc4b5d5bfe39a428a8f2304605e0983c  # v7.0.0
         with:
           version: "0.13.1"
           enable-cache: true
@@ -141,7 +143,7 @@ jobs:
         run: Remove-Item -ErrorAction SilentlyContinue "$env:RUNNER_TEMP\cert.pfx"
 
       - name: Upload portable zip
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6
         with:
           name: Marlim3-UI-windows-portable
           path: tools/marlim3_ui/dist/Marlim3-UI-*-windows-portable.zip
@@ -159,15 +161,15 @@ jobs:
         working-directory: tools/marlim3_ui
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
         with:
           python-version: "3.12"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v7.0.0
+        uses: astral-sh/setup-uv@eb1897b8dc4b5d5bfe39a428a8f2304605e0983c  # v7.0.0
         with:
           version: "0.13.1"
           enable-cache: true
@@ -220,10 +222,45 @@ jobs:
           du -h "$archive"
 
       - name: Upload portable archive
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6
         with:
           name: Marlim3-UI-linux-portable
           path: tools/marlim3_ui/dist/Marlim3-UI-*-linux-x86_64-portable.tar.gz
           retention-days: 30
           if-no-files-found: error
           compression-level: 0  # already compressed
+
+  release:
+    name: Release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [portable, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download both archives
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7
+        with:
+          pattern: Marlim3-UI-*-portable
+          merge-multiple: true
+          path: archives
+
+      # Never "Latest": that one is the engine's, released from the same repository.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        working-directory: archives
+        run: |
+          ls Marlim3-UI-*-windows-portable.zip Marlim3-UI-*-linux-x86_64-portable.tar.gz
+          sha256sum Marlim3-UI-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" --clobber Marlim3-UI-* SHA256SUMS.txt
+          else
+            gh release create "$TAG" --verify-tag --latest=false --title "Marlim 3 UI ${TAG#ui-v}" \
+              --notes "Portable builds of the desktop interface: unpack and run, nothing is installed. The simulation engine is not included." \
+              Marlim3-UI-* SHA256SUMS.txt
+          fi

@@ -11,6 +11,7 @@ from typing import Any
 from collections.abc import Callable, Iterator
 
 from .. import jsonpointer as jp
+from ..i18n import tr
 from ..presentation import format_cell
 from .config import (
     MODES, PREVIEW_PAGE, SEQUENCE_LIMIT, StudyConfig, StudyError, _MAX_SAFE, _assign, _json_issue, category,
@@ -24,13 +25,13 @@ from .naming import NameRegistry, format_name, key_name, validate_template
 
 def build_blocks(config: StudyConfig) -> list[list[int]]:
     if config.mode not in MODES:
-        raise StudyError("Modo de estudo desconhecido.")
+        raise StudyError(tr("study.err.mode"))
     if not config.columns:
-        raise StudyError("Adicione ao menos uma chave.")
+        raise StudyError(tr("study.err.noKeys"))
     blocks: list[list[int]] = []
     for i, c in enumerate(config.columns):
         if not c.values:
-            raise StudyError(f"Coluna {i + 1}: sem valores.")
+            raise StudyError(tr("study.err.noValues", n=i + 1))
         grouped = i > 0 and (config.mode == "grouped" or (config.mode == "mixed" and c.relation == "grouped"))
         if grouped:
             blocks[-1].append(i)
@@ -40,7 +41,7 @@ def build_blocks(config: StudyConfig) -> list[list[int]]:
         sizes = {len(config.columns[i].values) for i in b}
         if len(sizes) > 1:
             names = ", ".join(str(i + 1) for i in b)
-            raise StudyError(f"Colunas agrupadas ({names}) com quantidades diferentes de valores.")
+            raise StudyError(tr("study.err.groupSizes", names=names))
     return blocks
 
 
@@ -75,7 +76,7 @@ def parse_number(text: str | float | int | None) -> float | None:
     if not t:
         return None
     if not re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", t):
-        raise StudyError(f"número inválido: {text}")
+        raise StudyError(tr("study.err.number", text=text))
     return float(t)
 
 
@@ -99,51 +100,51 @@ def as_number(v: float) -> int | float:
 def solve_sequence(start: Any = None, end: Any = None, count: Any = None,
                    step: Any = None) -> tuple[list[int | float], str, float]:
     """Compute the missing one of start/end/count/step; returns (values, computed field, computed value)."""
-    labels = {"start": "Inicial", "end": "Final", "count": "Quantidade", "step": "Passo"}
+    labels = {k: tr(f"gen.seq.{k}") for k in ("start", "end", "count", "step")}
     given: dict[str, float] = {}
     for name, raw in (("start", start), ("end", end), ("count", count), ("step", step)):
         try:
             v = parse_number(raw)
         except StudyError:
-            raise StudyError(f"{labels[name]}: número inválido.") from None
+            raise StudyError(tr("study.err.seqNumber", field=labels[name])) from None
         if v is None:
             continue
         if not math.isfinite(v):
-            raise StudyError(f"{labels[name]}: número não finito.")
+            raise StudyError(tr("study.err.seqFinite", field=labels[name]))
         if v == int(v) and abs(v) > _MAX_SAFE:
-            raise StudyError(f"{labels[name]}: inteiro fora da faixa segura.")
+            raise StudyError(tr("study.err.seqUnsafe", field=labels[name]))
         given[name] = v
     missing = [f for f in ("start", "end", "count", "step") if f not in given]
     if len(missing) != 1:
-        raise StudyError("Informe exatamente 3 dos 4 campos (Inicial, Final, Quantidade, Passo).")
+        raise StudyError(tr("study.err.seqThree"))
     fld = missing[0]
     if "count" in given:
         if given["count"] != int(given["count"]):
-            raise StudyError("Quantidade deve ser inteira.")
+            raise StudyError(tr("study.err.seqWhole"))
         if not 1 <= given["count"] <= SEQUENCE_LIMIT:
-            raise StudyError(f"Quantidade deve estar entre 1 e {SEQUENCE_LIMIT}.")
+            raise StudyError(tr("study.err.seqRange", limit=SEQUENCE_LIMIT))
     # the missing field is NaN until its branch below computes it
     s, e, n, st = (given.get(k, math.nan) for k in ("start", "end", "count", "step"))
     if fld == "count":
         if st == 0:
-            raise StudyError("Passo zero não permite calcular a quantidade.")
+            raise StudyError(tr("study.err.seqZero"))
         intervals = (e - s) / st
         if not math.isfinite(intervals):
-            raise StudyError("Passo pequeno demais para distinguir os valores.")
+            raise StudyError(tr("study.err.seqTiny"))
         r = round(intervals)
         if intervals < 0 and r != 0:
-            raise StudyError("Direção incoerente: o sinal do passo não leva do inicial ao final.")
+            raise StudyError(tr("study.err.seqSign"))
         if abs(intervals - r) > 1e-9 * max(1, abs(intervals)):
-            raise StudyError("O passo não alcança exatamente o valor final.")
+            raise StudyError(tr("study.err.seqMiss"))
         if r + 1 > SEQUENCE_LIMIT:
-            raise StudyError(f"A sequência teria mais de {SEQUENCE_LIMIT} valores.")
+            raise StudyError(tr("study.err.seqLong", limit=SEQUENCE_LIMIT))
         n = r + 1
         computed = float(n)
     elif fld == "step":
         n = int(n)
         if n == 1:
             if s != e:
-                raise StudyError("Com um único valor, Inicial e Final devem ser iguais.")
+                raise StudyError(tr("study.err.seqOne"))
             st = 0.0
         else:
             st = (e - s) / (n - 1)
@@ -167,11 +168,11 @@ def solve_sequence(start: Any = None, end: Any = None, count: Any = None,
         else:
             v = _clean(s + i * st, max(scale, abs(i * st)))
         if not math.isfinite(v):
-            raise StudyError("A sequência produz números não finitos.")
+            raise StudyError(tr("study.err.seqInfinite"))
         if v == int(v) and abs(v) > _MAX_SAFE:
-            raise StudyError("A sequência produz inteiros fora da faixa segura.")
+            raise StudyError(tr("study.err.seqBig"))
         if i > 0 and st != 0 and (v == values[-1] or (v - values[-1]) * st < 0):
-            raise StudyError("Passo pequeno demais para distinguir os valores.")
+            raise StudyError(tr("study.err.seqTiny"))
         values.append(v)
     return [as_number(v) for v in values], fld, computed
 
@@ -185,12 +186,12 @@ def find_matches(base: Any, key_filter: str, value_json: str | Any,
     ``read(pointer, value)``: the value as the user reads it (in the units shown), what the JSON is compared with."""
     flt = (key_filter or "").strip().lower()
     if not flt:
-        raise StudyError("Informe parte do nome da chave a pesquisar.")
+        raise StudyError(tr("study.err.matchKey"))
     if isinstance(value_json, str):
         try:
             value = json.loads(value_json)
         except ValueError:
-            raise StudyError("Valor a localizar deve ser JSON válido (texto entre aspas).") from None
+            raise StudyError(tr("study.err.matchValue")) from None
     else:
         value = value_json
     out: list[str] = []
@@ -216,27 +217,26 @@ def check_targets(config: StudyConfig, base: Any) -> list[list[str]]:
     for i, c in enumerate(config.columns, 1):
         if c.match is not None:
             if not c.targets:
-                raise StudyError(f"Coluna {i}: nenhum alvo selecionado para {c.match.key} = {json.dumps(c.match.value)}.")
+                raise StudyError(tr("study.err.noTarget", n=i, key=c.match.key, value=json.dumps(c.match.value)))
             for t in c.targets:
                 ok, v = lookup(base, t)
                 if not ok or not deep_equal(v, c.match.value):
-                    raise StudyError(f"Coluna {i}: o alvo {t} não tem mais o valor procurado no caso base.")
+                    raise StudyError(tr("study.err.targetChanged", n=i, target=t))
         targets = c.effective_targets()
         if not targets:
-            raise StudyError(f"Coluna {i}: informe o caminho da chave.")
+            raise StudyError(tr("study.err.noPath", n=i))
         for t in targets:
             if t == "":
-                raise StudyError(f"Coluna {i}: a raiz não pode ser alterada.")
+                raise StudyError(tr("study.err.root", n=i))
             ok, current = lookup(base, t)
             if not ok:
                 ok_parent, parent = lookup(base, jp.parent(t) or "")
                 if not ok_parent or not isinstance(parent, dict):
-                    raise StudyError(f"Coluna {i}: caminho inexistente no caso base: {t}.")
+                    raise StudyError(tr("study.err.missingPath", n=i, target=t))
                 continue
             for v in c.values:
                 if category(v) != category(current) and current is not None:
-                    raise StudyError(
-                        f"Coluna {i}: valor {format_cell(v)!s} incompatível com {t} ({category(current)}).")
+                    raise StudyError(tr("study.err.valueKind", n=i, value=format_cell(v), target=t, kind=category(current)))
         resolved.append(targets)
     flat = [(i, t) for i, ts in enumerate(resolved) for t in ts]
     for a in range(len(flat)):
@@ -245,7 +245,7 @@ def check_targets(config: StudyConfig, base: Any) -> list[list[str]]:
             if ta == tb or jp.is_ancestor(ta, tb) or jp.is_ancestor(tb, ta):
                 if ia == ib and ta == tb:
                     continue
-                raise StudyError(f"Alvos sobrepostos entre as colunas {ia + 1} e {ib + 1}: {ta} e {tb}.")
+                raise StudyError(tr("study.err.overlap", first=ia + 1, second=ib + 1, a=ta, b=tb))
     return resolved
 
 
@@ -304,10 +304,10 @@ class StudyPlan:
 def plan(config: StudyConfig, base: Any, base_name: str) -> StudyPlan:
     """Single planning function shared by preview and generation."""
     if not isinstance(base, dict):
-        raise StudyError("O caso base precisa ser um objeto JSON válido.")
+        raise StudyError(tr("study.err.base"))
     issue = _json_issue(base)
     if issue:
-        raise StudyError(f"Caso base: {issue}.")
+        raise StudyError(tr("study.err.baseIssue", issue=issue))
     blocks = build_blocks(config)
     targets = check_targets(config, base)
     tokens = validate_template(config.nameTemplate, len(config.columns))

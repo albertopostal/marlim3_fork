@@ -33,7 +33,7 @@ from ...core.i18n import tr
 from ...core.steady import set_changes
 from ..components.search_field import SearchField
 from ..components.segmented import SegmentedControl
-from ..widgets import LazyRefresh, Panel, PaneSplitter
+from ..widgets import LazyRefresh, Panel, PaneSplitter, plain_tip
 from .steady_view import model_of, typed_number, write
 
 KEY_ROLE = Qt.ItemDataRole.UserRole
@@ -301,7 +301,13 @@ class ProfilesPane(Retranslatable, UnitAware, Panel):
         return out.profile_times(self.plan.plan(), final) if final is not None else []
 
     def preview_times(self) -> None:
-        times = self.times()
+        try:
+            times = self.times()
+        except out.TooManyInstants as e:
+            self.preview.setText(tr("out.profiles.tooMany", count=f"{e.count:,}".replace(",", " "),
+                                    limit=f"{out.MAX_INSTANTS:,}".replace(",", " ")))
+            self.generate_btn.setEnabled(False)
+            return
         if not times:
             self.preview.setText(tr("out.profiles.noFinal"))
         else:
@@ -314,7 +320,10 @@ class ProfilesPane(Retranslatable, UnitAware, Panel):
 
     def generate(self) -> bool:
         model = model_of(self.docs)
-        times = self.times()
+        try:
+            times = self.times()
+        except out.TooManyInstants:  # ``preview_times`` says so
+            return False
         which = [w for w, box in (("production", self.to_prod), ("service", self.to_serv))
                  if box.isChecked() and box.isEnabled()]
         if model is None or not times or not which:
@@ -415,7 +424,7 @@ class TrendsPane(Retranslatable, UnitAware, Panel):
                 item = QTableWidgetItem(text)
                 if c == 4:
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                    item.setToolTip(", ".join(p.variables))
+                    item.setToolTip(plain_tip(", ".join(p.variables)))
                 if c in (2, 3, 4):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(r, c, item)

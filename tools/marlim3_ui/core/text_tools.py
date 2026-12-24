@@ -2,6 +2,29 @@
 
 from __future__ import annotations
 
+import bisect
+import re
+
+_WIDE = re.compile("[\U00010000-\U0010ffff]")
+
+
+class Positions:
+    """Offsets of ``text`` against the positions of a Qt editor that shows it: Python counts a character such as
+    an emoji once, Qt counts its two UTF-16 units."""
+
+    def __init__(self, text: str):
+        self.wide = [] if text.isascii() else [m.start() for m in _WIDE.finditer(text)]
+        self._shown = [offset + n for n, offset in enumerate(self.wide)]
+
+    def shown(self, offset: int) -> int:
+        """The editor's position of ``offset``."""
+        return offset + bisect.bisect_left(self.wide, offset)
+
+    def offset(self, position: int) -> int:
+        """The offset at the editor's ``position``."""
+        return position - bisect.bisect_left(self._shown, position)
+
+
 OPEN = {"{": "}", "[": "]"}
 CLOSE = {"}": "{", "]": "["}
 
@@ -73,8 +96,8 @@ def find_all(text: str, query: str, case: bool = False) -> list[int]:
     if not query:
         return []
     hay, needle = (text, query) if case else (text.casefold(), query.casefold())
-    if len(hay) != len(text):  # casefold changed the length (ß → ss): search as typed instead
-        hay, needle = text.lower(), query.lower()
+    if len(hay) != len(text) or len(needle) != len(query):  # casefold changed the length (ß → ss)
+        return [m.start() for m in re.finditer(re.escape(query), text, re.IGNORECASE)]
     out, i = [], hay.find(needle)
     while i >= 0:
         out.append(i)

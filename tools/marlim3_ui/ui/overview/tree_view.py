@@ -8,7 +8,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTreeView, QVBoxLayout, QWidget
 
-from ..live import Retranslatable
+from ..live import Retranslatable, say
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
 from ...core.jsondoc import Node
@@ -178,12 +178,12 @@ class TreePanel(Retranslatable, Panel):
         self._expanded: set[str] = set()
         self._syncing = False
 
-        self.root_btn = ghost_button("/", tr("tree.root"))
+        self.root_btn = say(ghost_button("/"), setToolTip="tree.rootTip", setAccessibleName="tree.root")
         self.root_btn.clicked.connect(lambda: controller.select("", reveal=False))
         # right click: the root's menu (add from the schema at the root, add a key, paste), as on the tree
         self.root_btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.root_btn.customContextMenuRequested.connect(self._root_menu)
-        self.collapse_btn = icon_button("collapse-all", tr("tree.collapseAll"))
+        self.collapse_btn = icon_button("collapse-all", key="tree.collapseAll")
         self.collapse_btn.clicked.connect(self.collapse_all)
         self.add_action(self.root_btn)
         self.add_action(self.collapse_btn)
@@ -206,7 +206,7 @@ class TreePanel(Retranslatable, Panel):
         self.view.header().setStretchLastSection(True)
         self.view.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         self.view.header().resizeSection(0, 170)
-        self.view.setAccessibleName(tr("tree.title"))
+        say(self.view, setAccessibleName="tree.title")
         self.view.expanded.connect(lambda i: self._expanded.add(i.data(POINTER_ROLE)))
         self.view.collapsed.connect(lambda i: self._expanded.discard(i.data(POINTER_ROLE)))
         self.view.selectionModel().currentChanged.connect(self._on_current)
@@ -226,9 +226,6 @@ class TreePanel(Retranslatable, Panel):
     def retranslate(self) -> None:
         self.set_title(tr("tree.title"))
         self.filter.set_placeholder(tr("tree.filter"))
-        self.root_btn.setToolTip(tr("tree.rootTip"))
-        self.collapse_btn.setToolTip(tr("tree.collapseAll"))
-        self.collapse_btn.setAccessibleName(tr("tree.collapseAll"))
 
     # ---- model refresh
 

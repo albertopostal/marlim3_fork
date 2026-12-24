@@ -27,6 +27,16 @@ def _compact(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+def file_size(size: float) -> str:
+    """``size`` bytes for reading: ``9 KB``, ``1.4 GB``."""
+    size, unit = size / 1000, "KB"
+    for larger in ("MB", "GB", "TB"):
+        if size < 1000:
+            break
+        size, unit = size / 1000, larger
+    return f"{size:.0f} {unit}" if size >= 10 or unit == "KB" else f"{size:.1f} {unit}"
+
+
 def format_number(value: int | float) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"

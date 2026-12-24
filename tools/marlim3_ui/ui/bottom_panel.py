@@ -26,7 +26,7 @@ from .simulation.log_view import LogView, open_at
 from ..app.services import services
 from ..app.viewmodels.simulation import SimulationViewModel
 from .table_tools import TableTools
-from .widgets import ElidedLabel, connect_while, icon_button
+from .widgets import ElidedLabel, connect_while, icon_button, plain_tip
 
 LOG_TAIL = 64 * 1024
 JOB_ROLE = Qt.ItemDataRole.UserRole
@@ -70,8 +70,8 @@ class JobsList(QTreeWidget):
                                     (job.startedAt or "").replace("T", " ")[:19], job.output])
             item.setIcon(0, icons.icon(name, role))
             item.setData(0, JOB_ROLE, job.id)
-            item.setToolTip(1, job.input)
-            item.setToolTip(4, job.output)
+            item.setToolTip(1, plain_tip(job.input))
+            item.setToolTip(4, plain_tip(job.output))
             self.addTopLevelItem(item)
             if job.id == current:
                 self.setCurrentItem(item)
@@ -147,7 +147,7 @@ class LogTail(QWidget):
         files = SimulationViewModel.log_files(job) if job is not None else []
         text = f"{Path(job.input).name} · {files[0] if files else tr('logs.none')}" if job else tr("logs.noJobs")
         self.label.setText(text)
-        self.label.setToolTip(text)
+        self.label.setToolTip(plain_tip(text))
         self.view.show_file(files[0] if files else None)
 
     def _locate(self, pointer: str, line: int) -> None:
@@ -199,6 +199,7 @@ class BottomPanel(Retranslatable, QFrame):
         self.tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
         lay.addWidget(self.tabs)
         window.docs.changed.connect(self.update_counts)
+        window.docs.checked.connect(self.update_counts)
         window.docs.pathChanged.connect(self.update_counts)
         self.retranslate()
 

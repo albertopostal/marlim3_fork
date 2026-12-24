@@ -38,7 +38,7 @@ from . import jsonpointer as jp
 from . import schema as schema_mod
 from . import translation
 from .editing import Editor
-from .jsondoc import Document
+from .jsondoc import Document, write_atomic
 from .model import config, finite, is_obj
 
 FORMAT = "marlim3-profile"
@@ -127,7 +127,7 @@ def save_profile(library: Path, profile: Profile) -> Path:
     pts = [(float(y), float(v)) for y, v in zip(profile.y, profile.values) if finite(y) and finite(v)]  # as typed
     data = {"format": FORMAT, "kind": profile.kind, "name": profile.name.strip() or path.stem,
             "unit": KINDS[profile.kind].unit, "y": [p[0] for p in pts], "values": [p[1] for p in pts]}
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_atomic(path, (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
     return path
 
 
@@ -140,7 +140,8 @@ def load_profile(path: Path) -> Profile:
         raise ValueError(f"not a profile: {path}")
     raw_name = data.get("name")
     name = raw_name if isinstance(raw_name, str) else Path(path).stem
-    return Profile(data["kind"], name, [float(v) for v in ys if finite(v)], [float(v) for v in vs if finite(v)])
+    pairs = [(float(y), float(v)) for y, v in zip(ys, vs) if finite(y) and finite(v)]  # a hole takes its pair along
+    return Profile(data["kind"], name, [y for y, _v in pairs], [v for _y, v in pairs])
 
 
 # ---- geometry

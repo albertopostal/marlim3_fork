@@ -230,6 +230,36 @@ def paste_columns(view, width: int) -> list[int] | None:
 
 def selection_tsv(view, with_headers: bool = False) -> str:
     """Selected cells as TSV (rows in screen order, visible columns only)."""
+    return _tree_tsv(view, with_headers) if isinstance(view, QTreeView) else _table_tsv(view, with_headers)
+
+
+def _table_tsv(view, with_headers: bool) -> str:
+    """From the blocks selected, not cell by cell: thousands of rows are copied at once."""
+    sm, model = view.selectionModel(), view.model()
+    current = view.currentIndex()
+    blocks = [(r.top(), r.bottom(), r.left(), r.right()) for r in sm.selection()] if sm is not None else []
+    if not blocks and current.isValid():
+        blocks = [(current.row(), current.row(), current.column(), current.column())]
+    cols = [c for c in visible_columns(view) if any(left <= c <= right for _t, _b, left, right in blocks)]
+    picked: dict[int, set[int]] = {}  # row: its columns
+    for top, bottom, left, right in blocks:
+        across = [c for c in cols if left <= c <= right]
+        for row in range(top, bottom + 1):
+            picked.setdefault(row, set()).update(across)
+    header = view.verticalHeader()
+    rows = sorted((r for r in picked if not header.isSectionHidden(r)), key=header.visualIndex)
+    if not cols or not rows:
+        return ""
+    lines = ["\t".join(_quote(_header_text(view, c)) for c in cols)] if with_headers else []
+    for row in rows:
+        chosen = picked[row]
+        lines.append("\t".join(_quote(_cell(model.index(row, c, view.rootIndex()))) if c in chosen else ""
+                               for c in cols))
+    return "\n".join(lines)
+
+
+def _tree_tsv(view, with_headers: bool) -> str:
+    """The rows that hold the selection."""
     sm = view.selectionModel()
     indexes = sm.selectedIndexes() if sm is not None else []
     if not indexes and view.currentIndex().isValid():
@@ -238,7 +268,7 @@ def selection_tsv(view, with_headers: bool = False) -> str:
         return ""
     visible = visible_columns(view)
     cols = [c for c in visible if any(i.column() == c for i in indexes)]
-    if isinstance(view, QTreeView) and all(i.column() == indexes[0].column() for i in indexes):
+    if all(i.column() == indexes[0].column() for i in indexes):
         cols = visible  # a tree row selection copies the whole row
     rows: dict[tuple, object] = {}
     for i in indexes:
@@ -247,15 +277,8 @@ def selection_tsv(view, with_headers: bool = False) -> str:
     lines = []
     if with_headers:
         lines.append("\t".join(_quote(_header_text(view, c)) for c in cols))
-    selected = {(i.row(), i.column(), i.parent()) for i in indexes}
-    full_rows = isinstance(view, QTreeView)
     for _k, first in sorted(rows.items(), key=lambda kv: kv[0][:2]):
-        cells = []
-        for c in cols:
-            idx = first.siblingAtColumn(c)
-            take = full_rows or (idx.row(), c, idx.parent()) in selected
-            cells.append(_quote(_cell(idx)) if take else "")
-        lines.append("\t".join(cells))
+        lines.append("\t".join(_quote(_cell(first.siblingAtColumn(c))) for c in cols))
     return "\n".join(lines)
 
 

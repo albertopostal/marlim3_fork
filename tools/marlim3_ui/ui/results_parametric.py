@@ -23,7 +23,7 @@ from ..core.i18n import tr
 from . import tasks
 from .live import UnitAware
 from .results_page import _ChartTab, _form
-from .widgets import ElidingComboBox, alive
+from .widgets import ElidingComboBox, alive, plain
 
 MAX_CURVES = 48  # more would hide each other; the rest wait for a narrower choice
 LIST_ROWS = 4  # rows a value list shows before it scrolls
@@ -217,7 +217,7 @@ class ParametricView(UnitAware, _ChartTab):
                 lw.addItem(item)
             lw.setMaximumHeight(lw.sizeHintForRow(0) * min(LIST_ROWS, len(p.values)) + 2 * lw.frameWidth() + 2)
             lw.itemChanged.connect(lambda _i: self.draw())
-            label = QLabel(p.name + _unit(p.unit, p.name), objectName="muted")
+            label = plain(QLabel(p.name + _unit(p.unit, p.name), objectName="muted"))
             label.setWordWrap(True)
             label.setBuddy(lw)
             self.values_form.addRow(label, lw)

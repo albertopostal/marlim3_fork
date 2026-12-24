@@ -4,9 +4,10 @@ name: Desktop UI
 # reference screenshots of the main screens uploaded for review. The interface is its own uv project
 # (tools/marlim3_ui/pyproject.toml, with its lock and the ruff, mypy and import-linter configuration) and is
 # released on its own (ui-v* tags), so this workflow stays out of the engine's way:
-# - pull requests that touch the interface, or an engine file it reads (resources.py, ENGINE_FILES): Linux only;
-# - ui-v* tags and manual runs: Linux and Windows.
-# No schedule, and nothing on engine releases (_version.py) or demo changes.
+# it runs on pull requests that touch the interface, or an engine file it reads (resources.py, ENGINE_FILES), on
+# ui-v* tags and by hand: the Qt tests on Linux and Windows, and three demos with the engine built from the same
+# commit. No schedule, and nothing on engine releases (_version.py) or demo changes.
+# Actions are pinned by commit (a tag can be moved by its owner); the version is in the comment beside it.
 
 on:
   pull_request:
@@ -50,10 +51,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v7.0.0
+        uses: astral-sh/setup-uv@eb1897b8dc4b5d5bfe39a428a8f2304605e0983c  # v7.0.0
         with:
           version: "0.13.1"
           enable-cache: false
@@ -69,15 +70,15 @@ jobs:
       PYTHONPATH: ..
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
         with:
           python-version: "3.12"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v7.0.0
+        uses: astral-sh/setup-uv@eb1897b8dc4b5d5bfe39a428a8f2304605e0983c  # v7.0.0
         with:
           version: "0.13.1"
           enable-cache: true
@@ -103,15 +104,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
         with:
           python-version: "3.12"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v7.0.0
+        uses: astral-sh/setup-uv@eb1897b8dc4b5d5bfe39a428a8f2304605e0983c  # v7.0.0
         with:
           version: "0.13.1"
           enable-cache: true
@@ -138,29 +139,68 @@ jobs:
 
       - name: Upload screenshots
         if: success() || failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6
         with:
           name: ui-screenshots
           path: ${{ runner.temp }}/ui-screenshots
           retention-days: 14
           if-no-files-found: warn
 
-  test-windows:
-    name: Qt tests (Windows, off-screen)
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'  # ui-v* tags, manual runs
-    runs-on: windows-latest
-    timeout-minutes: 40
+  test-engine:
+    name: Demos with the real engine (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
         with:
           python-version: "3.12"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v7.0.0
+        uses: astral-sh/setup-uv@eb1897b8dc4b5d5bfe39a428a8f2304605e0983c  # v7.0.0
+        with:
+          version: "0.13.1"
+          enable-cache: true
+
+      - name: Install the engine's compiler and the libraries that pytest-qt loads
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gfortran libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+
+      - name: Build the engine
+        working-directory: .
+        run: |
+          cmake --preset gcc-release
+          cmake --build --preset gcc-release --target Marlim3 -j"$(nproc)"
+
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+
+      # Started, stopped and read back as the interface does; the results are those of demos/*/reference.
+      - name: Demos
+        env:
+          MARLIM3_TEST_ENGINE: ${{ github.workspace }}/build/Marlim3
+        run: uv run --no-sync pytest tests/test_ui_real_engine.py -v --tb=short
+
+  test-windows:
+    name: Qt tests (Windows, off-screen)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@eb1897b8dc4b5d5bfe39a428a8f2304605e0983c  # v7.0.0
         with:
           version: "0.13.1"
           enable-cache: true
@@ -170,4 +210,6 @@ jobs:
 
       - name: Tests
         shell: bash
+        env:
+          QT_QPA_FONTDIR: 'C:\Windows\Fonts'  # the off-screen platform finds no fonts by itself on Windows
         run: uv run --no-sync pytest tests/ -q --tb=short --durations=15

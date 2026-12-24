@@ -14,6 +14,7 @@ import math
 from dataclasses import dataclass, field
 
 from .geometry import Line
+from .i18n import tr
 from .model import finite
 
 AMBIENT_FIELDS = ("tempExterna", "velExterna", "kExterna", "calorEspecificoExterno", "rhoExterno", "viscExterna")
@@ -67,7 +68,7 @@ def ambient_series(line: Line, key: str) -> Series:
             continue
         vals = values if isinstance(values, list) else [values]
         if not vals or not all(finite(v) for v in vals):
-            out.issues.append(f"{seg.pointer}/condicoesIniciais/{key}: valores inválidos")
+            out.issues.append(f"{seg.pointer}/condicoesIniciais/{key}: {tr('ambient.err.values')}")
             out.gap()
             previous = None
             continue
@@ -79,7 +80,7 @@ def ambient_series(line: Line, key: str) -> Series:
             ok = (isinstance(fr, list) and len(fr) == len(vals) and all(finite(f) and 0 <= f <= 1 for f in fr)
                   and all(fr[i] < fr[i + 1] for i in range(len(fr) - 1)))
             if not ok or not isinstance(fr, list):
-                out.issues.append(f"{seg.pointer}/condicoesIniciais/compInter: frações inválidas para {key}")
+                out.issues.append(f"{seg.pointer}/condicoesIniciais/compInter: {tr('ambient.err.fractions', key=key)}")
                 out.gap()
                 previous = None
                 continue

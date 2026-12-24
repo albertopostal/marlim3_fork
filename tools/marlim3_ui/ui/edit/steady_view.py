@@ -219,7 +219,7 @@ class FluidSection(Retranslatable, Panel):
         self.mode.changed.connect(self._mode)
         self.pvt = QLineEdit()
         self.pvt.editingFinished.connect(self._pvt_typed)
-        self.browse_btn = icon_button("open-folder", tr("steady.pvt.browse"))
+        self.browse_btn = icon_button("open-folder", key="steady.pvt.browse")
         self.browse_btn.clicked.connect(self.browse)
         pvt_row = QHBoxLayout()
         pvt_row.setContentsMargins(0, 0, 0, 0)
@@ -335,7 +335,6 @@ class FluidSection(Retranslatable, Panel):
         self.mode_label.setText(tr("mode.fluid"))
         self.pvt_label.setText(tr("steady.pvt"))
         self.type_label.setText(tr("steady.fluidType"))
-        self.browse_btn.setToolTip(tr("steady.pvt.browse"))
         current = self.fluid_type.currentData()
         self.fluid_type.clear()
         for v in (0, 1):

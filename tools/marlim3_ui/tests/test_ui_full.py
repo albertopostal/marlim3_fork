@@ -74,15 +74,18 @@ def test_dat_unknown_name_and_format():
     assert dat.parse("hello world\n", "TENDP.dat").error
 
 
-def test_dat_summary_metrics_and_csv():
+def test_dat_summary_metrics_and_csv(tmp_path):
     text = ("# Versao 3.10.3 # arquivo = C:\\c.mr3\nComprimento (m);Pressao (kgf/cm2);\n0;250;\n1000;200;\n"
             "Vazao de oleo = 1234,5 Sm3/d\nRGO = 150\nFração \"água\", total = 0.25 -\n")
     ds = dat.parse(text, "resumoPermanente.dat")
     assert ds.kind == "summary" and len(ds.rows) == 2 and not ds.partial
     assert [(m.label, m.value, m.unit) for m in ds.metrics][:2] == [("Vazao de oleo", 1234.5, "Sm3/d"), ("RGO", 150, "")]
-    csv = dat.to_csv(ds)
-    assert csv.startswith("Comprimento (m),Pressao (kgf/cm2)\r\n0,250\r\n")
-    assert "Metric,Value\r\n" in csv and '"Fração ""água"", total (-)",0.25\r\n' in csv
+    dat.write_csv(tmp_path / "s.csv", dat.csv_rows(ds))
+    data = (tmp_path / "s.csv").read_bytes()
+    assert data.startswith(b"\xef\xbb\xbf")  # Excel reads the accents
+    csv = data.decode("utf-8-sig")
+    assert csv.startswith("Comprimento (m);Pressao (kgf/cm2)\r\n0;250\r\n")
+    assert "Metric;Value\r\n" in csv and '"Fração ""água"", total (-)";0.25\r\n' in csv
 
 
 def test_dat_classification_and_natural_order():
@@ -498,9 +501,8 @@ def test_study_generation_and_new_violation(tmp_path):  # A45
     man = json.loads((tmp_path / "estudo" / st.MANIFEST).read_text())
     assert man["state"] == "completed" and man["total"] == "3" and not man["partial"]
     assert (tmp_path / "estudo.json").is_file() and json.loads(base_path.read_text()) == base
-    # Re-generating refuses to overwrite the existing files.
-    again = st.generate(cfg, base, text, base_path)
-    assert again.state == "failed" and "não será sobrescrito" in again.error
+    with pytest.raises(st.StudyExists):  # its files are there already
+        st.generate(cfg, base, text, base_path)
     if HAS_JSONSCHEMA:
         schema = SchemaIndex({"type": "object", "properties": {"n": {"type": "integer", "maximum": 2}}})
         cfg2 = st.StudyConfig(directory="e2", columns=[st.StudyColumn("/n", [1, 2, 3])])

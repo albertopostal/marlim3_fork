@@ -54,6 +54,19 @@ class PreparedCase:
     dependencies: list[Dependency]
 
 
+PVT_POINTER = "/configuracaoInicial/pvtsimArq"
+# the options that make the engine open the PVT table (Leitura.cpp, RN-042 and RN-043)
+PVT_READERS = ("modeloFluidoTabelaFlash", "modeloFluidoComposicional", "modeloTabelaDinamica", "latente", "modeloCp",
+               "modeloJTL")
+
+
+def unread_table(model: Any) -> str | None:
+    """The pointer of a PVT table that ``model`` (Portuguese keys) names and the engine doesn't open: it runs
+    without the file."""
+    cfg = as_dict(as_dict(model).get("configuracaoInicial"))
+    return None if any(cfg.get(k) for k in PVT_READERS) else PVT_POINTER
+
+
 def model_files(value: Any, base_dir: Path, shown: Callable[[str], str] = jp.display,
                 hashed: bool = True) -> tuple[list[Dependency], list[Issue]]:
     """The files ``value`` names, looked for as the engine does (from the model's folder), and what is wrong
@@ -61,6 +74,7 @@ def model_files(value: Any, base_dir: Path, shown: Callable[[str], str] = jp.dis
     deps: list[Dependency] = []
     issues: list[Issue] = []
     visited: set[str] = set()
+    unread = unread_table(value)
 
     def visit(node: Any, base: Path, owner: Path | None, origin: str) -> None:
         for pointer, name in references(node):
@@ -77,8 +91,16 @@ def model_files(value: Any, base_dir: Path, shown: Callable[[str], str] = jp.dis
         if Path(name).is_absolute() or PureWindowsPath(name).is_absolute():
             # the engine reads <model folder> + value: an absolute path cannot be found
             return wrong("run.err.depAbsolute", pointer=where, value=name)
-        source = (base / name).resolve()
-        if not source.is_file():
+        source = base / name
+        try:
+            source = source.resolve()
+            found = source.is_file()
+        except OSError:  # a name longer than the system takes (Python before 3.14)
+            found = False
+        if not found and owner is None and ptr == unread:
+            issues.append(Issue(origin, tr("run.warn.depUnread", pointer=where, value=name), "warning", FILES))
+            return None
+        if not found:
             return wrong("run.err.depMissing", pointer=where, value=name, path=source)
         try:
             digest = sha256_file(source) if hashed else ""
@@ -102,9 +124,9 @@ def model_files(value: Any, base_dir: Path, shown: Callable[[str], str] = jp.dis
 
 
 def collect_dependencies(value: Any, base_dir: Path) -> tuple[list[Dependency], list[str]]:
-    """``model_files`` with the messages alone."""
+    """``model_files`` with the messages alone of what keeps a run from starting."""
     deps, issues = model_files(value, base_dir)
-    return deps, [i.message for i in issues]
+    return deps, [i.message for i in issues if i.severity == "error"]
 
 
 def ap_file(input_file: Path) -> Path | None:
@@ -125,8 +147,8 @@ def ap_file(input_file: Path) -> Path | None:
 
 
 def file_issues(model: Any, folder: Path) -> list[Issue]:
-    """What is wrong with the files a ``model`` (Portuguese keys) kept in ``folder`` names: with any of these,
-    a run does not start."""
+    """What is wrong with the files a ``model`` (Portuguese keys) kept in ``folder`` names: with any error of
+    these, a run does not start."""
     return model_files(with_ap_file(model), folder, hashed=False)[1] if isinstance(model, dict) else []
 
 
@@ -173,8 +195,10 @@ def prepare_case(input_file: Path, schema: SchemaIndex | None = None,
     working = with_ap_file(model)
     deps, issues = model_files(
         working, input_file.parent, lambda p: jp.display(translation.doc_pointer(value, p) if english else p))
-    if issues:
-        return None, [i.message for i in issues]
+    errors = [i.message for i in issues if i.severity == "error"]
+    if errors:
+        return None, errors
+    warnings += [i.message for i in issues]
     return PreparedCase(
         input_file, text, hashlib.sha256(data).hexdigest(), model.get("sistema") == "INJETOR",
         working is not model, warnings, deps,

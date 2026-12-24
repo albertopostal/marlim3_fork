@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QStackedWidget, QStyle, QStyleOptionTab, QTabBar, 
 from ..core.i18n import tr
 from . import icons
 from .document_tab import DocumentTab
+from .live import say
 
 SHORTEST = 2  # characters kept at each end of a shortened name
 MNEMONIC = Qt.TextFlag.TextShowMnemonic  # how Qt measures and draws a tab's text
@@ -76,8 +77,7 @@ class DocumentTabBar(QTabBar):
         btn = QToolButton(objectName="tabClose")
         btn.setIcon(icons.icon("close", "text_subtle", active="text"))
         btn.setIconSize(QSize(14, 14))
-        btn.setToolTip(tr("tab.close"))
-        btn.setAccessibleName(tr("tab.close"))
+        say(btn, setToolTip="tab.close", setAccessibleName="tab.close")
         btn.setAutoRaise(True)
         btn.setCursor(Qt.CursorShape.ArrowCursor)
         btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)

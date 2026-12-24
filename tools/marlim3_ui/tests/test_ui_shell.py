@@ -578,9 +578,16 @@ def test_second_launch_hands_files_over(qtbot, tmp_path):
     try:
         model = tmp_path / "m.mr3"
         model.write_text("{}")
-        assert single_instance.hand_over([str(model)], [], name)
-        qtbot.waitUntil(lambda: bool(received), timeout=3000)
-        assert received[0] == ([str(model.resolve())], [])
+        code = "import sys; from marlim3_ui.ui import single_instance as s; " \
+               "print('ready', flush=True); print(s.hand_over([sys.argv[1]], [], sys.argv[2]))"
+        launch = subprocess.Popen([sys.executable, "-c", code, str(model), name], text=True, stdout=subprocess.PIPE,
+                                  env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2])})
+        assert launch.stdout.readline().strip() == "ready"
+        time.sleep(2.5)  # this program is busy (a large model opens): the other waits for it
+        qtbot.waitUntil(lambda: bool(received), timeout=10000)
+        assert received == [([str(model.resolve())], [])]
+        qtbot.waitUntil(lambda: launch.poll() is not None, timeout=10000)
+        assert launch.stdout.read().strip() == "True"
     finally:
         server.close()
     assert not single_instance.hand_over([], [], f"marlim3-test-{uuid.uuid4().hex[:8]}")
@@ -806,8 +813,8 @@ def test_plot_copy_image_and_data(chart, tmp_path):
     out = tmp_path / "c.csv"
     from marlim3_ui.ui import plot_menu
 
-    plot_menu.write_csv(str(out), chart.table())
-    assert out.read_text(encoding="utf-8").splitlines()[2] == "1;20;1;2"
+    plot_menu.write_csv(str(out), chart.table())  # the one writer (``core.dat``), with Excel's mark
+    assert out.read_text(encoding="utf-8-sig").splitlines()[2] == "1;20;1;2"
 
 
 def test_plot_reset_zoom_restores_auto_range(chart):
@@ -1013,7 +1020,8 @@ def test_batch_and_job_menus(window, models, tmp_path):
     texts = _texts(menu)
     for key in ("jobs.stop", "jobs.viewLog", "jobs.openResults", "jobs.copyCommand", "jobs.hide"):
         assert main_window.tr(key) in texts
-    assert job_command(job) == "/opt/m3 'caso com espaço.json'"
+    quote = '"' if sys.platform.startswith("win") else "'"
+    assert job_command(job) == f"/opt/m3 {quote}caso com espaço.json{quote}"
     next(a for a in menu.actions() if a.text() == main_window.tr("jobs.hide")).trigger()
     assert job.hidden and page.vm.runs.rowCount() == 0
     del services().jobs.jobs[job.id]
@@ -1745,7 +1753,8 @@ def test_generator_header_menu_keeps_its_items_and_adds_the_table_ones(window):
     QApplication.processEvents()
     gen = window.generator.cases
     header = gen.grid.horizontalHeader()
-    menu = gen.grid_tools.build_menu(header.sectionViewportPosition(0) and None or header.rect().center())
+    x = header.sectionViewportPosition(0) + header.sectionSize(0) // 2  # the first column, however wide its text
+    menu = gen.grid_tools.build_menu(QPoint(x, header.rect().center().y()))
     texts = [a.text() for a in menu.actions()]
     assert main_window.tr("gen.menu.duplicate") in texts and main_window.tr("tables.fit") in texts
     assert main_window.tr("tables.copyTable") not in texts  # the grid keeps its own copy/paste
@@ -1905,6 +1914,10 @@ def test_no_draft_is_lost_or_keeps_the_interface_from_starting(window, models, t
     assert autosave.recover(window, saver) == 0 and not asked  # nothing to open now
     assert {d.path for d in drafts.left()} == {gone, unreadable}
     assert "poco.mr3" in window.banner.text.text() and "pasta.mr3" in window.banner.text.text()
+    window.banner.extra.itemAt(0).widget().click()  # Descartar alterações: their models won't come back
+    assert not drafts.left() and window.banner.isHidden()
+    crashed.write(gone, "{}")
+    crashed.write(unreadable, "{}")
 
     text = models[0].read_text(encoding="utf-8")
     crashed.write(models[0], text + " ")
@@ -2093,7 +2106,7 @@ def test_empty_engines_are_removed_on_close_and_apply(window):
 def test_edit_shows_reference_labels_and_edits_the_id(window, tmp_path):
     f = tmp_path / "ref.mr3"
     f.write_text('{"material": [{"id": 0, "rotulo": "Aço"}, {"id": 3, "rotulo": "Cimento"}],'
-                 ' "secaoTransversal": [{"id": 0, "camadas": [{"idMaterial": 3}]}]}')
+                 ' "secaoTransversal": [{"id": 0, "camadas": [{"idMaterial": 3}]}]}', encoding="utf-8")
     tab = window.open_path(f)
     window.docs.select("/secaoTransversal/0/camadas")
     model = tab.table.model

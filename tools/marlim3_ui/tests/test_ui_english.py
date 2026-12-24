@@ -49,6 +49,13 @@ def test_pointers_both_ways():
     assert translation.doc_pointer({"sistema": 1}, "/sistema") == "/sistema"  # Portuguese documents unchanged
 
 
+def test_a_large_model_is_translated_in_one_pass():
+    """The inverse table was built again at each level: 436 ms with 1,000 ducts."""
+    table = translation.table()
+    assert table.back is table.back
+    assert translation.to_en(translation.to_pt({"system": "x"})) == {"system": "x"}
+
+
 def test_the_frozen_build_ships_the_table():
     from marlim3_ui.resources import ENGINE_FILES
 

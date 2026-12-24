@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 from ...app import preferences as pref
 from ...app.blocked_runs import RUN
 from ...core.i18n import tr
+from .activity import lock_title
 from .host import Window
 
 log = logging.getLogger(__name__)
@@ -113,12 +114,16 @@ class WindowRules(Window):
             self.workspace.quitting = False
 
     def _confirm_unsaved(self) -> bool:
-        """One prompt for every unsaved tab of this window, and one for each AP or VFP file being edited.
+        """One prompt for every unsaved tab of this window, and one for each AP or VFP file and each profile of
+        the library being edited.
         ``True`` when closing may go on."""
         if not self._confirm_unsaved_tabs():
             return False
-        page = self.built_page("generator")  # never shown: no AP or VFP file to ask about
-        return page is None or page.maybe_close()
+        for name in ("generator", "library"):
+            page = self.built_page(name)  # never shown: nothing to ask about
+            if page is not None and not page.maybe_close():
+                return False
+        return True
 
     def _confirm_unsaved_tabs(self) -> bool:
         tabs = self.documents.all_tabs()
@@ -147,8 +152,11 @@ class WindowRules(Window):
         last = len(self.workspace.windows) == 1
         if last:
             active = [j for j in self.svc.jobs.jobs.values() if j.state in ("queued", "preparing", "running")]
-            if active:
-                answer = QMessageBox.question(self, tr("app.title"), tr("app.closeWithJobs", count=len(active)),
+            tools = [lock_title(name) for name in self.svc.tasks.locks()]  # a generation, a conversion
+            if active or tools:
+                running = [tr("app.running", count=len(active))] * bool(active) + tools
+                answer = QMessageBox.question(self, tr("app.title"),
+                                              tr("app.closeWithWork", list="\n".join("• " + r for r in running)),
                                               QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                                               QMessageBox.StandardButton.Cancel)
                 if answer != QMessageBox.StandardButton.Yes:

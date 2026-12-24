@@ -35,7 +35,7 @@ def test_a_pasted_cell_is_one_value(cells, read):
     assert numbers.pasted(cells) == read
 
 
-@pytest.mark.parametrize("cells", [["2 500"], ["1.234", "10,5", "1.5"]])
+@pytest.mark.parametrize("cells", [["2 500"], ["1.234", "10,5", "1.5"], ["1.234", "1,234"]])
 def test_a_pasted_cell_with_two_readings_is_refused(cells):
     with pytest.raises(numbers.AmbiguousNumber):
         numbers.pasted(cells)

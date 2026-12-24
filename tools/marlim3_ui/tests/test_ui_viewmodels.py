@@ -82,9 +82,11 @@ def svc():
 def cases(tmp_path):
     files = []
     for name in ("a.mr3", "b.mr3", "c.json"):
-        (tmp_path / name).write_text("{}")
+        (tmp_path / name).write_text('{"configuracaoInicial": {}}')
         files.append(tmp_path / name)
     (tmp_path / "notes.txt").write_text("")
+    for other in ('{"nthread": 4, "tipoAP": 1}', '{"kind": "temperature"}', "[]", "{", '{"configuracaoInicial": 3}'):
+        (tmp_path / f"other{len(other)}.json").write_text(other)  # JSON files that aren't models
     return files
 
 
@@ -131,6 +133,18 @@ def test_batch_add_folders_typed_paths_and_remove(svc, cases, tmp_path):
     assert vm.batch.index(1).data(RunningRole) and not vm.batch.index(0).data(RunningRole)
     existing, missing = vm.batch_files()
     assert existing == [cases[0], cases[2]] and missing == []
+
+
+def test_a_command_line_is_quoted_for_the_systems_shell(monkeypatch):
+    from marlim3_ui.app.viewmodels import simulation
+
+    job = _job("j", "x", "completed")
+    job.engine = {"executable": "C:/m 3/Marlim3.exe"}
+    job.args = ["-i", "caso 1.mr3"]
+    monkeypatch.setattr(simulation, "IS_WINDOWS", True)
+    assert simulation.job_command(job) == '"C:/m 3/Marlim3.exe" -i "caso 1.mr3"'
+    monkeypatch.setattr(simulation, "IS_WINDOWS", False)
+    assert simulation.job_command(job) == "'C:/m 3/Marlim3.exe' -i 'caso 1.mr3'"
 
 
 def test_runs_are_filtered_and_carry_their_state(svc, cases):

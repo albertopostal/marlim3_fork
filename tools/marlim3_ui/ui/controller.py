@@ -13,7 +13,6 @@ from __future__ import annotations
 import os
 
 import logging
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from collections.abc import Callable
@@ -23,14 +22,12 @@ from PySide6.QtCore import QFileSystemWatcher, QObject, QTimer, Signal
 from ..core import geometry
 from ..core import i18n
 from ..core import jsonpointer as jp
-from ..core import model_checks
 from ..core import references
 from ..core import schema as schema_mod
 from ..core import translation
 from ..core.editing import Editor
 from ..core.i18n import tr
-from ..core.jobs.plan import file_issues
-from ..core.jsondoc import Document, EditError, Issue, strip_null_members
+from ..core.jsondoc import Document, EditError, strip_null_members
 from ..core.schema import PropertyHelp, SchemaIndex
 
 Confirm = Callable[[str, str], bool]
@@ -87,7 +84,7 @@ def _to_doc(ctl: DocumentController, name: str, args: tuple) -> tuple:
     return tuple(translation.to_en(a) if isinstance(a, (dict, list)) else a for a in out)
 
 
-def _cached(ctl: DocumentController, name: str, compute: Callable[[Document], Any]) -> Any:
+def cached(ctl: DocumentController, name: str, compute: Callable[[Document], Any]) -> Any:
     """``compute(doc)`` once per parse of the document (a new parse after every edit, undo or reload);
     None while the document cannot be read as a model."""
     ctl = ctl.__dict__.get("_ctl", ctl)  # the active document's: kept on its own controller, across switches
@@ -102,38 +99,19 @@ def _cached(ctl: DocumentController, name: str, compute: Callable[[Document], An
     return hit[1]
 
 
-def schema_issues(ctl: DocumentController) -> list:
-    """What the schema says is wrong with the document, validated once per parse."""
-    schema = ctl.schema
-    return _cached(ctl, "issues", lambda doc: schema.validate(ctl.value) if schema is not None else []) or []
+def known(ctl: DocumentController, name: str, stale: bool = False) -> Any:
+    """What ``cached`` keeps under ``name`` for this parse, else None; ``stale``: of an earlier one too."""
+    ctl = ctl.__dict__.get("_ctl", ctl)
+    hit = ctl.__dict__.get("_per_parse", {}).get(name)
+    return hit[1] if hit is not None and ctl.doc is not None and (stale or hit[0] is ctl.doc.parsed) else None
 
 
-def _model_issues(ctl: DocumentController) -> list[Issue]:
-    """What the schema cannot say: the geometry of the lines, repeated or dangling ids, implausible values."""
-    def find(_doc: Document) -> list[Issue]:
-        model = ctl.model
-        if not isinstance(model, dict):
-            return []
-        checks = model_checks.check(model)
-        told = {i.pointer for i in checks if i.severity == "error"}  # a section or an id, said once
-        lines = [i for line in (geometry.PRODUCTION, geometry.SERVICE)
-                 for i in geometry.build_line(model, line).diagnostics if i.pointer not in told]
-        return [replace(i, pointer=ctl.doc_pointer(i.pointer)) for i in lines + checks]  # an English document's keys
-    return _cached(ctl, f"model_issues {i18n.language()}", find) or []  # their messages are translated
-
-
-def problems(ctl: DocumentController) -> list[Issue]:
-    """Everything the interface finds wrong with the document: its text, or else the schema, the model and the
-    files it names (looked for on disk each time: they come and go without the document changing)."""
-    doc = ctl.doc
-    if doc is None:
-        return []
-    out = list(doc.parsed.issues)
-    if doc.visual_ok:
-        out += schema_issues(ctl) + _model_issues(ctl)
-        if doc.path is not None:
-            out += [replace(i, pointer=ctl.doc_pointer(i.pointer)) for i in file_issues(ctl.model, doc.path.parent)]
-    return out
+def line(ctl: DocumentController, which: str) -> geometry.Line:
+    """The geometry of the production or the service line, built once per parse for every view: read it, never
+    change it. An empty one while the document cannot be read as a model."""
+    built = cached(ctl, f"line {which} {i18n.language()}",  # its diagnostics are translated
+                   lambda _doc: geometry.build_line(ctl.model, which))
+    return built if built is not None else geometry.build_line(None, which)
 
 
 def nearest(ctl: DocumentController, pointer: str) -> str:
@@ -142,16 +120,6 @@ def nearest(ctl: DocumentController, pointer: str) -> str:
     while found and (ctl.doc is None or ctl.doc.node(found) is None):
         found = jp.parent(found) or ""
     return found
-
-
-def schema_problems(ctl: DocumentController) -> dict[str, list[str]]:
-    """The schema's messages per document pointer (what the tables mark in bold red), once per parse."""
-    def by_pointer(_doc: Document) -> dict[str, list[str]]:
-        out: dict[str, list[str]] = {}
-        for issue in schema_issues(ctl):
-            out.setdefault(issue.pointer, []).append(issue.message)
-        return out
-    return _cached(ctl, "problems", by_pointer) or {}
 
 
 class FileWatch(QObject):
@@ -210,6 +178,7 @@ class DocumentController(QObject):
     error = Signal(str)  # an edit refused, a file that does not open
     fileError = Signal(str)  # the document's file could not be written, or read again
     notice = Signal(str)
+    checked = Signal()  # the problems of a large document were found (``ui/problems.py``)
     externalChange = Signal()  # disk changed while dirty: ask the user
 
     def __init__(self, parent: QObject | None = None):
@@ -247,7 +216,7 @@ class DocumentController(QObject):
     def value(self) -> Any:
         """The document's value, built once per parse and shared: read it, never change it in place
         (``doc.value`` gives a fresh copy to change)."""
-        return _cached(self, "value", lambda doc: doc.value)
+        return cached(self, "value", lambda doc: doc.value)
 
     # ---- the model with Portuguese keys (English documents are read as the engine reads them)
 
@@ -258,7 +227,7 @@ class DocumentController(QObject):
         value = self.value
         if value is None or not self.language == "en":
             return value
-        return _cached(self, "model", lambda _doc: translation.to_pt(value))
+        return cached(self, "model", lambda _doc: translation.to_pt(value))
 
     def doc_pointer(self, pointer: str) -> str:
         """The document's own pointer for a pointer with Portuguese keys (the same for Portuguese documents)."""

@@ -27,14 +27,14 @@ from ..core import flow_patterns as fp
 from ..core import parametric as pm
 from ..core.case_model import shown_patterns
 from ..core.i18n import tr
-from ..core.results_service import CaseFolder
+from ..core.results_service import CaseFolder, Unread
 from . import tasks
 from .live import UnitAware
 from .results_page import _ChartTab, _form
 from .results_parametric import MAX_CURVES, _unit, _value, pick_file, profile_xy
-from .results_parts import swatch
+from .results_parts import swatch, unread_notes
 from .table_tools import TableTools
-from .widgets import ElidingComboBox, PaneSplitter, Panel, alive
+from .widgets import ElidingComboBox, PaneSplitter, Panel, alive, plain_tip
 
 CASE = Qt.ItemDataRole.UserRole  # the case number, on the first column's item
 
@@ -60,6 +60,7 @@ class ParametricProfilesView(UnitAware, _ChartTab):
         super().__init__(page, legend_top=True)
         self.display.hide()  # one chart: Exibição (same chart or stacked) does not apply
         self.table: pm.ParametricTable | None = None
+        self._details_request = 0
         self.drawn: list[int] = []  # the cases checked, in the order drawn (their colours)
         self.file = ElidingComboBox(self)
         self.file.currentIndexChanged.connect(self._read)
@@ -244,7 +245,7 @@ class ParametricProfilesView(UnitAware, _ChartTab):
         for col, k in enumerate(swept, 1):  # the full name (the source or fluid it belongs to) on hover
             header = t.horizontalHeaderItem(col)
             if header is not None:
-                header.setToolTip(table.parameters[k].name + units[k])
+                header.setToolTip(plain_tip(table.parameters[k].name + units[k]))
         t.setRowCount(table.cases)
         for i in range(table.cases):
             first = _NumberItem(str(i))
@@ -334,12 +335,14 @@ class ParametricProfilesView(UnitAware, _ChartTab):
         if case is None and self.drawn:
             case = self.drawn[0]
         path = table.profiles.get(case, {}).get(line, {}).get(instant) if table is not None and case is not None else None
+        self._details_request += 1
+        req = self._details_request
         if not path:
             self.details.set_dataset(None)
             return
 
         def done(ds: dat.Dataset) -> None:
-            if alive(self):
+            if req == self._details_request and alive(self):  # the last case highlighted, not the last one read
                 self.details.set_dataset(ds)
 
         tasks.run(lambda: dat.read(path), done, lambda e: self.status.setText(str(e)), owner=self)
@@ -361,8 +364,9 @@ class ParametricProfilesView(UnitAware, _ChartTab):
         varying = {k for k, v in enumerate(values) if len(v) > 1}  # the legend names only what differs
         owner = self.case()
         failed = sum(table.failed)
-        self.status.setText(" · ".join([tr("parametric.cases", count=table.cases, format=tr("parametric.standard"))]
-                                       + ([tr("parametric.failed", count=failed)] if failed else [])))
+        about = " · ".join([tr("parametric.cases", count=table.cases, format=tr("parametric.standard"))]
+                           + ([tr("parametric.failed", count=failed)] if failed else []))
+        self.status.setText(about)
 
         def work():
             return [(n, i, dat.read(f)) for n, (i, f) in enumerate(files) if f]
@@ -370,6 +374,7 @@ class ParametricProfilesView(UnitAware, _ChartTab):
         def done(loaded) -> None:
             if req != self._request or not alive(self):
                 return  # an older answer never replaces the current choice
+            self.status.setText(" · ".join([about, *unread_notes(Unread.of(ds) for _n, _i, ds in loaded)]))
             self.reset_plots(tr("results.lengthAxis"), "m")
             unit = ""
             patterns: list[fp.Shown] = []

@@ -139,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
         if handed_over:
             return 0
 
-    _start_diagnostics(app)
+    crashes = _start_diagnostics(app)
     identity.migrate(QSettings(), [config_dir(), data_dir()])  # once, from the name of earlier versions
     ctx = install(AppContext())  # the composition root, on the GUI thread before any background work
     prefs = ctx.prefs  # migrated to the current version when the services start
@@ -179,6 +179,8 @@ def main(argv: list[str] | None = None) -> int:
         from .ui import autosave as autosave_mod
 
         autosave = autosave_mod.Autosave(ctx.workspace, Drafts(ctx.services.storage / "drafts"), app)
+        if crashes:
+            _tell_crash(window, crashes[-1])
         autosave_mod.recover(window, autosave)  # what a crash left
         _offer_backup_removal(window, ctx.services.jobs)
     open_request(window, args.models, args.add_to_batch or [])
@@ -200,7 +202,20 @@ def main(argv: list[str] | None = None) -> int:
     ctx.tasks.shutdown()
     logging.getLogger(LOGGER).info("exiting with code %s", code)
     diagnostics.uninstall_hooks()
+    diagnostics.end_crash_watch()
     return code
+
+
+def _tell_crash(window, trace) -> None:
+    """The last session ended in a crash: where its trace is, to send to whoever gives support."""
+    from PySide6.QtWidgets import QPushButton
+
+    from .core.i18n import tr
+    from .ui.errors import open_log_folder
+
+    show = QPushButton(tr("crash.open"))
+    show.clicked.connect(open_log_folder)
+    window.banner.show_message("warning", tr("crash.text", file=trace.name), [show])
 
 
 def _started(clock, smoke_test: bool) -> None:
@@ -246,8 +261,9 @@ def _check_for_updates(ctx) -> None:
     ctx.tasks.run(updates.latest_release, done, failed)
 
 
-def _start_diagnostics(app) -> None:
-    """Log to the app data folder (never fatal); unhandled errors are logged and shown in a dialog."""
+def _start_diagnostics(app) -> list:
+    """Log to the app data folder (never fatal); unhandled errors are logged and shown in a dialog. Returns the
+    traces that earlier crashes left."""
     import PySide6
     from PySide6.QtCore import qVersion
 
@@ -261,6 +277,7 @@ def _start_diagnostics(app) -> None:
     logging.getLogger(LOGGER).info("Marlim 3 UI %s starting (Python %s, PySide6 %s, Qt %s, %s); log: %s",
                                    __version__, sys.version.split()[0], PySide6.__version__, qVersion(),
                                    platform.platform(), path or "the console only")
+    return diagnostics.watch_crashes(path.parent) if path is not None else []
 
 
 if __name__ == "__main__":

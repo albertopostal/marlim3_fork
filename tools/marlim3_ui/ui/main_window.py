@@ -166,6 +166,7 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, C
 
     def _connect(self) -> None:
         self.docs.changed.connect(self._update_status_bar)  # after the Problemas list refreshed
+        self.docs.checked.connect(self._update_status_bar)
         self.docs.selectionChanged.connect(lambda *_: self.command_bar.update_crumb())
         self.docs.pathChanged.connect(self.command_bar.update_crumb)
         self.documents.pendingShown.connect(self.opened)

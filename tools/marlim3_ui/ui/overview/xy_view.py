@@ -21,7 +21,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QGraphicsObject, QLabel, QToolTip, QVBoxLayout, QWidget
 
-from ..live import Retranslatable, Themed
+from ..live import Retranslatable, Themed, say
 from ...core import ambient, equipment, geometry, output
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
@@ -29,6 +29,7 @@ from ...core.icon_layout import ICON_SIZE, layout
 from ...core.thermal import format_sig3
 from ...resources import icon_path
 from ..charts import series_color
+from ..controller import line as line_of
 from ..plotting import PlotView, export_plot
 from ..theme import tokens
 from ..components.icon_label import IconLabel
@@ -328,7 +329,7 @@ class XYPanel(Retranslatable, Themed, Panel):
         self.plot.setLabel("left", "Y", units="m")
         self.vb = self.plot.getPlotItem().getViewBox()
         self.legend = self.plot.addLegend(offset=(12, 10))  # top left: the geometry usually leaves it free
-        self.plot.setAccessibleName(tr("xy.title"))
+        say(self.plot, setAccessibleName="xy.title")
         self.plot.setToolTip("")
 
         self.message = QLabel(self.plot)
@@ -450,8 +451,7 @@ class XYPanel(Retranslatable, Themed, Panel):
             self._show_message(tr("table.invalidDoc"))
             return
         value = c.model  # an English document read with Portuguese keys, as the engine reads it
-        prod = geometry.build_line(value, geometry.PRODUCTION)
-        serv = geometry.build_line(value, geometry.SERVICE)
+        prod, serv = line_of(c, geometry.PRODUCTION), line_of(c, geometry.SERVICE)
         p_origin = prod.segments[-1].end if prod.segments else geometry.Point(0, 0)
         s_origin = serv.segments[0].start if serv.segments else geometry.Point(0, 0)
         self._origins = {geometry.PRODUCTION: (p_origin.x, p_origin.y, False),

@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
+from ..core import results_service as rs
 from ..core.i18n import tr
 from . import icons
 from .charts import series_color
 from .components.empty_state import EmptyState
-from .live import Retranslatable
+from .live import Retranslatable, say
 from .overview.responsive import Drawer
 
 MAX_RECENT_FOLDERS = 5
@@ -31,6 +33,27 @@ def swatch(n: int) -> QIcon:
     p.drawRoundedRect(QRectF(1, 1, SWATCH - 2, SWATCH - 2), 3, 3)
     p.end()
     return QIcon(pm)
+
+
+def unread_notes(found: Iterable[rs.Unread | None]) -> list[str]:
+    """What the files of a chart have that it doesn't show: the first error, and how many rows were ignored."""
+    unread = [u for u in found if u is not None]
+    files = list(dict.fromkeys(u.file for u in unread if u.rows))
+    rows = sum({u.file: u.rows for u in unread}.values())
+    notes = [f"{u.file.name}: {u.error}" for u in [u for u in unread if u.error][:1]]
+    if rows:
+        more = tr("results.andOthers", count=len(files) - 1) if len(files) > 1 else ""
+        notes.append(tr("results.rowsIgnored", rows=rows, file=files[0].name + more))
+    return notes
+
+
+def profiles_unread(sets: dict[str, list[tuple[rs.CaseFolder, rs.ProfileSet]]], lines: Iterable[str]) -> list[rs.Unread]:
+    return [u for line in lines for _case, ps in sets.get(line, []) for u in ps.unread]
+
+
+def no_instants(sets: dict[str, list[tuple[rs.CaseFolder, rs.ProfileSet]]]) -> str:
+    """Why there is no profile to draw: no file, or none that could be read."""
+    return "; ".join(unread_notes(profiles_unread(sets, sets))) or tr("results.noProfiles")
 
 
 def dropped(mime) -> tuple[list[Path], list[Path]]:
@@ -94,7 +117,7 @@ class ResultsEmpty(Retranslatable, EmptyState):
         self.recent_title.setText(tr("results.recentFolders"))
 
 
-class OptionsDrawer(Retranslatable, QObject):
+class OptionsDrawer(QObject):
     """Opções of a chart: a pane of ``panes`` shown in a drawer over the chart, opened by ``button``."""
 
     def __init__(self, panes, key: str, host: QWidget):
@@ -103,11 +126,10 @@ class OptionsDrawer(Retranslatable, QObject):
         self.drawer = Drawer(host)
         self.drawer.set_panel(panes.detach(key))
         self.drawer.closeRequested.connect(self.close)
-        self.button = QPushButton(icons.icon("settings"), "", checkable=True)
+        self.button = say(QPushButton(icons.icon("settings"), "", checkable=True), setText="results.options")
         self.button.toggled.connect(lambda on: self.open() if on else self.close())
         panes.collapsedChanged.connect(self._toggled)  # the pane's own toggle closes the drawer
         host.installEventFilter(self)
-        self.retranslate()
 
     def open(self) -> None:
         self.drawer.open()
@@ -127,6 +149,3 @@ class OptionsDrawer(Retranslatable, QObject):
         if e.type() == QEvent.Type.Resize:
             self.drawer.place()
         return False
-
-    def retranslate(self) -> None:
-        self.button.setText(tr("results.options"))

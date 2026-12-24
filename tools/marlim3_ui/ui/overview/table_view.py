@@ -7,14 +7,14 @@ import re
 
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt, QTimer
+from PySide6.QtCore import QAbstractTableModel, QItemSelectionModel, QModelIndex, QPersistentModelIndex, Qt, QTimer
 from PySide6.QtGui import QAction, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemDelegate, QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel, QMenu, QMessageBox, QPushButton,
     QStyledItemDelegate, QTableView, QVBoxLayout, QWidget,
 )
 
-from ..live import Retranslatable, UnitAware
+from ..live import Retranslatable, UnitAware, say
 from ...core import jsonpointer as jp
 from ...core import unit_system as us
 from ...core.i18n import tr
@@ -23,8 +23,8 @@ from ...core.presentation import format_cell
 from ..table_tools import TableTools, paste_columns, span_columns, visible_columns
 from .. import icons
 from ..components.breadcrumb import Breadcrumb
+from ..problems import schema_problems
 from ..widgets import HelpCard, Panel, alive, engine_unit, ghost_button, help_tooltip
-from .. import controller as controller_mod
 
 PAGE_SIZE = 200
 MAX_CELL_PROBLEMS = 3  # schema messages in a cell's tooltip
@@ -182,7 +182,7 @@ class TableModel(QAbstractTableModel):
         docs = self.controller
         if pointer is None or docs.doc is None or not docs.doc.visual_ok or docs.schema is None:
             return []
-        return controller_mod.schema_problems(docs).get(pointer, [])
+        return schema_problems(docs).get(pointer, [])
 
     def node_at(self, row: int, col: int) -> Node | None:
         lay = self.layout
@@ -526,7 +526,7 @@ class TablePanel(Retranslatable, UnitAware, Panel):
         self.path_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.path_label.setWordWrap(True)
         nav.addWidget(self.path_label, 1)
-        self.crumb = Breadcrumb(accessible=tr("table.path"))  # where the table is; a level goes there
+        self.crumb = say(Breadcrumb(), setAccessibleName="table.path")  # where the table is; a level goes there
         self.crumb.activated.connect(self._go_to_level)
         nav.addWidget(self.crumb, 1)
         lay.addLayout(nav)
@@ -549,18 +549,18 @@ class TablePanel(Retranslatable, UnitAware, Panel):
         self.view.clicked.connect(self._clicked)
         self.view.doubleClicked.connect(self._double_clicked)
         self.view.selectionModel().currentChanged.connect(self._current_changed)
-        self.view.setAccessibleName(tr("table.title"))
+        say(self.view, setAccessibleName="table.title")
         # Hidden columns are remembered per kind of table (same path, any index); copy/paste stay the panel's.
         self.tools = TableTools(self.view, "edit", dynamic=True, copy=False,
                                 context=lambda: f"{self.model.layout.mode}:{re.sub(r'/[0-9]+', '/*', self.model.layout.base)}")
         lay.addWidget(self.view, 1)
 
         pager = QHBoxLayout()
-        self.prev_btn = ghost_button(tr("table.prev"))
+        self.prev_btn = say(ghost_button(""), setText="table.prev", setAccessibleName="table.prev")
         self.prev_btn.setIcon(icons.icon("collapse-left", "muted", active="text"))
         self.prev_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.prev_btn.clicked.connect(lambda: self._page(-1))
-        self.next_btn = ghost_button(tr("table.next"))
+        self.next_btn = say(ghost_button(""), setText="table.next", setAccessibleName="table.next")
         self.next_btn.setIcon(icons.icon("collapse-right", "muted", active="text"))
         self.next_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.next_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # the arrow after the word
@@ -579,6 +579,7 @@ class TablePanel(Retranslatable, UnitAware, Panel):
 
         controller.register_flusher(self.delegate.flush)
         controller.changed.connect(self._schedule_refresh)
+        controller.checked.connect(self.view.viewport().update)  # the marks of a large model come later
         controller.selectionChanged.connect(self.selection_changed)
         controller.helpChanged.connect(self._show_help)
         self.refresh()
@@ -586,8 +587,6 @@ class TablePanel(Retranslatable, UnitAware, Panel):
     def retranslate(self) -> None:
         self.set_title(tr("table.title"))
         self.up_btn.setText(tr("table.up"))
-        self.prev_btn.setText(tr("table.prev"))
-        self.next_btn.setText(tr("table.next"))
         for b, k in ((self.add_btn, "table.addRow"), (self.remove_btn, "table.removeRow"),
                      (self.copy_btn, "table.copy"), (self.paste_btn, "table.paste")):
             b.setToolTip(tr(k))
@@ -735,8 +734,11 @@ class TablePanel(Retranslatable, UnitAware, Panel):
 
     def build_context_menu(self, pos) -> QMenu:
         idx = self.view.indexAt(pos)
-        if idx.isValid():
-            self.view.setCurrentIndex(idx)
+        if idx.isValid():  # the cells selected stay so when one of them is clicked: Copiar takes them all
+            selection = self.view.selectionModel()
+            keep = selection.isSelected(idx)
+            selection.setCurrentIndex(idx, QItemSelectionModel.SelectionFlag.NoUpdate if keep
+                                      else QItemSelectionModel.SelectionFlag.ClearAndSelect)
         menu = QMenu(self)
         rows_mode = self.model.layout.mode in ("objects", "scalars")
         pointer = self.model.pointer_at(idx.row(), idx.column()) if idx.isValid() else None

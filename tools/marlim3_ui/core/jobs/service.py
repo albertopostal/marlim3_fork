@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import IO
 
 import codecs
+import contextlib
 import datetime as _dt
 import json
 import shutil
@@ -21,7 +22,7 @@ from typing import Any, TYPE_CHECKING
 
 from ..i18n import tr
 from ..case_model import flow_patterns
-from ..results import FLOW_PATTERNS, LOG_FILES, MANIFEST_FILE, TERMINAL, assess, manifest_template, output_base, read_tail
+from ..results import FLOW_PATTERNS, MANIFEST_FILE, RUN_LOG, TERMINAL, judge, manifest_template, output_base
 from ..settings import Engine, host_to_wsl, wsl_target
 from .common import IS_WINDOWS, RunError, _now, overlaps, path_key, write_json_atomic
 from .history import Job, _Tail
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
     from ..schema import SchemaIndex
 
 logger = logging.getLogger("marlim3_ui.core.jobs")
+HISTORY_RUNS = 500  # finished runs kept in the history; the results stay in their folders
 LOG_HEAD_BYTES = 64 * 1024 * 1024  # stdout.log / stderr.log keep their first 64 MB, then only the tail
 
 
@@ -103,7 +105,8 @@ class JobService:
         root = self.storage / "jobs"
         if not root.is_dir():
             return
-        for d in sorted(root.iterdir()):
+        folders = sorted(root.iterdir(), reverse=True)  # by their ids, the start of each run
+        for d in folders:
             f = d / "job.json"
             try:
                 job = Job.from_json(json.loads(f.read_text(encoding="utf-8")))
@@ -111,7 +114,13 @@ class JobService:
                 continue
             if job.state not in TERMINAL:
                 self._reconcile(job)
+            if job.state in TERMINAL and not job.unreconciled and len(self.jobs) >= HISTORY_RUNS:
+                with contextlib.suppress(OSError):  # only the record: the folder goes if it held nothing else
+                    f.unlink()
+                    d.rmdir()
+                continue
             self.jobs[job.id] = job
+        self.jobs = dict(reversed(self.jobs.items()))
 
     def _reconcile(self, job: Job) -> None:
         """A job an earlier session left unfinished (the interface closed or crashed; the engine goes on).
@@ -123,28 +132,14 @@ class JobService:
         elif job.state in ("queued", "preparing"):
             job.state, job.unreconciled, job.finishedAt = "cancelled", False, job.finishedAt or _now()
         else:
-            failed, cases = self._judge(Path(job.output), [])
+            folder = Path(job.output)
+            failed, cases = judge(folder, [], [folder, Path(job.input)]) or (True, 0)  # nothing tells it completed
             job.state = "failed" if failed else "completed"
             job.failedCases = cases
             job.unreconciled = False
             job.error = tr("status.endedWhileClosed")
             job.finishedAt = job.finishedAt or _now()
         self._persist(job)
-
-    @staticmethod
-    def _judge(output: Path, texts: list[str]) -> tuple[bool, int]:
-        """``(failed, failed_cases)`` from the run's logs in ``output`` (and ``texts``, the in-memory tails)."""
-        texts = list(texts)
-        for name in LOG_FILES:
-            p = output / name
-            try:
-                if p.is_file():
-                    texts.append(read_tail(p))
-            except OSError:
-                continue
-        if not any(t.strip() for t in texts):
-            return True, 0  # nothing to tell a completion by
-        return assess(texts)
 
     def latest_for(self, input_file: Path, engine_id: str | None) -> Job | None:
         key = path_key(Path(input_file))
@@ -592,10 +587,7 @@ class JobService:
                 except ValueError:
                     sig = str(-code)
             texts = [self.tail(job.id, "stdout"), self.tail(job.id, "stderr")]
-            log = output / "simulacao.log"
-            if log.is_file():
-                texts.append(read_tail(log))
-            failed, cases = assess(texts)
+            failed, cases = judge(output, texts, [output, case.input], (RUN_LOG,)) or (False, 0)
             with self._lock:
                 sink_error = self._sink_errors.pop(job.id, None)
             if cancelled:

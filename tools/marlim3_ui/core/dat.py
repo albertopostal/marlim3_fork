@@ -7,17 +7,16 @@ partial and never as a successful complete set.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 
 from typing import TYPE_CHECKING, Any
 
-import io
+import csv
 import math
 import re
 import unicodedata
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from collections.abc import Iterator
 
 if TYPE_CHECKING:  # numpy is imported where profiles are read: start-up never pays for it
     import numpy as np
@@ -741,26 +740,26 @@ def instant_dataset(path: str | Path, pv: ProfileValues, time: float) -> Dataset
 # ---------------------------------------------------------------- CSV
 
 
-def _csv_cell(value: object) -> str:
-    text = repr(value) if isinstance(value, float) else str(value)
-    if isinstance(value, float):
-        text = format(value, ".17g")
-    if any(c in text for c in ',"\r\n'):
-        text = '"' + text.replace('"', '""') + '"'
-    return text
+def _csv_cell(value: object) -> object:
+    return format(value, ".17g") if isinstance(value, float) else value
 
 
-def to_csv(ds: Dataset) -> str:
-    """Full dataset (not just the visible curve/instant): comma, quotes escaped, CRLF; metrics block."""
-    out = io.StringIO()
-    out.write(",".join(_csv_cell(c.name) for c in ds.columns) + "\r\n")
-    for row in ds.rows:
-        out.write(",".join(_csv_cell(v) for v in row) + "\r\n")
+def csv_rows(ds: Dataset) -> list[list[object]]:
+    """The whole dataset (not just the curve or instant shown), then its metrics."""
+    rows: list[list[object]] = []
+    if ds.columns:
+        rows.append([c.name for c in ds.columns])
+        rows += [list(r) for r in ds.rows]
     if ds.metrics:
-        if ds.columns:
-            out.write("\r\n")
-        out.write("Metric,Value\r\n")
-        for m in ds.metrics:
-            label = f"{m.label} ({m.unit})" if m.unit else m.label
-            out.write(f"{_csv_cell(label)},{_csv_cell(m.value)}\r\n")
-    return out.getvalue()
+        if rows:
+            rows.append([])
+        rows.append(["Metric", "Value"])
+        rows += [[f"{m.label} ({m.unit})" if m.unit else m.label, m.value] for m in ds.metrics]
+    return rows
+
+
+def write_csv(path: str | Path, rows: Iterable[Iterable[object]]) -> None:
+    """Every CSV of the interface: ``;`` between cells, as in the engine's files, points as decimals, and the
+    mark that tells Excel the text is UTF-8 (without it, accents come out wrong)."""
+    with open(path, "w", encoding="utf-8-sig", newline="") as fh:
+        csv.writer(fh, delimiter=";").writerows([_csv_cell(v) for v in row] for row in rows)

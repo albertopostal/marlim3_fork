@@ -108,6 +108,12 @@ if demos_src.is_dir():
                 if f.is_file():  # sub-folders hold reference results
                     shutil.copy2(f, demos_dest / item.name / f.name)
 
+# The licences of the interface and of what the build contains (Ajuda › Sobre names the folder).
+from marlim3_ui.devtools import licenses  # noqa: E402
+
+for line in licenses.collect(Path(DISTPATH) / "Marlim3-UI" / licenses.FOLDER):
+    print("licence:", line)
+
 engine = os.environ.get("MARLIM3_ENGINE")
 if engine:
     src = Path(engine)

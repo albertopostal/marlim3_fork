@@ -623,6 +623,44 @@ def test_generator_preview_matches_plan_and_generation_adds_batch(window, model,
     assert json.loads(model.read_text())["configuracaoInicial"]["linhaGas"] is True  # base untouched
 
 
+def test_generator_asks_before_very_many_files_and_about_a_taken_folder(window, model, qtbot, monkeypatch):
+    from marlim3_ui.ui.generator import run
+
+    window.open_path(model)
+    gen = window.generator.cases
+    gen.load_config(st.StudyConfig(directory="estudo", columns=[
+        st.StudyColumn("/configuracaoInicial/linhaGas", [True, False])]))
+    asked = []
+    monkeypatch.setattr(run, "ASK_ABOVE", 1)
+    monkeypatch.setattr(QMessageBox, "question", lambda _p, _t, text: asked.append(text) or QMessageBox.StandardButton.No)
+    gen.generate()
+    assert len(asked) == 1 and "2 arquivos" in asked[0] and "KB" in asked[0]
+    assert not services().tool_busy("study") and not (model.parent / "estudo").exists()
+    monkeypatch.setattr(run, "ASK_ABOVE", 500)
+
+    def generate():
+        gen.generate()
+        qtbot.waitUntil(lambda: not services().tool_busy("study"), timeout=10000)
+
+    generate()
+    first = model.parent / "estudo"
+    names = sorted(p.name for p in first.iterdir())
+    assert len(names) == 3 and len(services().batch()) == 2
+    answers = ["", "new", "replace"]
+    monkeypatch.setattr(gen.run_row, "_taken", lambda e: asked.append(e) or answers.pop(0))
+    generate()  # cancel
+    assert sorted(p.name for p in first.iterdir()) == names and not (model.parent / "estudo_2").exists()
+    generate()  # another folder
+    assert gen.directory.text() == "estudo_2" and len(list((model.parent / "estudo_2").iterdir())) == 3
+    monkeypatch.setattr(run, "to_trash", lambda _p: False)
+    gen.load_config(st.StudyConfig(directory="estudo", columns=[
+        st.StudyColumn("/configuracaoInicial/linhaGas", [True])]))
+    gen.directory.setText("estudo")
+    gen.template.setText("producaoSimplificado_1")
+    generate()
+    assert not answers and sorted(p.name for p in first.iterdir()) == ["producaoSimplificado_1.mr3", st.MANIFEST]
+
+
 def test_generator_sequence_and_match(window, model):
     window.open_path(model)
     gen = window.generator.cases

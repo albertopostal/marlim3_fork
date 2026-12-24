@@ -149,6 +149,9 @@ class Services(QObject):
                 self.apply_settings(cleaned)
             except settings_mod.SettingsError:
                 return None
+            except OSError as e:
+                log.warning("the settings can't be saved: %s", e)
+                self.settings = cleaned
         if self.settings.engines:
             return None
         exe = engines_local.find_local_engine()
@@ -161,6 +164,10 @@ class Services(QObject):
             self.apply_settings(s)
         except settings_mod.SettingsError:
             return None
+        except OSError as e:  # a folder that can't be written: the engine serves this session
+            log.warning("the settings can't be saved: %s", e)
+            self.settings = s
+            self.settingsChanged.emit()
         log.info("bundled engine %s added as the default engine (%s)", name, exe)
         return engine
 

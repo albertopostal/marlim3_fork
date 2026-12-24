@@ -16,7 +16,7 @@ from ..core.settings import Settings
 from . import tasks
 from .launcher import launch
 from ..app.services import INPUT, TOOL, services
-from .widgets import alive
+from .widgets import WhenShown, alive
 
 POLL_MS = 4000
 
@@ -37,15 +37,35 @@ class RunController(QObject):
         self.inspection: FolderInspection | None = None
         self.status_error: str | None = None
         self.planning = False
+        self.closed = False  # the tab is going: what was planned no longer starts
         self.engine_id: str | None = None  # the window's engine choice; None = the default engine
         self._request = 0
         self._poll = QTimer(self, interval=POLL_MS)
-        self._poll.timeout.connect(self.refresh_status)
+        self._poll.timeout.connect(self._look_again)
         self._poll.start()
+        self._told: object = None  # what ``statusChanged`` last announced
+        self._when_shown = WhenShown(parent, self.refresh_status) if isinstance(parent, QWidget) else None  # the tab
         docs.pathChanged.connect(self.refresh_status)
         self.svc.jobsChanged.connect(self._job_changed)
         self.svc.settingsChanged.connect(self._settings_changed)
         self.svc.toolStateChanged.connect(self.tplpplChanged)
+
+    def _look_again(self) -> None:
+        """The results on disk, now and then: for a tab in view or with a run under way, else once it is shown."""
+        if self._when_shown is None or self.active_job() is not None:
+            self.refresh_status()
+        else:
+            self._when_shown()
+
+    def _tell(self) -> None:
+        """``statusChanged``, when something it tells about changed. A run of an earlier session has no output here
+        that says how far it is: it is told at each look."""
+        engine, job = self.engine, self.current_job()
+        now = (self.state, self.folder, self.inspection, self.status_error, self.planning, self.input_path,
+               engine.id if engine else None, (job.id, job.state, job.unreconciled) if job else None)
+        if now != self._told or (job is not None and job.unreconciled):
+            self._told = now
+            self.statusChanged.emit()
 
     # ---- shared state
 
@@ -123,7 +143,7 @@ class RunController(QObject):
         job = self.current_job()
         if folder is None:
             self.folder, self.inspection, self.state = None, None, "pending"
-            self.statusChanged.emit()
+            self._tell()
             return
         if self.folder != folder:
             self.state = "pending"
@@ -137,15 +157,15 @@ class RunController(QObject):
             self.inspection = inspection
             self.status_error = "; ".join(inspection.errors) or None
             self.state = "unreconciled" if unreconciled else results_mod.derive_status(inspection, active)
-            self.statusChanged.emit()
+            self._tell()
 
         def failed(e: BaseException) -> None:
             if alive(self) and request == self._request:
                 self.status_error = str(e)
-                self.statusChanged.emit()
+                self._tell()
 
         tasks.run(lambda: results_mod.inspect_folder(folder), done, failed)
-        self.statusChanged.emit()
+        self._tell()
 
     # ---- run (Overview: default engine only)
 
@@ -165,13 +185,13 @@ class RunController(QObject):
             return
         self.planning = True
         self.state = "preparing"
-        self.statusChanged.emit()
+        self._tell()
 
         def finished(_started) -> None:
             self.planning = False
             self.refresh_status()
 
-        if not launch(window, [self.input_path], [self.engine], finished):
+        if not launch(window, [self.input_path], [self.engine], finished, owner=self):
             finished([])
 
     def stop(self) -> None:
@@ -184,6 +204,7 @@ class RunController(QObject):
         self.refresh_status()
 
     def shutdown(self) -> None:
+        self.closed = True
         self._poll.stop()
 
     # ---- TPL/PPL

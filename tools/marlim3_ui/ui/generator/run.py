@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import copy
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QProgressBar, QPushButton, QToolButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QMessageBox, QProgressBar, QPushButton, QToolButton, QWidget
 
-from ...app.services import INPUT, TOOL
+from ...app.services import INPUT, TOOL, to_trash
 from ...core import study as st
 from ...core.i18n import tr
+from ...core.presentation import file_size
 from .. import icons, tasks
 from ..live import Retranslatable
-from ..widgets import icon_button
+from ..widgets import alive, icon_button, plain
 
+ASK_ABOVE = 500  # cases
 STUDY = "study"  # the task-lock name of a generation
 
 
@@ -28,7 +30,7 @@ class RunRow(Retranslatable, QWidget):
         self.generate_btn.setProperty("role", "primary")
         self.bar = QProgressBar(textVisible=False, maximumWidth=160)
         self.bar.hide()
-        self.progress = QLabel(objectName="muted")
+        self.progress = plain(QLabel(objectName="muted"))
         self.cancel_btn = QPushButton(clicked=lambda: self.svc.cancel_tool(STUDY))
         self.cancel_btn.hide()
         self.config_menu = QMenu(self)
@@ -58,8 +60,26 @@ class RunRow(Retranslatable, QWidget):
         self.bar.setValue(i)
         self.progress.setText(tr("gen.progress", i=i, n=n, name=name))
 
-    def generate(self) -> None:
-        """No generic confirmation before generating."""
+    def _many(self, total: int, size: int) -> bool:
+        """Whether to write so many files (five keys with 20 values each are three million)."""
+        text = tr("gen.many", count=f"{total:,}".replace(",", " "), size=file_size(total * size))
+        return QMessageBox.question(self, tr("gen.generate"), text) == QMessageBox.StandardButton.Yes
+
+    def _taken(self, e: st.StudyExists) -> str:
+        """The folder already has these cases: ``replace``, ``new`` (another folder) or "" (cancel)."""
+        text = str(e) + "\n\n" + tr("gen.taken.replace" if e.replaceable else "gen.taken.foreign")
+        box = QMessageBox(QMessageBox.Icon.Question, tr("gen.generate"), text, parent=self)
+        new = box.addButton(tr("gen.taken.newFolder"), QMessageBox.ButtonRole.AcceptRole)
+        replace = box.addButton(tr("gen.taken.replaceButton"), QMessageBox.ButtonRole.DestructiveRole) \
+            if e.replaceable else None
+        box.addButton(tr("common.cancel"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(new)
+        box.exec()
+        clicked = box.clickedButton()
+        return "new" if clicked is new else "replace" if replace is not None and clicked is replace else ""
+
+    def generate(self, _checked: bool = False, *, replace: bool = False) -> None:
+        """No confirmation before generating, except for very many cases or a folder that has them already."""
         page = self.page
         page.docs.flush()
         doc = page.docs.doc
@@ -68,7 +88,9 @@ class RunRow(Retranslatable, QWidget):
             return
         try:
             cfg = page.build_config()
-            st.plan(cfg, doc.value, doc.path.name)
+            total = st.plan(cfg, doc.value, doc.path.name).total
+            if total > ASK_ABOVE and not replace and not self._many(total, len(doc.text.encode("utf-8"))):
+                return
             cancel = self.svc.begin_tool(STUDY)
         except (st.StudyError, RuntimeError) as e:
             self.svc.problem.emit(TOOL, str(e))
@@ -76,14 +98,15 @@ class RunRow(Retranslatable, QWidget):
         base, text, path, schema = copy.deepcopy(doc.value), doc.text, doc.path, page.docs.schema
 
         def progress(i: int, n: int, name: str) -> None:
-            tasks.call_soon(lambda: self._report(i, n, name))
+            tasks.call_soon(lambda: self._report(i, n, name) if alive(self) else None)
 
         def done(res: st.GenerationResult) -> None:
             self.svc.end_tool(STUDY)
             if res.files:
                 self.svc.add_to_batch([res.destination / f for f in res.files])
             msg = tr("gen.result." + res.state, count=len(res.files), path=res.destination, error=res.error or "")
-            self.progress.setText(msg)
+            if alive(self):  # its window may have closed meanwhile
+                self.progress.setText(msg)
             if res.state == "failed":
                 self.svc.problem.emit(TOOL, msg)
             else:
@@ -91,10 +114,21 @@ class RunRow(Retranslatable, QWidget):
 
         def failed(e: BaseException) -> None:
             self.svc.end_tool(STUDY)
+            if not alive(self):
+                self.svc.problem.emit(TOOL, str(e))
+                return
+            if isinstance(e, st.StudyExists):
+                self.progress.setText("")
+                answer = self._taken(e)
+                if answer == "new":
+                    page.directory.setText(st.free_directory(path, cfg.directory))
+                if answer:
+                    self.generate(replace=answer == "replace")
+                return
             self.progress.setText(str(e))
             self.svc.problem.emit(TOOL, str(e))
 
-        tasks.run(lambda: st.generate(cfg, base, text, path, schema, cancel, progress), done, failed)
+        tasks.run(lambda: st.generate(cfg, base, text, path, schema, cancel, progress, replace, to_trash), done, failed)
 
     def retranslate(self) -> None:
         self.generate_btn.setText(tr("gen.generate"))

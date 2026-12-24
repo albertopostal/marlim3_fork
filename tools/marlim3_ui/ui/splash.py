@@ -11,7 +11,9 @@ once and the first ``step`` paints the screen.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QRectF, Qt
+import html
+
+from PySide6.QtCore import QEvent, QRectF, Qt, QUrl
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPixmap
 from PySide6.QtWidgets import QSplashScreen, QWidget
 
@@ -34,8 +36,14 @@ def about_parts() -> tuple[str, str, str]:
 
 
 def about_html() -> str:
+    from ..resources import licenses_dir
+
     dev, versions, text = about_parts()
-    return f"<b>Marlim 3</b>{f' ({dev})' if dev else ''}<br>{versions}<br>{text}"
+    folder = licenses_dir()
+    where = "" if folder is None else (
+        f'<br><a href="{QUrl.fromLocalFile(str(folder)).toString()}">{html.escape(tr("about.licenses.open"))}</a>')
+    return (f"<b>Marlim 3</b>{f' ({dev})' if dev else ''}<br>{versions}<br>{text}"
+            f"<br><br>{html.escape(tr('about.licenses'))}{where}")
 
 
 def _pixmap() -> QPixmap:

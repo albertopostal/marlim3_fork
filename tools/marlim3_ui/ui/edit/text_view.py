@@ -11,12 +11,12 @@ import bisect
 import json
 
 from PySide6.QtCore import QRegularExpression, QTimer
-from PySide6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextFormat
+from PySide6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat, QTextFormat
 from PySide6.QtWidgets import (
     QHBoxLayout, QMenu, QPlainTextEdit, QPushButton, QTextEdit, QToolTip, QVBoxLayout, QWidget,
 )
 
-from ..live import Themed
+from ..live import Retranslatable, Themed, say
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
 from ...core import text_tools
@@ -104,7 +104,7 @@ def node_at(root: Node | None, offset: int) -> Node | None:
         node = nxt
 
 
-class TextView(Themed, QWidget):
+class TextView(Retranslatable, Themed, QWidget):
     def __init__(self, controller, parent: QWidget | None = None):
         super().__init__(parent)
         self.controller = controller
@@ -124,8 +124,8 @@ class TextView(Themed, QWidget):
         bar.setContentsMargins(8, 4, 8, 0)
         self.status = IconLabel(objectName="muted", wrap=True)
         bar.addWidget(self.status, 1)
-        self.take_btn = QPushButton(tr("text.conflict.take"))
-        self.keep_btn = QPushButton(tr("text.conflict.keep"))
+        self.take_btn = say(QPushButton(), setText="text.conflict.take")
+        self.keep_btn = say(QPushButton(), setText="text.conflict.keep")
         self.take_btn.clicked.connect(self._take_external)
         self.keep_btn.clicked.connect(self._keep_mine)
         for b in (self.take_btn, self.keep_btn):
@@ -137,7 +137,7 @@ class TextView(Themed, QWidget):
         self.edit.setFont(mono_font())
         self.edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.edit.setTabChangesFocus(False)
-        self.edit.setAccessibleName(tr("edit.tab.text"))
+        say(self.edit, setAccessibleName="edit.tab.text")
         self.highlighter = JsonHighlighter(self.edit.document())
         self.find_bar = FindBar(self.edit, self)  # Ctrl+F, Ctrl+H, Ctrl+G
         lay.addWidget(self.find_bar)
@@ -160,8 +160,11 @@ class TextView(Themed, QWidget):
         doc = self.controller.doc
         if doc is None or not doc.parsed.ok or self.has_pending:
             return None
-        node = node_at(doc.parsed.root, self.edit.cursorForPosition(pos).position())
+        node = node_at(doc.parsed.root, self._offset_at(pos))
         return node.pointer if node is not None else None
+
+    def _offset_at(self, pos) -> int:
+        return self.edit.positions().offset(self.edit.cursorForPosition(pos).position())
 
     def build_context_menu(self, pos) -> QMenu:
         menu = self.edit.createStandardContextMenu(pos)
@@ -181,6 +184,13 @@ class TextView(Themed, QWidget):
             return False
         text = json.dumps(doc.value, indent=2, ensure_ascii=False) + "\n"
         return self.controller.set_document_text(text)
+
+    def retranslate(self) -> None:
+        """The buttons follow by themselves; what the line below the text says is said again."""
+        if self._conflict:
+            self.status.set_message("warning", tr("text.conflict"))
+        elif not self._pending:
+            self._mark_issues()
 
     def apply_theme(self) -> None:
         self.highlighter.apply_theme()
@@ -222,7 +232,7 @@ class TextView(Themed, QWidget):
             self._loading = False
         self._shown = editor_text(self.edit)
         cursor = self.edit.textCursor()
-        cursor.setPosition(min(pos, len(self._shown)))
+        cursor.setPosition(min(pos, self.edit.document().characterCount() - 1))
         self.edit.setTextCursor(cursor)
         self.edit.verticalScrollBar().setValue(scroll)
         self._base_revision = doc.revision
@@ -303,11 +313,8 @@ class TextView(Themed, QWidget):
             sel.format.setUnderlineStyle(QTextCharFormat.UnderlineStyle.WaveUnderline)
             sel.format.setUnderlineColor(QColor(t.error))
             sel.format.setProperty(QTextFormat.Property.FullWidthSelection, False)
-            c = self.edit.textCursor()
-            c.setPosition(issue.offset)
-            c.setPosition(min(len(self.edit.toPlainText()), issue.offset + max(1, issue.length or 1)),
-                          QTextCursor.MoveMode.KeepAnchor)
-            sel.cursor = c
+            sel.cursor = self.edit.cursor_over(
+                issue.offset, min(len(self.edit.toPlainText()), issue.offset + max(1, issue.length or 1)))
             selections.append(sel)
         self.edit.set_layer("issues", selections)
         if self._conflict:
@@ -332,7 +339,7 @@ class TextView(Themed, QWidget):
             QToolTip.hideText()
             return
         shown, where = self._map(doc)
-        offset = self.edit.cursorForPosition(pos).position()
+        offset = self._offset_at(pos)
         node = node_at(doc.parsed.root, where[min(offset, len(where) - 1)])  # the file's offset
         if node is None or node.pointer == "":
             QToolTip.hideText()
@@ -357,11 +364,8 @@ class TextView(Themed, QWidget):
         def at(offset: int) -> int:  # the file's offset in the editor (a \r\n is one character there)
             return bisect.bisect_left(where, offset)
 
-        c = self.edit.textCursor()
-        c.setPosition(at(start))
-        c.setPosition(at(min(node.end, start + 400) if node.kind not in ("object", "array") else start + 1),
-                      QTextCursor.MoveMode.KeepAnchor)
-        self.edit.setTextCursor(c)
+        end = min(node.end, start + 400) if node.kind not in ("object", "array") else start + 1
+        self.edit.setTextCursor(self.edit.cursor_over(at(start), at(end)))
         self.edit.centerCursor()
         self.edit.setFocus()
 
@@ -370,8 +374,7 @@ class TextView(Themed, QWidget):
         doc = self.controller.doc
         if doc is not None and not self._pending:
             offset = bisect.bisect_left(self._map(doc)[1], offset)
-        c = self.edit.textCursor()
-        c.setPosition(max(0, min(offset, len(editor_text(self.edit)))))
-        self.edit.setTextCursor(c)
+        offset = max(0, min(offset, len(editor_text(self.edit))))
+        self.edit.setTextCursor(self.edit.cursor_over(offset, offset))
         self.edit.centerCursor()
         self.edit.setFocus()

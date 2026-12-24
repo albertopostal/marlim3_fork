@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import math
 
 import numpy as np
@@ -80,15 +81,27 @@ def pen_style(dash: str | bool) -> Qt.PenStyle:
     return PEN_STYLES.get(dash, Qt.PenStyle.SolidLine)
 
 
+class PlainLegend(pg.LegendItem):
+    """pyqtgraph reads a curve's name as HTML; ours have texts of the files, shown as they are."""
+
+    def addItem(self, item, name) -> None:  # noqa: N802 - pyqtgraph API
+        super().addItem(item, html.escape(name, quote=False))
+
+    def rename(self, item, name: str) -> None:
+        label = self.getLabel(item)
+        if label is not None:
+            label.setText(html.escape(name, quote=False))
+            self.updateSize()
+
+
 class MultiAxisPlot(Themed, UnitAware, PlotView):
     def __init__(self, parent: QWidget | None = None, legend_top: bool = False, log_y: bool = False,
                  export_name: str = "grafico", units_key: str | None = None):
         super().__init__(parent, log_y=log_y, export_name=export_name, units_key=units_key)
         pi = self.getPlotItem()
-        if legend_top:
-            self.legend = pi.addLegend(offset=(10, 5), colCount=4)
-        else:
-            self.legend = pi.addLegend(offset=(-10, 10))
+        self.legend = PlainLegend(offset=(10, 5), colCount=4) if legend_top else PlainLegend(offset=(-10, 10))
+        self.legend.setParentItem(pi.vb)
+        pi.legend = self.legend  # as ``pi.addLegend`` does
         self._views: dict[str, pg.ViewBox] = {}
         self._axes: list[pg.AxisItem] = []
         self._extra: list[pg.ViewBox] = []
@@ -206,10 +219,7 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
         if curve.name() == name:
             return
         curve.opts["name"] = name
-        label = self.legend.getLabel(curve)
-        if label is not None:
-            label.setText(name)
-            self.legend.updateSize()
+        self.legend.rename(curve, name)
 
     def fix_y(self, ranges: dict[str, tuple[float, float]]) -> None:
         """Hold each unit's Y axis at ``ranges[unit]`` (min, max), padded a little, instead of fitting the
@@ -248,6 +258,7 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
             vb.enableAutoRange()
         self.getPlotItem().getViewBox().enableAutoRange()
         self._sync()
+        self.crosshair.restore()
 
 
 class KeptCurves:
@@ -280,3 +291,5 @@ class KeptCurves:
             curve.setData(xs, ys)
             draw_fast(curve)
             plot.rename(curve, name)
+        for p in self.plots:
+            p.crosshair.restore()  # with the new values

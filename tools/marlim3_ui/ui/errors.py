@@ -79,8 +79,12 @@ def diagnostic_text() -> str:
     return diagnostics.diagnostic_info(extra)
 
 
+MAX_ERRORS = 50  # different errors with their details; the others are in the log
+
+
 class ErrorDialog(Retranslatable, QDialog):
-    """The errors of this session, latest summary on top. Closing it clears the list."""
+    """The errors since it opened, latest summary on top: equal ones once, with how many. Closing it clears the
+    list."""
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -118,26 +122,36 @@ class ErrorDialog(Retranslatable, QDialog):
         lay.addWidget(self.count)
         lay.addWidget(self.details, 1)
         lay.addLayout(buttons)
-        self.errors: list[tuple[str, str]] = []
+        self.errors: list[tuple[str, str]] = []  # the different ones, in the order they came
+        self.times: dict[tuple[str, str], int] = {}
+        self.total = 0
         self.retranslate()
 
     def add(self, summary: str, details: str) -> None:
-        self.errors.append((summary, details))
+        error = (summary, details)
+        self.total += 1
+        if error in self.times or len(self.errors) < MAX_ERRORS:
+            self.times[error] = self.times.get(error, 0) + 1
+        self._tell_count()
+        if self.times.get(error) != 1:
+            return
+        self.errors.append(error)
         self.summary.setText(summary)
-        self.count.setText(tr("error.count", count=len(self.errors)))
-        self.count.setVisible(len(self.errors) > 1)
         separator = "\n" + "─" * 60 + "\n" if self.details.toPlainText() else ""
         self.details.appendPlainText(f"{separator}{details.rstrip()}")
 
     def report_text(self) -> str:
         """Diagnostic information followed by every traceback shown, for a bug report."""
-        return f"{diagnostic_text()}\n\n{self.details.toPlainText()}\n"
+        repeated = "".join(f"{n} × {summary}\n" for (summary, _d), n in self.times.items() if n > 1)
+        return f"{diagnostic_text()}\n\n{repeated}{self.details.toPlainText()}\n"
 
     def copy_details(self) -> None:
         QApplication.clipboard().setText(self.report_text())
 
     def closeEvent(self, e) -> None:  # noqa: N802 - Qt API
         self.errors.clear()
+        self.times.clear()
+        self.total = 0
         self.details.clear()
         super().closeEvent(e)
 
@@ -147,8 +161,11 @@ class ErrorDialog(Retranslatable, QDialog):
         self.copy_btn.setText(tr("error.copy"))
         self.logs_btn.setText(tr("menu.openLogs").replace("&", ""))
         self.close_btn.setText(tr("common.close"))
-        if self.errors:
-            self.count.setText(tr("error.count", count=len(self.errors)))
+        self._tell_count()
+
+    def _tell_count(self) -> None:
+        self.count.setText(tr("error.count", count=self.total))
+        self.count.setVisible(self.total > 1)
 
 
 class ErrorReporter(QObject):
@@ -161,6 +178,7 @@ class ErrorReporter(QObject):
         self.dialog: ErrorDialog | None = None
         # Emitted from a worker thread, the queued connection runs ``_show`` on this object's (GUI) thread.
         self.reported.connect(self._show, Qt.ConnectionType.QueuedConnection)
+        self.seen: set[int] = set()  # errors shown already: one that repeats does not open the window again
 
     def report(self, summary: str, details: str) -> None:
         """Safe from any thread (the ``report`` callback of ``diagnostics.install_hooks``)."""
@@ -170,10 +188,16 @@ class ErrorReporter(QObject):
     @Slot(str, str)
     def _show(self, summary: str, details: str) -> None:
         try:
+            error = hash((summary, details))
+            if error in self.seen and (self.dialog is None or not alive(self.dialog) or not self.dialog.isVisible()):
+                return  # closed by the user since: the log has it
+            again = error in self.seen
+            self.seen.add(error)
             if self.dialog is None or not alive(self.dialog):
                 self.dialog = ErrorDialog(QApplication.activeWindow())
             self.dialog.add(summary, details)
-            self.dialog.show()
-            self.dialog.raise_()
+            if not again:
+                self.dialog.show()
+                self.dialog.raise_()
         except Exception:  # noqa: BLE001 - reported, the dialog's own error would come back here, in a loop
             log.exception("could not show the error dialog for: %s", summary)

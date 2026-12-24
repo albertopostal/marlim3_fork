@@ -75,6 +75,7 @@ class CodeEditor(QPlainTextEdit):
         self.updateRequest.connect(self._scroll_gutter)
         self.cursorPositionChanged.connect(self._cursor_moved)
         self.textChanged.connect(self._analyse.start)
+        self._positions: tuple[int, tt.Positions] | None = None  # of a revision of the text
         self._margins()
 
     # ---- gutter
@@ -98,6 +99,25 @@ class CodeEditor(QPlainTextEdit):
         cr = self.contentsRect()
         self.gutter.setGeometry(QRect(cr.left(), cr.top(), self.gutter_width(), cr.height()))
 
+    # ---- offsets of ``toPlainText()``, which Qt counts otherwise (``text_tools.Positions``)
+
+    def positions(self) -> tt.Positions:
+        revision = self.document().revision()
+        if self._positions is None or self._positions[0] != revision:
+            self._positions = (revision, tt.Positions(self.toPlainText()))
+        return self._positions[1]
+
+    def cursor_offset(self) -> int:
+        return self.positions().offset(self.textCursor().position())
+
+    def cursor_over(self, start: int, end: int) -> QTextCursor:
+        """A cursor that selects the text from ``start`` to ``end``."""
+        at = self.positions()
+        c = self.textCursor()
+        c.setPosition(at.shown(start))
+        c.setPosition(at.shown(end), QTextCursor.MoveMode.KeepAnchor)
+        return c
+
     # ---- layers of extra selections
 
     def set_layer(self, name: str, selections: list) -> None:
@@ -109,15 +129,12 @@ class CodeEditor(QPlainTextEdit):
         sel.format.setBackground(QColor(background))
         if full_width:
             sel.format.setProperty(QTextFormat.Property.FullWidthSelection, True)
-        c = self.textCursor()
-        c.setPosition(start)
-        c.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
-        sel.cursor = c
+        sel.cursor = self.cursor_over(start, end)
         return sel
 
     def _cursor_moved(self) -> None:
         t = tokens()
-        pos = self.textCursor().position()
+        pos = self.cursor_offset()
         self.set_layer("line", [] if self.isReadOnly() else [self._selection(pos, pos, t.raised, full_width=True)])
         found = tt.bracket_at(self.pairs, self.toPlainText(), pos) if self.pairs else None
         sels = []
@@ -250,9 +267,13 @@ class FindBar(Retranslatable, Themed, QWidget):
         text = self.editor.toPlainText()
         self.matches = tt.find_all(text, self.query.text(), self.case.isChecked())
         if not keep or self.index >= len(self.matches):
-            cursor = self.editor.textCursor().selectionStart()
-            self.index = next((i for i, m in enumerate(self.matches) if m >= cursor), 0 if self.matches else -1)
+            self._nearest(self.editor.textCursor().selectionStart())
         self._paint()
+
+    def _nearest(self, position: int) -> None:
+        """The first match from the editor's ``position`` on, else the first one."""
+        offset = self.editor.positions().offset(position)
+        self.index = next((i for i, m in enumerate(self.matches) if m >= offset), 0 if self.matches else -1)
 
     def _paint(self) -> None:
         n = len(self.query.text())
@@ -271,10 +292,7 @@ class FindBar(Retranslatable, Themed, QWidget):
             return
         self.index = (self.index + delta) % len(self.matches)
         start = self.matches[self.index]
-        c = self.editor.textCursor()
-        c.setPosition(start)
-        c.setPosition(start + len(self.query.text()), QTextCursor.MoveMode.KeepAnchor)
-        self.editor.setTextCursor(c)
+        self.editor.setTextCursor(self.editor.cursor_over(start, start + len(self.query.text())))
         self.editor.centerCursor()
         self._paint()
 
@@ -284,13 +302,11 @@ class FindBar(Retranslatable, Themed, QWidget):
         if self.index < 0:
             self.index = 0
         start, n = self.matches[self.index], len(self.query.text())
-        c = self.editor.textCursor()
-        c.setPosition(start)
-        c.setPosition(start + n, QTextCursor.MoveMode.KeepAnchor)
+        c = self.editor.cursor_over(start, start + n)
         c.insertText(self.replacement.text())
         self.search(keep=True)
         if self.matches:
-            self.index = min(self.index, len(self.matches) - 1)
+            self._nearest(c.position())  # past the new text, which may have what is looked for (10 → 100)
             self.step(0)
 
     def replace_all(self) -> None:
@@ -299,9 +315,10 @@ class FindBar(Retranslatable, Themed, QWidget):
         n, new = len(self.query.text()), self.replacement.text()
         c = self.editor.textCursor()
         c.beginEditBlock()  # one undo step
+        at = self.editor.positions()  # from the end back: what is before a match keeps its place
         for start in reversed(self.matches):
-            c.setPosition(start)
-            c.setPosition(start + n, QTextCursor.MoveMode.KeepAnchor)
+            c.setPosition(at.shown(start))
+            c.setPosition(at.shown(start + n), QTextCursor.MoveMode.KeepAnchor)
             c.insertText(new)
         c.endEditBlock()
         self.search()

@@ -26,8 +26,9 @@ from ..theme import tokens
 from .. import icons
 from ..components.icon_label import IconLabel
 from ..table_tools import TableTools
-from ..widgets import LazyRefresh, context_menu
+from ..widgets import LazyRefresh, context_menu, plain_tip
 from .. import controller as controller_mod
+from ..problems import latest
 
 
 def _usable(controller) -> dict | None:
@@ -152,7 +153,8 @@ class SummaryView(LazyRefresh, QScrollArea):
             self.cards.addStretch(1)
             return
         self.label.hide()
-        s = summary_mod.summarize(value)
+        built = {which: controller_mod.line(self.controller, which) for which in (geometry.PRODUCTION, geometry.SERVICE)}
+        s = summary_mod.summarize(value, (built[geometry.PRODUCTION], built[geometry.SERVICE]))
         t = tokens()
 
         def link(ptr: str | None, text: str) -> str:
@@ -181,7 +183,7 @@ class SummaryView(LazyRefresh, QScrollArea):
                  "<br>".join(f"{link(e.pointer, e.name)} · {summary_mod.format_length(e.s)} m" for e in ln.equipment)
                  or html.escape(tr("summary.noEquipment"))),
             ]
-            xs, ys = geometry.polyline(geometry.build_line(value, ln.line))
+            xs, ys = geometry.polyline(built[ln.line])
             self._card(name, cells, Sparkline(xs, ys))
             texts += [name] + [f"{k}: {v}" for k, v in cells[:-1]]
             texts += [f"{tr('summary.equipment')}: {e.name} {summary_mod.format_length(e.s)} m" for e in ln.equipment]
@@ -351,7 +353,7 @@ class SectionsView(Retranslatable, UnitAware, LazyRefresh, QSplitter):
                 item = QTableWidgetItem(text)
                 item.setData(Qt.ItemDataRole.UserRole, th.pointer)
                 if th.diagnostics:
-                    item.setToolTip("\n".join(d.message for d in th.diagnostics))
+                    item.setToolTip(plain_tip("\n".join(d.message for d in th.diagnostics)))
                 self.table.setItem(r, c, item)
             self.table.setCellWidget(r, 0, self._open_button(th.pointer))
         self.diag.set_message("warning", "\n".join(f"{jp.display(d.pointer)}: {d.message}" for d in diags[:20]))
@@ -407,7 +409,7 @@ class SectionsView(Retranslatable, UnitAware, LazyRefresh, QSplitter):
 
 
 class ProblemsView(Retranslatable, QTreeWidget):
-    """What is wrong with the model (``controller.problems``); a click goes to the path in Texto."""
+    """What is wrong with the model (``ui/problems.py``); a click goes to the path in Texto."""
 
     def __init__(self, controller, goto, parent: QWidget | None = None):
         super().__init__(parent)
@@ -424,20 +426,34 @@ class ProblemsView(Retranslatable, QTreeWidget):
         self.count = 0
         self.missing_files = False  # a file the model names is missing or cannot be read
         self.tools = TableTools(self, "problems")
+        self._of: object = None  # the document whose problems are listed
         controller.changed.connect(self.refresh)
+        controller.checked.connect(self.refresh)
         self.refresh()
 
     def retranslate(self) -> None:
         self.refresh()
 
-    def issues(self):
-        return controller_mod.problems(self.controller)
+    def _waiting(self) -> None:
+        """A large model is being checked: its list stays until then; another model's goes."""
+        if self._of is self.controller.doc:
+            return
+        self._of = self.controller.doc
+        self.clear()
+        self.count, self.missing_files = 0, False
+        item = QTreeWidgetItem(["", "", "", tr("problems.checking")])
+        item.setFlags(Qt.ItemFlag.NoItemFlags)
+        self.addTopLevelItem(item)
 
     def refresh(self) -> None:
         self.setHeaderLabels([tr("problems.col.severity"), tr("problems.col.source"), tr("problems.col.path"),
                               tr("problems.col.message")])
+        issues = latest(self.controller)
+        if issues is None:
+            self._waiting()
+            return
+        self._of = self.controller.doc
         self.clear()
-        issues = self.issues()
         self.count = len(issues)
         self.missing_files = any(i.source == FILES for i in issues)
         for issue in issues[:2000]:

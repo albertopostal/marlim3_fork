@@ -15,7 +15,7 @@ from PySide6.QtCore import QObject, Signal
 
 from .controller import DocumentController
 
-FORWARDED = ("changed", "pathChanged", "selectionChanged", "helpChanged", "error", "notice")
+FORWARDED = ("changed", "pathChanged", "selectionChanged", "helpChanged", "error", "notice", "checked")
 
 
 class ActiveDocument(QObject):
@@ -25,6 +25,7 @@ class ActiveDocument(QObject):
     helpChanged = Signal(str)
     error = Signal(str)
     notice = Signal(str)
+    checked = Signal()
     activeChanged = Signal()  # the current tab changed (or closed)
 
     def __init__(self, parent: QObject | None = None):

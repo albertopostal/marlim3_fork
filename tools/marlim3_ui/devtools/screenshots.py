@@ -91,6 +91,7 @@ def _screens(window, model: Path, results: Path | None = None) -> list[tuple[str
         tab = window.library.profiles["temperature"]
         tab.editor.name.setText("Sea, summer")
         tab.editor.table.set_points([0, -50, -200, -500, -1000, -2000], [26, 24, 16, 8, 4.5, 4])
+        tab.editor.settle()  # an example: closing the window does not ask about it
 
     def results_view(key: str):
         def show():

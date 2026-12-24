@@ -84,6 +84,11 @@ def test_output_profiles(tab, monkeypatch):
     _shot(tab, "output")
     prof.plan.set_plan([(0, 10000), (40000, 5000)])
     prof.preview_times()
+    prof.plan.set_plan([(0, 0.0001)])
+    prof.preview_times()
+    assert "500 010 001" in prof.preview.text() and not prof.generate_btn.isEnabled() and not prof.generate()
+    prof.plan.set_plan([(0, 10000), (40000, 5000)])
+    prof.preview_times()
     assert prof.times() == [0, 10000, 20000, 30000, 40000, 45000, 50000, 50001]
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     assert prof.generate()

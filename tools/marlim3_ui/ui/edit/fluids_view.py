@@ -27,9 +27,10 @@ from ...core import fluids as fl
 from ...core import jsonpointer as jp
 from ...core import unit_system as us
 from ...core.i18n import tr
+from ...core.model import as_dict
 from ...core.presentation import format_cell
 from .. import icons
-from ..controller import schema_problems
+from ..problems import schema_problems
 from ..theme import tokens
 from ..table_tools import TableTools
 from ..widgets import (LazyRefresh, PaneSplitter, Panel, context_menu, engine_unit, icon_button, shown_value,
@@ -261,7 +262,7 @@ class OptionsForm(QWidget):
         rl = QHBoxLayout(row)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.addWidget(edit, 1)
-        browse = icon_button("open-folder", tr("fluids.browse"))
+        browse = icon_button("open-folder", key="fluids.browse")
         browse.clicked.connect(lambda _c=False, key=key: self.browse(key))
         rl.addWidget(browse)
         row.setProperty("edit", edit)
@@ -283,22 +284,29 @@ class OptionsForm(QWidget):
             present = key in cfg
             current = cfg[key] if present else (h.default if h is not None and h.has_default else None)
             label = self.labels[key]
-            tip = (h.description if h is not None and h.description else tr("help.noDescription"))
-            if not present:
-                tip += "\n\n" + tr("fluids.defaultUsed")
-            problems = schema_problems(self.controller).get(self.controller.doc_pointer(self.pointer(key)), [])
-            for message in problems[:3]:
-                tip += "\n\n" + tr("table.problem") + " " + message
-            label.setToolTip(tip)
             label.setEnabled(True)
-            font = label.font()
-            font.setItalic(not present)
-            font.setBold(bool(problems))  # a value the schema rejects, in bold red (the model still runs)
-            label.setFont(font)
-            label.setStyleSheet(f"color: {tokens().status('error')}" if problems else "")
             self._show(key, current, present, value)
-            self.fields[key].setToolTip(tip)
         self._filling = False
+        self.mark()
+
+    def mark(self) -> None:
+        """The values the schema rejects in bold red, with the reason in their tooltips (the model still runs);
+        the names of those left at their defaults in italic."""
+        cfg = as_dict((_usable(self.controller) or {}).get(fl.CONFIG))
+        problems = schema_problems(self.controller)
+        for key, label in self.labels.items():
+            h = self.controller.help_for(self.pointer(key))
+            tip = h.description if h is not None and h.description else tr("help.noDescription")
+            if key not in cfg:
+                tip += "\n\n" + tr("fluids.defaultUsed")
+            found = problems.get(self.controller.doc_pointer(self.pointer(key)), [])
+            for message in found[:3]:
+                tip += "\n\n" + tr("table.problem") + " " + message
+            # in the style: with the application's style sheet, the label's own font would not last
+            label.setStyleSheet(("" if key in cfg else "font-style: italic;")
+                                + (f"font-weight: bold; color: {tokens().status('error')}" if found else ""))
+            label.setToolTip(tip)
+            self.fields[key].setToolTip(tip)
 
     def _show(self, key: str, current: Any, present: bool, value: dict | None) -> None:
         w = self.fields[key]
@@ -469,6 +477,7 @@ class FluidsView(Retranslatable, UnitAware, LazyRefresh, QWidget):
         lay.addWidget(self.split, 1)
         self.table.currentCellChanged.connect(lambda *_a: self._highlight())
         controller.changed.connect(self.request_refresh)
+        controller.checked.connect(self.form.mark)  # only the marks: a value may be being typed
         self.request_refresh()
 
     def apply_units(self) -> None:

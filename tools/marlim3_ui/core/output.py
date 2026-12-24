@@ -14,11 +14,13 @@ Every pointer has Portuguese keys; each ``*_changes`` gives the (pointer, value)
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass
 from typing import Any
 
 from . import geometry
 from . import jsonpointer as jp
+from .i18n import tr
 from .model import as_dict, finite, is_active, is_obj
 from .steady import set_changes
 
@@ -49,20 +51,31 @@ def variable_keys(schema_props: list[str], types: dict[str, str | None]) -> list
 # ---- profiles
 
 
+class TooManyInstants(ValueError):
+    """A plan of more than ``MAX_INSTANTS`` profiles; ``count`` is what it asks for."""
+
+    def __init__(self, count: int):
+        super().__init__(f"{count} instants")
+        self.count = count
+
+
 def profile_times(plan: list[tuple[float, float]], final: float) -> list[float]:
     """Instants from 0 to ``final``: each row ``(from, every)`` holds until the next row's ``from``.
 
-    The first row starts at 0 whatever its ``from``; ``final`` is always the last instant."""
+    The first row starts at 0 whatever its ``from``; ``final`` is always the last instant. ``TooManyInstants``
+    when they would be more than ``MAX_INSTANTS``: a cut plan would leave most of the simulation out."""
     rows = sorted((float(a), float(b)) for a, b in plan if finite(a) and finite(b) and b > 0)
     if not rows or not finite(final) or final <= 0:
         return [0.0]
     out: list[float] = []
-    for i, (start, every) in enumerate(rows):
-        start = 0.0 if i == 0 else max(start, 0.0)
-        end = rows[i + 1][0] if i + 1 < len(rows) else final
-        end = min(end, final)
+    starts = [0.0, *(max(a, 0.0) for a, _b in rows[1:])]
+    ends = [min(a, final) for a, _b in rows[1:]] + [final]
+    count = sum(max(end - start, 0.0) / every for start, end, (_a, every) in zip(starts, ends, rows))
+    if count > MAX_INSTANTS:
+        raise TooManyInstants(math.ceil(count) + 1 if math.isfinite(count) else sys.maxsize)
+    for start, end, (_a, every) in zip(starts, ends, rows):
         t = start
-        while t < end - 1e-9 and len(out) < MAX_INSTANTS:
+        while t < end - 1e-9:
             if not out or t > out[-1] + 1e-9:
                 out.append(tidy(t))
             t += every
@@ -227,6 +240,6 @@ def trend_marks(doc: Any, production: geometry.Line | None, service: geometry.Li
                 continue
             raw = _get(doc, p.pointer)
             requested = {k: raw.get(k) for k in ("rotulo", "comprimentoMedido", "dt")} if is_obj(raw) else {}
-            requested["variáveis"] = ", ".join(p.variables)
+            requested[tr("out.vars.title")] = ", ".join(p.variables)
             marks.append(Accessory(TRENDS[which], p.pointer, LINES[which], at.s, at.x, at.y, "center", requested))
     return marks

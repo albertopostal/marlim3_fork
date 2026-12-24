@@ -24,7 +24,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
 from marlim3_ui.core import i18n  # noqa: E402
 from marlim3_ui.core import steady as st  # noqa: E402
-from marlim3_ui.ui import controller as controller_mod  # noqa: E402
+from marlim3_ui.ui import problems as problems_mod  # noqa: E402
 from marlim3_ui.ui import theme  # noqa: E402
 from marlim3_ui.ui.main_window import MainWindow, windows  # noqa: E402
 from marlim3_ui.ui.services import Services, services  # noqa: E402
@@ -169,7 +169,7 @@ def test_flow_model_51_is_offered_and_says_what_it_needs(tab, monkeypatch):
     pipes = _saved(tab)["productionPipe"]
     assert [p.get("ssFlowModel") for p in pipes].count(51) == 3
     assert "3 × TUFFP UM 2026" in flow.summary.text()
-    assert not [m for m in controller_mod.schema_issues(tab.docs) if "correlacaoMR2" in m.pointer
+    assert not [m for m in problems_mod.schema_issues(tab.docs) if "correlacaoMR2" in m.pointer
                 or "ssFlowModel" in m.pointer]  # the schema has no list of values: 51 is accepted
 
 

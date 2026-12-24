@@ -19,6 +19,7 @@ Owners add their own items with ``add_menu_extender(fn(menu, scene_pos))``.
 
 from __future__ import annotations
 
+import html
 import math
 from collections.abc import Callable
 from pathlib import Path
@@ -186,7 +187,9 @@ class UnitAxis(pg.AxisItem):
     def _apply_label(self, **kwargs) -> None:
         unit = self.shown_unit()
         self.autoSIPrefix = self.display_unit is None and self.source_unit in AUTO_PREFIX_UNITS
-        super().setLabel(self.title, units_mod.label(unit) if unit else unit, **kwargs)  # °F, not F
+        # °F, not F; as it is written: pyqtgraph would read HTML in a column's name
+        super().setLabel(html.escape(self.title, quote=False),
+                         html.escape(units_mod.label(unit), quote=False) if unit else unit, **kwargs)
         self.updateAutoSIPrefix()
 
     def updateAutoSIPrefix(self) -> None:  # noqa: N802 - pyqtgraph API

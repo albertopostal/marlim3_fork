@@ -15,7 +15,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyMod
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableView, QVBoxLayout, QWidget
 
-from ..live import Retranslatable
+from ..live import Retranslatable, say
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
 from ...core.presentation import format_cell
@@ -193,7 +193,7 @@ class FullHelpPanel(Retranslatable, Panel):
                 hh.moveSection(hh.visualIndex(col), visual)
             for col, width in ((0, 220), (1, 70), (6, 60), (4, 80)):
                 hh.resizeSection(col, width)
-        self.view.setAccessibleName(tr("help.full.title"))
+        say(self.view, setAccessibleName="help.full.title")
         hidden = tuple(c for c in range(len(COLUMNS)) if c not in COMPACT_COLUMNS) if compact else ()
         self.tools = TableTools(self.view, "help.compact" if compact else "help", default_hidden=hidden)
         lay.addWidget(self.view, 1)

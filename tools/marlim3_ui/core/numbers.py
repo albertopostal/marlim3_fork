@@ -57,6 +57,9 @@ def pasted(cells: Sequence[str]) -> list[str]:
             raise AmbiguousNumber(cell.strip())
     bodies = [_ungrouped(m) if m else "" for m in found]
     dots, commas = any(map(_surely_dot, bodies)), any(map(_surely_comma, bodies))
+    unsure = [body for body in bodies if _groups_or_decimals(body)]
+    if not dots and not commas and len({"," in body for body in unsure}) > 1:  # one of them groups thousands
+        raise AmbiguousNumber(unsure[0])
     out = []
     for cell, m, body in zip(cells, found, bodies):
         number = _dotted(body, dots, commas) if body else None

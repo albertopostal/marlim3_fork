@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QStyleOptionComboBox, QStylePainter, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
 )
 
-from .live import Retranslatable
+from .live import Retranslatable, say
 from ..core import jsonpointer as jp
 from ..core import unit_system as us
 from ..core import units as un
@@ -296,7 +296,7 @@ class ElidingComboBox(QComboBox):
 
     def _update_tip(self) -> None:
         text = self.currentText()
-        self.setToolTip(text if not self.isEditable() and self.elided_text() != text else "")
+        self.setToolTip(plain_tip(text) if not self.isEditable() and self.elided_text() != text else "")
 
     def resizeEvent(self, e) -> None:  # noqa: N802 - Qt API
         super().resizeEvent(e)
@@ -361,17 +361,29 @@ def _chevron(name: str):
     return icons.icon(name, "muted", active="text")
 
 
+def plain(label: QLabel) -> QLabel:
+    """``label`` shows texts of files or of the model: as they are, never read as HTML (Qt guesses otherwise, and
+    an ``<img>`` there would load a file, or ask a server for it)."""
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    return label
+
+
+def plain_tip(text: str) -> str:
+    """``text`` of a file or of the model as a tooltip, which has no format to set."""
+    return f"<qt>{html.escape(text)}</qt>".replace("\n", "<br>") if "<" in text else text
+
+
 def icon_button(name: str, tooltip: str = "", accessible: str | None = None, color: str = "muted",
-                size: int = 16) -> QToolButton:
+                size: int = 16, key: str = "") -> QToolButton:
     """A borderless button showing only icon ``name`` (``icons.SEMANTIC``); the tooltip names it and is its
-    accessible name too, since there is no text."""
+    accessible name too, since there is no text. ``key``: the tooltip by its key, which follows the language."""
     from . import icons
 
     b = ghost_button("", tooltip, accessible or tooltip)
     b.setIcon(icons.icon(name, color, active="text"))
     b.setIconSize(icons.icon_size(size))
     b.setProperty("icon", name)
-    return b
+    return say(b, setToolTip=key, setAccessibleName=key) if key else b
 
 
 def ghost_button(text: str, tooltip: str = "", accessible: str | None = None) -> QToolButton:
@@ -399,12 +411,12 @@ class Banner(QFrame):
         from .components.icon_label import IconView
 
         self.icon = IconView(size=18)
-        self.text = QLabel()
+        self.text = plain(QLabel())
         self.text.setWordWrap(True)
         self.text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.text.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.extra = QHBoxLayout()
-        self.close_btn = icon_button("close", tr("app.dismiss"))
+        self.close_btn = icon_button("close", key="app.dismiss")
         self.close_btn.clicked.connect(self._dismiss)
         self.about = ""
         self._told = QTimer(self, singleShot=True, interval=0)  # active during the event that told the message
@@ -615,8 +627,8 @@ class _Reveal(QToolButton):
     """A hidden pane: a small round button over the edge of the pane that took its place; a click shows
     the pane again. It lives on that neighbour (never in the splitter, which would take it as a pane)."""
 
-    def __init__(self) -> None:
-        super().__init__(None)
+    def __init__(self, pane: QWidget) -> None:
+        super().__init__(pane)  # goes with its pane until a neighbour takes it
         self.setObjectName("paneReveal")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedSize(REVEAL_SIZE, REVEAL_SIZE)
@@ -678,7 +690,7 @@ class PaneSplitter(QSplitter):
         btn.clicked.connect(lambda: self.set_collapsed(key, not self.is_collapsed(key)))
         panel.add_action(btn)
         panel.collapse_btn = btn
-        reveal = _Reveal()
+        reveal = _Reveal(panel)
         reveal.clicked.connect(lambda: self.set_collapsed(key, False))
         panel.rail = reveal
         panel.collapsed = False

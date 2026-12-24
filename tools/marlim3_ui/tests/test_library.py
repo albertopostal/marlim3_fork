@@ -35,6 +35,14 @@ def test_profiles_saved_and_listed_in_the_library(tmp_path):
     assert back.points() == [(-100.0, 20.0), (0.0, 25.0)]
 
 
+def test_a_hole_in_a_profile_takes_its_pair_along(tmp_path):
+    path = lib.save_profile(tmp_path, lib.Profile("temperature", "Mar", [0, -100, -200], [25, 20, 10]))
+    path.write_text(path.read_text().replace("-100.0", "null"))
+    back = lib.load_profile(path)
+    assert back.points() == [(-200.0, 10.0), (0.0, 25.0)]  # -200 had 20, the value of the row before
+    assert [p.name for p in path.parent.iterdir()] == ["Mar.json"]
+
+
 def test_y_follows_xy_mode_or_the_surface(model):
     assert lib.default_reference(model) == lib.MODEL  # the demo uses XY
     riser = {p.label: p for p in lib.plan(model, SEA, lib.SURFACE)}["Riser"]

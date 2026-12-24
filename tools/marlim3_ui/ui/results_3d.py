@@ -36,6 +36,7 @@ from .live import Retranslatable, UnitAware
 from .pattern_legend import PatternLegendBar
 from .plotting import report
 from .results_page import ResultsWorkspace, SliderFollow, profile_picks, show_instants
+from .results_parts import unread_notes
 from .scene3d import drawer
 from .scene3d.canvas import Scene, SceneCanvas
 from .scene3d.controls import RatioSlider, TimeBar
@@ -337,7 +338,9 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         self._set_legend(fp.legend(shown))
         self.canvas.caption = self._caption()
         missing = [] if flow.patterns is not None else [tr("results.scene.noPattern")]
-        self.status.setText(" ".join(missing + ([] if found.layout.from_model else [tr("results.scene.noModel")])))
+        unread = [note + "." for note in unread_notes(found.profiles.unread)]
+        self.status.setText(" ".join(missing + ([] if found.layout.from_model else [tr("results.scene.noModel")])
+                                     + unread))
 
     def _set_legend(self, blocks: tuple[fp.Block, ...]) -> None:
         self.legend.set_blocks(blocks)

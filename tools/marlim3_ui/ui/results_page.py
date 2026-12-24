@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QTabWidget, QTableView, QTreeView, QVBoxLayout, QWidget,
 )
 
-from .live import Retranslatable, Themed, UnitAware
+from .live import Retranslatable, Themed, UnitAware, say
 from ..app import preferences as pref
 from ..core import dat
 from ..core import flow_patterns as fp
@@ -39,13 +39,15 @@ from ..app.services import FILE, RESULTS, TOOL, services
 from .components.search_field import SearchField
 from .table_tools import TableTools
 from .components.icon_label import IconLabel
-from .results_parts import OptionsDrawer, ResultsEmpty, swatch
+from .results_parts import (
+    OptionsDrawer, ResultsEmpty, no_instants, profiles_unread, swatch, unread_notes,
+)
 from .components.segmented import SegmentedControl
 from .edit.timeline import StaticModel, TimelineBar, with_timeline
 from ..core.jobs import Job
 from .widgets import (
     ElidingComboBox, PaneSplitter, PaneRef, Panel, PanesButton, alive, connect_while, context_menu, icon_button,
-    remember_panes, swap_in,
+    plain, plain_tip, remember_panes, swap_in,
 )
 
 LINES = ("production", "service")
@@ -116,14 +118,16 @@ class DatasetModel(QAbstractTableModel):
         if self.transposed:
             if index.row() >= len(self.ds.columns):  # the lines "name = value unit" below the table
                 m = self.ds.metrics[index.row() - len(self.ds.columns)]
-                if role == Qt.ToolTipRole or index.column() == 0:
+                if role == Qt.ToolTipRole:
+                    return plain_tip(m.label)
+                if index.column() == 0:
                     return m.label
                 if index.column() == self._values() + 1:  # "(m3)" in the file, "m3" like the columns' units
                     return m.unit[1:-1] if m.unit.startswith("(") and m.unit.endswith(")") else m.unit
                 return f"{m.value:.10g}" if index.column() == 1 else ""
             col = self.ds.columns[index.row()]
             if role == Qt.ToolTipRole:
-                return col.name
+                return plain_tip(col.name)
             if index.column() == 0:
                 return dat.variable_name(col)
             if index.column() == self._values() + 1:
@@ -145,11 +149,11 @@ class DatasetDetails(UnitAware, QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
-        self.meta = QLabel(objectName="muted")
+        self.meta = plain(QLabel(objectName="muted"))
         self.meta.setWordWrap(True)
         self.meta.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.partial = IconLabel(wrap=True)
-        self.csv_btn = QPushButton(tr("results.csv"))
+        self.csv_btn = say(QPushButton(), setText="results.csv")
         self.csv_btn.clicked.connect(self._csv)
         row.addWidget(self.meta, 1)
         row.addWidget(self.csv_btn)
@@ -212,7 +216,7 @@ class DatasetDetails(UnitAware, QWidget):
         if ds.encoding != "utf-8":
             bits.append(ds.encoding)
         self.meta.setText("  ·  ".join(bits))
-        self.meta.setToolTip(ds.file + "\n" + "\n".join(md.lines[:20]))
+        self.meta.setToolTip(plain_tip(ds.file + "\n" + "\n".join(md.lines[:20])))
         if ds.partial or ds.error:
             text = tr("results.partial", rows=ds.incomplete_rows)
             if ds.error:
@@ -232,8 +236,7 @@ class DatasetDetails(UnitAware, QWidget):
                                               "CSV (*.csv)")
         if path:
             def write() -> None:
-                with open(path, "w", encoding="utf-8", newline="") as fh:
-                    fh.write(dat.to_csv(ds))  # the whole file, not just the visible curve/instant
+                dat.write_csv(path, dat.csv_rows(ds))  # the whole file, not just the visible curve/instant
 
             svc = services()  # on a worker: a large file takes seconds
             tasks.run(write, lambda _: svc.settled.emit(FILE, ""), lambda e: svc.problem.emit(FILE, str(e)))
@@ -555,7 +558,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked if case.checked else Qt.CheckState.Unchecked)
             item.setData(Qt.ItemDataRole.UserRole, rs.case_key(case))
-            item.setToolTip("\n".join(f.name for f in case.files[:40]))
+            item.setToolTip(plain_tip("\n".join(f.name for f in case.files[:40])))
             self.cases_list.addItem(item)
             if rs.case_key(case) == current:
                 self.cases_list.setCurrentItem(item)
@@ -789,7 +792,7 @@ class _ModelLink(QObject):
         if folder == self.folder and not force:
             return
         self.folder = folder
-        ws.results.cases = []  # another case replaces it (not a removal: nothing to keep out)
+        ws.results.clear()  # another case replaces it, or the same one read again
         ws.cases_hint.setText("")
         if folder is not None:
             ws.folder_edit.setText(str(folder))
@@ -831,7 +834,8 @@ class _CaseSource(QObject):
 
 
 def _dat_signature(folders: list[Path]) -> tuple:
-    """What the result files of ``folders`` look like now (name, size, time): a change means new results."""
+    """What the result files of ``folders`` look like now (name, size, time), and their subfolders (a new case may
+    appear in one): a change means new results."""
     out = []
     for folder in folders:
         try:
@@ -840,6 +844,8 @@ def _dat_signature(folders: list[Path]) -> tuple:
                     if e.is_file() and results_mod.DAT_RE.match(e.name):
                         st = e.stat()
                         out.append((str(folder), e.name, st.st_size, st.st_mtime_ns))
+                    elif e.is_dir(follow_symlinks=False):
+                        out.append((str(folder), e.name, -1, e.stat().st_mtime_ns))
         except OSError:
             out.append((str(folder), "", 0, 0))  # unreadable now: compared as such
     return tuple(sorted(out))
@@ -870,8 +876,10 @@ class LiveRefresh(QObject):
         ws = self.page.ws
         if ws.link is not None:
             folder = ws.link.model_folder()
-            return [folder] if folder is not None else []
-        return [c.path for c in ws.results.cases]
+            roots = [folder] if folder is not None else []
+        else:
+            roots = [c.source for c in ws.results.cases if c.source is not None]
+        return list(dict.fromkeys(roots + [c.path for c in ws.results.cases]))  # a case may be in a subfolder
 
     def tick(self) -> None:
         ws = self.page.ws
@@ -1052,7 +1060,7 @@ class _ChartTab(Retranslatable, QWidget):
         self._load = 0
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 8, 0, 0)
-        self.status = QLabel(objectName="muted")
+        self.status = plain(QLabel(objectName="muted"))
         self.status.setWordWrap(True)
         self.status_row = QHBoxLayout()
         self.status_row.addWidget(self.status, 1)
@@ -1095,7 +1103,7 @@ class _ChartTab(Retranslatable, QWidget):
         self.split.setSizes([900, 290])
         lay.addWidget(self.split, 1)
         self._remember(self.stack, "stack", hidden=("details",))  # Dados hidden at first: the chart takes the height
-        self.image_btn = QPushButton(tr("export.image"))
+        self.image_btn = say(QPushButton(), setText="export.image")
         self.image_btn.clicked.connect(self.export_image)
         self.display = ElidingComboBox(self)  # placed by Tendências and Perfis; owned here in any case
         for key in DISPLAYS:
@@ -1508,7 +1516,7 @@ class TrendsView(_ChartTab):
             for line, box in self.boxes.items():
                 first = next((p for p in per_line[line] if p), [])
                 found = found or bool(first)
-                current = box.position.currentData()
+                current = self.editing[line]  # by its file: the index changes when files appear
                 box.position.blockSignals(True)
                 box.position.clear()
                 if first:
@@ -1516,8 +1524,8 @@ class TrendsView(_ChartTab):
                 for i, p in enumerate(first):
                     length = f"{p.length:g} m" if p.length is not None else "—"
                     box.position.addItem(f"{p.label} · {length} · {p.file.name}", i)
-                idx = box.position.findData(current)
-                box.position.setCurrentIndex(idx if idx >= 0 else (1 if first else -1))
+                keys = ["*", *map(_position_key, first)] if first else []
+                box.position.setCurrentIndex(keys.index(current) if current in keys else (1 if first else -1))
                 box.position.blockSignals(False)
                 self.editing[line] = self._key_of(line, box.position.currentData() if box.position else None)
                 self._mark_positions(line)
@@ -1653,10 +1661,11 @@ class TrendsView(_ChartTab):
         first = first or next((dss[0] for _l, _p, dss, _m in loaded if dss), None)
         note = _job_note(Path(first.file).parent) if first else ""
         self.details.set_dataset(first, note)
+        notes = [] if n else [tr("results.nothingToPlot")]
         if n and self._missing:
-            self.status.setText(tr("results.trend.unmatched", names="; ".join(self._missing[:6])))
-        else:
-            self.status.setText("" if n else tr("results.nothingToPlot"))
+            notes.append(tr("results.trend.unmatched", names="; ".join(self._missing[:6])))
+        notes += unread_notes(rs.Unread.of(ds) for _l, _p, dss, _m in loaded for ds in dss)
+        self.status.setText("; ".join(notes))
 
 
 # ---------------------------------------------------------------- Perfis
@@ -1839,7 +1848,7 @@ class ProfilesView(_ChartTab):
                     cols += [name for name in ps.columns if not dat.is_time_column(name)
                              and not dat.is_length_column(name) and name not in cols]
                 self.fill_line(line, cols)
-            self.status.setText("" if times else tr("results.noProfiles"))
+            self.status.setText("" if times else no_instants(per_line))
             self.draw()
 
         tasks.run(work, done, lambda e: self.status.setText(str(e)), owner=self)
@@ -1924,7 +1933,10 @@ class ProfilesView(_ChartTab):
         first = loaded[0][3] if loaded else None
         note = _job_note(Path(first.file).parent) if first else ""
         self.details.set_dataset(first, note)
-        self.status.setText("; ".join(notes) if notes else ("" if curves else tr("results.nothingToPlot")))
+        if not notes and not curves:
+            notes = [tr("results.nothingToPlot")]
+        notes += unread_notes(profiles_unread(self.indexes, wanted))
+        self.status.setText("; ".join(notes))
 
 
 # ---------------------------------------------------------------- Resumo permanente
@@ -1941,7 +1953,7 @@ class SummaryResultsView(Retranslatable, QWidget):
         self._request = 0
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 8, 0, 0)
-        self.status = QLabel(objectName="muted")
+        self.status = plain(QLabel(objectName="muted"))
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
         self.file_label = QLabel(tr("results.file"), objectName="muted")
@@ -1951,7 +1963,7 @@ class SummaryResultsView(Retranslatable, QWidget):
         row = QHBoxLayout()
         row.addWidget(self.file_label)
         row.addWidget(self.file, 1)
-        self.header = QLabel(objectName="muted")  # the file's header lines, all of them
+        self.header = plain(QLabel(objectName="muted"))  # the file's header lines, all of them
         self.header.setWordWrap(True)
         self.header.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.details = DatasetDetails(transposed=True)
@@ -1993,15 +2005,24 @@ class SummaryResultsView(Retranslatable, QWidget):
             self.header.setText("")
             return
 
+        def tell(text: str) -> None:
+            self.status.setText(text)
+            self.status.setVisible(bool(text))
+
         def done(ds: dat.Dataset) -> None:
             if req != self._request or not alive(self):
                 return
+            tell("; ".join(unread_notes([rs.Unread.of(ds)])))
             self.details.set_dataset(ds, _job_note(Path(path).parent))
             lines = [line.lstrip("#").strip() for line in ds.metadata.lines]
             self.header.setText("\n".join(x for x in lines if x))
             self.header.setVisible(bool(self.header.text()))
 
-        tasks.run(lambda: dat.read(path), done, lambda e: self.status.setText(str(e)), owner=self)
+        def failed(e: BaseException) -> None:
+            if req == self._request:
+                tell(str(e))
+
+        tasks.run(lambda: dat.read(path), done, failed, owner=self)
 
     def retranslate(self) -> None:
         self.file_label.setText(tr("results.file"))

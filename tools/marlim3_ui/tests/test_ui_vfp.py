@@ -62,6 +62,14 @@ def test_the_models_vfp_file_opens_in_its_tab_with_every_axis_as_a_column(window
     assert page.history.data["vfp"] == 2 and page.history.data["nthread"] == 8 and "bhpsIMEXnew.imx" in options.files.text()
 
 
+@pytest.mark.parametrize("threads, shown", [(10**12, 256), (-3, 1), (0, 1), ("x", 1), (None, 1)])
+def test_a_file_with_any_number_of_threads_opens(window, case, threads, shown):  # noqa: F811
+    data = json.loads((case.parent / "VFP.json").read_text())
+    (case.parent / "VFP.json").write_text(json.dumps({**data, "nthread": threads}))
+    _doc, page = _open(window, case)
+    assert page.options.nthread.value() == shown and not page.history.dirty
+
+
 def test_the_ap_tab_says_where_the_models_vfp_file_is(window, case):  # noqa: F811
     _doc, vfp = _open(window, case, "ap")
     page = window.generator.ap

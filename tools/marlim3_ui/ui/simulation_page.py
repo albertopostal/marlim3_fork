@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBox
 from ..app.services import services
 from ..app.viewmodels.simulation import SimulationViewModel, job_command
 from ..core.i18n import tr
-from .live import Retranslatable
+from .live import Retranslatable, say
 from .simulation.batch import BatchPanel
 from .simulation.logs import LogPanel
 from .simulation.runs import RunsPanel
@@ -129,7 +129,7 @@ class SimulationPage(Retranslatable, QWidget):
         if any(e.enabled for e in self.svc.settings.engines):
             self.banner.hide()
         else:
-            configure = QPushButton(tr("start.engine.add"), clicked=lambda: self.window_.configure_engine())
+            configure = say(QPushButton(clicked=lambda: self.window_.configure_engine()), setText="start.engine.add")
             self.banner.show_message("warning", tr("sim.noEngines"), [configure])  # the banner owns its buttons
 
     def show_log(self, job_id: str) -> None:

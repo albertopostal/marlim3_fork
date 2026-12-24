@@ -17,8 +17,10 @@ from collections.abc import Iterable
 from typing import Any
 
 import os
+import json
 import re
 import shlex
+import subprocess
 from datetime import datetime
 from pathlib import Path
 
@@ -28,11 +30,12 @@ from PySide6.QtCore import (
 
 from ...core import results as results_mod
 from ...core.i18n import tr
-from ...core.jobs import Job, path_key
+from ...core.jobs import IS_WINDOWS, Job, path_key
 from ...core.results import LOG_TAIL_BYTES, read_tail
 
 STATUS_FILTERS = ("all", "runningOrFailed") + results_mod.JOB_STATES  # every run shown by default
 MODEL_SUFFIXES = (".mr3", ".json")
+MODEL_KEYS = ("configuracaoInicial", "initialConfig")
 LOG_NAME = re.compile(r"(?:\.(?:log|txt)|^(?:LogEvento|EventosExternos)\.dat)$", re.IGNORECASE)
 PREFERRED_LOGS = ("simulacao.log", "stdout.log", "stderr.log")
 COLUMNS = ("input", "engine", "state", "elapsed", "output", "started")
@@ -43,9 +46,19 @@ StateRole = Qt.ItemDataRole.UserRole + 2  # (icon name, colour role, label key) 
 RunningRole = Qt.ItemDataRole.UserRole + 3
 
 
+def is_model_file(path: Path) -> bool:
+    """True when the JSON in ``path`` has the keys of a model, in Portuguese or English."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and any(isinstance(data.get(k), dict) for k in MODEL_KEYS)
+
+
 def model_files(folder: Path) -> list[Path]:
-    """The models directly in ``folder`` (not recursive)."""
-    return sorted(folder.glob("*.mr3")) + sorted(folder.glob("*.json"))
+    """The models directly in ``folder`` (not recursive). Many other files are JSON: tables of parametric
+    analysis, configurations of studies, library profiles."""
+    return sorted(folder.glob("*.mr3")) + [p for p in sorted(folder.glob("*.json")) if is_model_file(p)]
 
 
 def elapsed(job: Job, now: datetime | None = None) -> str:
@@ -73,7 +86,7 @@ def job_command(job: Job) -> str:
     exe = str(job.engine.get("executable") or "")
     if exe and (not args or args[0] != exe):
         args.insert(0, exe)
-    return shlex.join(args)
+    return subprocess.list2cmdline(args) if IS_WINDOWS else shlex.join(args)
 
 
 def display(job: Job) -> tuple[str, str, str]:

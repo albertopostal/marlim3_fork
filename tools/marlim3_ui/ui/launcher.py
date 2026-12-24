@@ -14,6 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 from collections.abc import Callable
 
+from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from ..core import jobs as jobs_mod
@@ -68,7 +69,8 @@ def _schema_for(path: Path):
 
 
 def launch(window: QWidget, inputs: list[Path], engines: list[Engine],
-           on_finished: Callable[[list], None] | None = None) -> bool:
+           on_finished: Callable[[list], None] | None = None, owner: QObject | None = None) -> bool:
+    """See the module. With ``owner`` (a model's tab), nothing starts once it is gone."""
     svc = services()
     inputs = [Path(p).resolve() for p in inputs]
     if inputs and engines and not _save_dirty(window, inputs):
@@ -94,6 +96,8 @@ def launch(window: QWidget, inputs: list[Path], engines: list[Engine],
         return plans
 
     def planned(plans: list) -> None:
+        if getattr(owner, "closed", False):
+            return
         bad = [p for p in plans if not p.ok]
         good = [p for p in plans if p.ok]
         if bad:
@@ -138,5 +142,5 @@ def launch(window: QWidget, inputs: list[Path], engines: list[Engine],
         if on_finished:
             on_finished([])
 
-    tasks.run(plan_all, planned, failed)
+    tasks.run(plan_all, planned, failed, owner=owner)
     return True

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import jsonpointer as jp
+from ..i18n import tr
 from ..presentation import CellError, parse_cell
 
 
@@ -21,7 +22,6 @@ SEQUENCE_LIMIT = 100_000
 PREVIEW_PAGE = 100
 MAX_NAME = 200
 MANIFEST = "study-manifest.json"
-NAME_SYNTAX = "Sintaxe: %n: número sequencial; %k1: chave da coluna 1; %v1: valor da coluna 1; %b: nome base."
 _RESERVED_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 _MAX_SAFE = 2**53 - 1
@@ -151,9 +151,9 @@ def deep_equal(a: Any, b: Any) -> bool:
 
 def _json_issue(value: Any) -> str | None:
     if isinstance(value, float) and not math.isfinite(value):
-        return "número não finito"
+        return tr("study.err.notFinite")
     if isinstance(value, int) and not isinstance(value, bool) and abs(value) > _MAX_SAFE:
-        return "inteiro fora da faixa segura"
+        return tr("study.err.unsafe")
     if isinstance(value, list):
         return next((i for i in map(_json_issue, value) if i), None)
     if isinstance(value, dict):
@@ -178,69 +178,69 @@ def _alias(table: dict[str, Any], value: Any) -> str | None:
 def normalize_config(data: Any) -> StudyConfig:
     """Accept current and older study files (no version/template/relation, ``\\`` paths, PT aliases)."""
     if not isinstance(data, dict):
-        raise StudyError("Configuração de estudo inválida: esperado um objeto JSON.")
+        raise StudyError(tr("study.err.notObject"))
     if data.get("version") not in (None, 0, 1, "1"):
-        raise StudyError(f"Versão de configuração de estudo não suportada: {data.get('version')}.")
+        raise StudyError(tr("study.err.version", version=data.get("version")))
     found, directory = _pick(data, ["directory", "diretorio", "diretório", "outputDirectory"])
     if found and not isinstance(directory, str):
-        raise StudyError("Diretório inválido na configuração.")
+        raise StudyError(tr("study.err.directory"))
     found_mode, mode_raw = _pick(data, ["mode", "modo", "method", "metodo", "método"])
     mode = _alias(_MODE_ALIASES, mode_raw) if found_mode else "combination"
     if not mode:
-        raise StudyError(f"Modo de estudo desconhecido: {mode_raw}.")
+        raise StudyError(tr("study.err.modeNamed", mode=mode_raw))
     found_t, template = _pick(data, ["nameTemplate", "template", "nomeCasos", "caseName"])
     if found_t and template is not None and not isinstance(template, str):
-        raise StudyError("Nome dos casos inválido na configuração.")
+        raise StudyError(tr("study.err.template"))
     _f, cols = _pick(data, ["columns", "colunas"])
     if not isinstance(cols, list):
-        raise StudyError("Configuração de estudo sem lista de colunas.")
+        raise StudyError(tr("study.err.noColumns"))
     columns = []
     for i, raw in enumerate(cols, 1):
         try:
             columns.append(_normalize_column(raw))
         except StudyError as e:
-            raise StudyError(f"Coluna {i}: {e}") from None
+            raise StudyError(tr("study.err.column", n=i, error=e)) from None
     return StudyConfig(directory or "", mode, template if isinstance(template, str) else "", columns)
 
 
 def _normalize_column(raw: Any) -> StudyColumn:
     if not isinstance(raw, dict):
-        raise StudyError("coluna inválida.")
+        raise StudyError(tr("study.err.badColumn"))
     found_p, path = _pick(raw, ["path", "key", "chave", "caminho", "pointer"])
     if found_p and not isinstance(path, str):
-        raise StudyError("caminho inválido.")
+        raise StudyError(tr("study.err.badPath"))
     _f, values = _pick(raw, ["values", "valores"])
     if not isinstance(values, list):
-        raise StudyError("lista de valores ausente.")
+        raise StudyError(tr("study.err.noValueList"))
     issue = _json_issue(values)
     if issue:
         raise StudyError(issue)
     found_r, rel = _pick(raw, ["relation", "relacao", "relação"])
     relation = _alias(_RELATION_ALIASES, rel) if found_r else "combination"
     if not relation:
-        raise StudyError(f"relação desconhecida: {rel}.")
+        raise StudyError(tr("study.err.relation", relation=rel))
     col = StudyColumn("", copy.deepcopy(values), relation)
     found_m, m = _pick(raw, ["match", "correspondencia", "correspondência"])
     if found_m and m is not None:
         if not isinstance(m, dict) or not isinstance(m.get("key"), str) or "value" not in m:
-            raise StudyError("critério de chave/valor inválido.")
+            raise StudyError(tr("study.err.match"))
         col.match = Match(m["key"], copy.deepcopy(m["value"]))
     found_t, targets = _pick(raw, ["targets", "alvos"])
     if found_t and targets is not None:
         if not isinstance(targets, list) or any(not isinstance(t, str) for t in targets):
-            raise StudyError("lista de alvos inválida.")
+            raise StudyError(tr("study.err.targets"))
         if col.match is None:
-            raise StudyError("alvos múltiplos exigem critério de chave/valor.")
+            raise StudyError(tr("study.err.targetsNeedMatch"))
         col.targets = []
         for t in targets:
             p = normalize_path(t)
             if not p:
-                raise StudyError(f"alvo inválido: {t}")
+                raise StudyError(tr("study.err.target", target=t))
             if p not in col.targets:
                 col.targets.append(p)
     p = normalize_path(path) if found_p and path.strip() else ""
     if p is None:
-        raise StudyError(f"caminho inválido: {path}")
+        raise StudyError(tr("study.err.path", path=path))
     col.path = p or (col.targets[0] if col.targets else "")
     return col
 
@@ -272,7 +272,7 @@ def config_file(base_path: Path, directory: str) -> Path:
     name = d.split("/")[-1] or default_directory(base_path.name)
     target = base_path.parent / f"{name}.json"
     if os.path.normcase(os.path.abspath(target)) == os.path.normcase(os.path.abspath(base_path)):
-        raise StudyError("A configuração do estudo não pode substituir o caso base.")
+        raise StudyError(tr("study.err.configIsBase"))
     return target
 
 
@@ -285,11 +285,16 @@ def is_study_config(path: Path) -> bool:
     return isinstance(data, dict) and isinstance(data.get("columns"), list) and "nameTemplate" in data
 
 
-def save_config(config: StudyConfig, base_path: Path) -> Path:
+def replaces_only_a_study(config: StudyConfig, base_path: Path) -> Path:
+    """The file of the study's configuration; ``StudyError`` when another kind of file has its name."""
     target = Path(os.path.realpath(config_file(Path(base_path), config.directory)))  # links are written through
     if target.exists() and not is_study_config(target):  # a model, a dependency (AP table…): never replaced
-        raise StudyError(f"{target} já existe e não é uma configuração de estudo; escolha outro nome de "
-                         "diretório para o estudo.")
+        raise StudyError(tr("study.err.configTaken", path=target))
+    return target
+
+
+def save_config(config: StudyConfig, base_path: Path) -> Path:
+    target = replaces_only_a_study(config, base_path)
     tmp = target.with_name(f".{target.name}.tmp")
     tmp.write_text(json.dumps(config_to_json(config), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, target)
@@ -320,9 +325,9 @@ def column_values(cells: list[str], previous: Any = ..., schema: dict[str, Any] 
     values = []
     for i, t in enumerate(texts, 1):
         if not t.strip() and category(previous) not in ("array", "string"):
-            raise StudyError(f"linha {i}: célula vazia não interpretável.")
+            raise StudyError(tr("study.err.emptyCell", n=i))
         try:
             values.append(parse_cell(t, previous, schema))
         except CellError as e:
-            raise StudyError(f"linha {i}: {e}") from None
+            raise StudyError(tr("study.err.row", n=i, error=e)) from None
     return values

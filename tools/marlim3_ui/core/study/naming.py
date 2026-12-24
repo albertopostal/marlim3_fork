@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from .. import jsonpointer as jp
+from ..i18n import tr
 from ..presentation import format_cell
 from .config import MAX_NAME, StudyError, _RESERVED_CHARS, _WINDOWS_RESERVED
 
@@ -28,7 +29,7 @@ def tokenize(template: str) -> list[tuple[str, Any]]:
             out.append(("text", template[pos:i]))
         m = _TOKEN_RE.match(template, i)
         if not m:
-            raise StudyError(f"Token desconhecido no nome: {template[i:i + 3]!r}.")
+            raise StudyError(tr("study.err.token", token=repr(template[i:i + 3])))
         if m.group(1) == "%":
             out.append(("text", "%"))
         elif m.group(1):
@@ -50,9 +51,9 @@ def validate_template(template: str, column_count: int) -> list[tuple[str, Any]]
             continue
         if kind == "text":
             if arg != "%" and _RESERVED_CHARS.search(arg):
-                raise StudyError(f"Caractere inválido no nome dos casos: {arg!r}.")
+                raise StudyError(tr("study.err.char", char=repr(arg)))
         elif kind in ("k", "v") and not 1 <= arg <= column_count:
-            raise StudyError(f"Coluna inexistente no nome: %{kind}{arg}.")
+            raise StudyError(tr("study.err.nameColumn", token=f"%{kind}{arg}"))
     return tokens
 
 
@@ -62,13 +63,13 @@ def sanitize(text: str) -> str:
 
 def name_issue(name: str) -> str | None:
     if not name:
-        return "nome vazio"
+        return tr("study.err.nameEmpty")
     if len(name) > MAX_NAME:
-        return f"nome com mais de {MAX_NAME} caracteres"
+        return tr("study.err.nameLong", count=MAX_NAME)
     if name[-1] in ". ":
-        return "nome termina com ponto ou espaço"
+        return tr("study.err.nameEnd")
     if name.split(".")[0].upper().rstrip() in _WINDOWS_RESERVED:
-        return f"nome reservado do Windows: {name}"
+        return tr("study.err.nameReserved", name=name)
     return None
 
 
@@ -102,7 +103,7 @@ def format_name(tokens: list[tuple[str, Any]], ordinal: int, count: int, base: s
     name = "".join(parts)
     issue = name_issue(name)
     if issue:
-        raise StudyError(f"Nome inválido para o caso {ordinal + 1}: {issue}.")
+        raise StudyError(tr("study.err.caseName", n=ordinal + 1, issue=issue))
     return name + ".mr3"
 
 
@@ -112,9 +113,13 @@ class NameRegistry:
     def __init__(self) -> None:
         self._seen: dict[str, int] = {}
 
+    @property
+    def names(self) -> set[str]:
+        """The names added, case folded."""
+        return set(self._seen)
+
     def add(self, name: str, ordinal: int) -> None:
         k = name.casefold()
         if k in self._seen:
-            raise StudyError(
-                f"Nome repetido: {name} (casos {self._seen[k] + 1} e {ordinal + 1}). Use %n no nome dos casos.")
+            raise StudyError(tr("study.err.nameTwice", name=name, first=self._seen[k] + 1, second=ordinal + 1))
         self._seen[k] = ordinal

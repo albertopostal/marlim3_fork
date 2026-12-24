@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QTreeView, QVBoxLayout, QWidget,
 )
 
-from .live import Retranslatable
+from .live import Retranslatable, say
 from ..core import converters
 from ..core import results as results_mod
 from ..core.i18n import tr
@@ -26,25 +26,32 @@ from ..core.schema import for_language
 from . import icons, tasks
 from .components.icon_label import IconView
 from .run_controller import export_tplppl
+from .widgets import alive, plain
 from ..app.services import INPUT, TOOL, services
 
 
-def _file_row(edit: QLineEdit, button_text: str, pick) -> QHBoxLayout:
+def _file_row(edit: QLineEdit, pick) -> QHBoxLayout:
     row = QHBoxLayout()
-    btn = QPushButton(button_text)
+    btn = say(QPushButton(), setText="common.browse")
     btn.clicked.connect(pick)
     row.addWidget(edit, 1)
     row.addWidget(btn)
     return row
 
 
-class ConverterBox(QGroupBox):
+def _label(key: str) -> QLabel:
+    """A form's label (a text given to ``addRow`` would keep its first language)."""
+    return say(QLabel(), setText=key)
+
+
+class ConverterBox(Retranslatable, QGroupBox):
     """Common flow for MR2/FLOWedit: run in the configured Python, validate, publish, open."""
 
     tool = "conversion"
 
-    def __init__(self, title: str, page: ToolsPage):
-        super().__init__(title)
+    def __init__(self, title: str, page: ToolsPage):  # ``title``: its key
+        super().__init__()
+        say(self, setTitle=title)
         self.page = page
         self.svc = services()
         lay = QVBoxLayout(self)
@@ -52,24 +59,24 @@ class ConverterBox(QGroupBox):
         self.input_form, self.options_form, self.output_form = QFormLayout(), QFormLayout(), QFormLayout()
         for key, form in (("input", self.input_form), ("options", self.options_form),
                           ("output", self.output_form)):
-            lay.addWidget(QLabel(tr("gen.section." + key), objectName="sectionTitle"))
+            lay.addWidget(say(QLabel(objectName="sectionTitle"), setText="gen.section." + key))
             lay.addLayout(form)
         self.form = self.input_form  # subclasses add their inputs, then their options
         self.source = QLineEdit()
         self.dest = QLineEdit()
-        self.input_form.addRow(tr("conv.source"), _file_row(self.source, tr("common.browse"), self._pick_source))
-        self.output_form.addRow(tr("conv.dest"), _file_row(self.dest, tr("common.browse"), self._pick_dest))
-        self.problem = QLabel(objectName="fieldError")  # what keeps the run button disabled
+        self.input_form.addRow(_label("conv.source"), _file_row(self.source, self._pick_source))
+        self.output_form.addRow(_label("conv.dest"), _file_row(self.dest, self._pick_dest))
+        self.problem = plain(QLabel(objectName="fieldError"))  # what keeps the run button disabled
         self.problem.setWordWrap(True)
         self.output_form.addRow("", self.problem)
         self.buttons = QHBoxLayout()
-        self.run_btn = QPushButton(icons.icon("run"), tr("conv.run"))
+        self.run_btn = say(QPushButton(icons.icon("run"), ""), setText="conv.run")
         self.run_btn.setProperty("role", "primary")
         self.run_btn.clicked.connect(self.run)
-        self.cancel_btn = QPushButton(tr("common.cancel"))
+        self.cancel_btn = say(QPushButton(), setText="common.cancel")
         self.cancel_btn.clicked.connect(lambda: self.svc.cancel_tool(self.tool))
         self.cancel_btn.hide()
-        self.status = QLabel(objectName="muted")
+        self.status = plain(QLabel(objectName="muted"))
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.bar = QProgressBar(textVisible=False, maximumWidth=160, minimum=0, maximum=0)  # busy, no steps
@@ -89,8 +96,11 @@ class ConverterBox(QGroupBox):
         for signal in (self.source.textChanged, self.dest.textChanged, *changed):
             signal.connect(lambda _v: self.svc.settled.emit(INPUT, ""))  # what was missing may be this
         if not self.options_form.rowCount():
-            self.options_form.addRow(QLabel(tr("conv.noOptions"), objectName="muted"))
+            self.options_form.addRow(say(QLabel(objectName="muted"), setText="conv.noOptions"))
         self._tool_state()
+
+    def retranslate(self) -> None:
+        self._tool_state()  # its complaint; the last conversion's own message stays as it was told
 
     def problem_text(self) -> str:
         """Why the conversion cannot run yet, or ""."""
@@ -149,10 +159,13 @@ class ConverterBox(QGroupBox):
 
         def done(result: converters.ConversionResult) -> None:
             self.svc.end_tool(self.tool)
-            self._publish(result, source, dest)
+            if alive(self):  # its window may have closed meanwhile
+                self._publish(result, source, dest)
 
         def failed(e: BaseException) -> None:
             self.svc.end_tool(self.tool)
+            if not alive(self):
+                return
             if isinstance(e, converters.ConversionCancelled):
                 self.status.setText(tr("conv.cancelled"))
                 self.svc.notice.emit(tr("conv.cancelled"))
@@ -199,11 +212,10 @@ class Mr2Box(ConverterBox):
     source_filter = "Marlim2 (*.mr2)"
 
     def __init__(self, page):
-        super().__init__(tr("conv.mr2.title"), page)
+        super().__init__("conv.mr2.title", page)
         self.pvt = QLineEdit()
-        self.allow = QCheckBox(tr("conv.mr2.allowRun"))
-        self.allow.setToolTip(tr("conv.mr2.allowRun.tip"))
-        self.input_form.addRow(tr("conv.pvt"), _file_row(self.pvt, tr("common.browse"), self._pick_pvt))
+        self.allow = say(QCheckBox(), setText="conv.mr2.allowRun", setToolTip="conv.mr2.allowRun.tip")
+        self.input_form.addRow(_label("conv.pvt"), _file_row(self.pvt, self._pick_pvt))
         self.options_form.addRow("", self.allow)
         self.finish_form(self.pvt.textChanged, self.allow.toggled)
 
@@ -226,20 +238,27 @@ class Mr2Box(ConverterBox):
                 "allowMr2Run": self.allow.isChecked(), "mr2Executable": exe if self.allow.isChecked() else None}
 
 
+FLUIDS = ("blackoil", "tab", "compositional")
+
+
 class FloweditBox(ConverterBox):
     source_filter = "FLOWedit (*.xlsx *.xlsm *.xls)"
 
+    def retranslate(self) -> None:
+        for i, key in enumerate(FLUIDS):
+            self.model.setItemText(i, tr("conv.fluid." + key))
+        super().retranslate()
+
     def __init__(self, page):
-        super().__init__(tr("conv.flowedit.title"), page)
+        super().__init__("conv.flowedit.title", page)
         self.model = QComboBox()
-        for key in ("blackoil", "tab", "compositional"):
+        for key in FLUIDS:
             self.model.addItem(tr("conv.fluid." + key), key)
         self.pvt = QLineEdit()
-        self.keep_xy = QCheckBox(tr("conv.flowedit.keepXY"), checked=True)
-        self.template = QCheckBox(tr("conv.flowedit.template"))
-        self.template.setToolTip(tr("conv.flowedit.template.tip"))
-        self.input_form.addRow(tr("conv.pvt"), _file_row(self.pvt, tr("common.browse"), self._pick_pvt))
-        self.options_form.addRow(tr("conv.fluid"), self.model)
+        self.keep_xy = say(QCheckBox(checked=True), setText="conv.flowedit.keepXY")
+        self.template = say(QCheckBox(), setText="conv.flowedit.template", setToolTip="conv.flowedit.template.tip")
+        self.input_form.addRow(_label("conv.pvt"), _file_row(self.pvt, self._pick_pvt))
+        self.options_form.addRow(_label("conv.fluid"), self.model)
         self.options_form.addRow("", self.keep_xy)
         self.options_form.addRow("", self.template)
         self.finish_form(self.pvt.textChanged, self.model.currentIndexChanged, self.template.toggled)
@@ -272,9 +291,10 @@ class FloweditBox(ConverterBox):
                 "keepXY": self.keep_xy.isChecked(), "template": template}
 
 
-class TplPplBox(QGroupBox):
+class TplPplBox(Retranslatable, QGroupBox):
     def __init__(self, page: ToolsPage):
-        super().__init__(tr("tplppl.title"))
+        super().__init__()
+        say(self, setTitle="tplppl.title")
         self.page = page
         self.svc = services()
         lay = QVBoxLayout(self)
@@ -283,22 +303,22 @@ class TplPplBox(QGroupBox):
         self.folder.textChanged.connect(lambda _text: self.svc.settled.emit(INPUT, ""))
         row = QHBoxLayout()
         row.addWidget(self.folder, 1)
-        self.pick_btn = QPushButton(tr("results.pick"))
+        self.pick_btn = say(QPushButton(), setText="results.pick")
         self.pick_btn.clicked.connect(self._pick)
-        self.convert_btn = QPushButton(icons.icon("run"), tr("tplppl.convert"))
+        self.convert_btn = say(QPushButton(icons.icon("run"), ""), setText="tplppl.convert")
         self.convert_btn.setProperty("role", "primary")
         self.convert_btn.clicked.connect(self._convert)
         row.addWidget(self.pick_btn)
         row.addWidget(self.convert_btn)
-        single.addRow(tr("tplppl.folder"), row)
+        single.addRow(_label("tplppl.folder"), row)
         lay.addLayout(single)
-        lay.addWidget(QLabel(tr("tplppl.multi"), objectName="panelTitle"))
+        lay.addWidget(say(QLabel(objectName="panelTitle"), setText="tplppl.multi"))
         mrow = QHBoxLayout()
-        self.add_btn = QPushButton(tr("tplppl.addFolders"))
+        self.add_btn = say(QPushButton(), setText="tplppl.addFolders")
         self.add_btn.clicked.connect(self._add_folders)
-        self.batch_btn = QPushButton(icons.icon("run"), tr("tplppl.convertAll"))
+        self.batch_btn = say(QPushButton(icons.icon("run"), ""), setText="tplppl.convertAll")
         self.batch_btn.clicked.connect(self._convert_all)
-        self.cancel_btn = QPushButton(tr("bar.tplpplCancel"))
+        self.cancel_btn = say(QPushButton(), setText="bar.tplpplCancel")
         self.cancel_btn.clicked.connect(self.svc.cancel_tplppl)
         mrow.addWidget(self.add_btn)
         mrow.addStretch(1)
@@ -310,7 +330,7 @@ class TplPplBox(QGroupBox):
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setMinimumHeight(120)
         lay.addWidget(self.list)
-        self.summary = QLabel(objectName="muted")
+        self.summary = plain(QLabel(objectName="muted"))
         self.summary.setWordWrap(True)
         self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.summary)
@@ -319,6 +339,9 @@ class TplPplBox(QGroupBox):
         page.docs.pathChanged.connect(self.prefill)
         self.prefill()
         self._state()
+
+    def retranslate(self) -> None:
+        self._render()
 
     def prefill(self) -> None:
         """Last result of the model, else the output setting, else the sibling folder."""
@@ -368,7 +391,7 @@ class TplPplBox(QGroupBox):
             row = QWidget()
             h = QHBoxLayout(row)
             h.setContentsMargins(8, 4, 8, 4)
-            label = QLabel(f)
+            label = plain(QLabel(f))
             label.setWordWrap(True)
             rm = QToolButton()
             rm.setIcon(icons.icon("remove", "muted", active="text"))

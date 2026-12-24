@@ -12,7 +12,7 @@ from ...app.viewmodels.simulation import display
 from ...core.i18n import tr
 from .. import icons
 from ..components.search_field import SearchField
-from ..live import Retranslatable
+from ..live import Retranslatable, say
 from ..widgets import Panel
 from .log_view import LogView, open_at
 
@@ -46,7 +46,7 @@ class LogPanel(Retranslatable, Panel):
         row.addWidget(self.log_file, 1)
         lay.addLayout(row)
         tools = QHBoxLayout()
-        self.log_filter = SearchField(tr("logs.filter"))
+        self.log_filter = say(SearchField(), set_placeholder="logs.filter")
         self.log_filter.textChanged.connect(self.refresh)
         self.autoscroll = QCheckBox(checked=True)
         self.open_log_btn = QPushButton(clicked=self.open_log)

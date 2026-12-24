@@ -83,7 +83,8 @@ Other behaviour:
 - Opening a file that is already open focuses its tab, in whichever window. Dragging a tab off the tab bar
   moves it to a new window with its undo history.
 - Only one instance runs per user: launching again (or opening a `.mr3` from the file manager) opens the
-  files in the running window (`--new-instance` opts out). The last session's tabs reopen at start: the
+  files in the running window (`--new-instance` opts out), also when several files opened together start the
+  program several times. The last session's tabs reopen at start: the
   model shown opens then, each other one the first time its tab is shown or used (until then the tab holds
   only the file's name, and closing it opens nothing).
 - A **splash screen** shows what *Help › About* says (versions and description) from the first moment, before
@@ -117,9 +118,11 @@ Other behaviour:
   opened, line and comma included; a notice lists them and Ctrl+Z restores them. A byte-order mark is
   removed the same way: the engine refuses a model that starts with one.
 - Unsaved models are drafted every minute; after a crash, the next start offers to open the drafts, discard them or
-  decide later. Drafts of a model that can't be read (a network drive not connected) stay for 90 days.
-  Saving warns before writing invalid JSON or over a read-only file; a file deleted outside the app keeps
-  its tab marked unsaved.
+  decide later. Drafts of a model that can't be read (a network drive not connected, a model erased) stay for
+  90 days, or until discarded in the message that names them.
+  AP, VFP and library files have no drafts. Saving warns before writing invalid JSON, over a read-only file or
+  over a file another program changed (models, AP and VFP files); a file deleted outside the app keeps its tab
+  marked unsaved.
 - Every pane resizes and hides from the chevron in its header; a hidden pane leaves a small round button
   to bring it back. The **▥** button lists the panes of the current view. Sizes are remembered.
 - With no model open, the Models page lists the recent files (pinnable), the demos and the engine set-up.
@@ -215,7 +218,8 @@ reached; afterwards it reads *Last run completed in …* with the run's duration
   without the valve, that end parts them; cross-section drawings with a legend of layers.
 - The **bottom panel** (Ctrl+J) shows the model's **Problems** (its syntax, what the schema rejects, the
   geometry, ids that repeat or lead nowhere, implausible values, and files it names that are missing or cannot be
-  read), the **Runs** and the **Log** of a run.
+  read), the **Runs** and the **Log** of a run. A large model (some 90 ducts or more) is checked in the
+  background, once the edits pause: until then the list stays as it was (`ui/problems.py`).
 
 Edits are text splices over the original file, so formatting, key order and number spelling of untouched
 content survive a save. Every write declares the revision it was based on.
@@ -240,7 +244,7 @@ Rules in `app/blocked_runs.py` and `ui/document_parts.py` (`TabMessages`).
 
 *Simulation: the batch, the status of the runs and the engine's log, as a report.*
 
-One screen: the **Batch** (*Lote*: files, folders, drag and drop), the **Execution status** (state,
+One screen: the **Batch** (*Lote*: files, folders with the models in them, drag and drop), the **Execution status** (state,
 elapsed time, details) and the **Logs** of the selected run (1 s tail, filter, autoscroll). The log list
 offers `simulacao.log`, `stdout.log`, `stderr.log`, the engine's other `.log` files and its event logs,
 `LogEvento.dat` and `EventosExternos.dat`. Without an engine, a banner offers *Set up an engine*.
@@ -249,6 +253,10 @@ The engine writes `simulacao.log` as JSON; it shows as a report, here and in the
 its failures and warnings (a repeated one once, with its count) and the steps it completed. A property of the
 model the engine names is a link to its place in Text. **Show the JSON** (*Mostrar o JSON*) gives the file as
 written. The engine's own messages are in Portuguese. Rules in `core/run_log.py`.
+
+That file also says whether the run succeeded; the other logs are searched for a failure, without the names of
+the model and its folders (`core/results.py`, `judge`). The history keeps the last 500 finished runs; the results
+stay in their folders.
 
 A run:
 
@@ -296,6 +304,11 @@ fraction of a second (only each file's header is read). Compared cases pair a tr
 name, then its label, then its length (within half a metre); a case without it is named under the chart.
 `nan` values are gaps, a line cut by a run still writing is left out, and a trend point at a fractional length (whose header and data the engine
 writes to two files, `TENDP-864.dat` and `TENDP-864.175.dat`) is read as one. Right-click a case for TPL/PPL output, written beside the input `.mr3`.
+
+A row cut or with another number of columns than the header is left out, and the line above the chart says how many
+were and in which file (with `correlacaoBB` in `perfilProducao` the engine writes one column more than the header:
+no row fits). A refresh, by hand, by itself or after a run, keeps the cases unticked and the position chosen, and
+looks at the cases in subfolders too.
 
 A chart that draws the flow pattern (the engine's *Phase pattern indicator*, model key `arra`) has its legend
 underneath, in the images of the chart too: the criterion that gave the numbers as the title (**Barnea**,
@@ -374,7 +387,9 @@ focus is in it): **Fit to window**, **Track values** (a dot on the point of the 
 with its X and Y in the units the axes show), **Markers** (a dot on every point), **Copy image** and **Copy
 data** (tab-separated, an X and Y column per curve); the XY view has no Markers, its lines carry symbols of
 their own. The same commands are in the chart's right-click menu,
-with save image, CSV export, grid, legend, crosshair, log scale and axis units.
+with save image, CSV export, grid, legend, crosshair, log scale and axis units. Every CSV file, of charts and of
+tables, has `;` between cells and points as decimals, as the engine's files, in UTF-8 with the mark that Excel needs
+for accents.
 
 Right-click an axis to show it in another unit of the same quantity (length, pressure, temperature, time,
 flows, density, viscosity, gradients, power); only tick labels change. Without a unit chosen there, an
@@ -395,7 +410,10 @@ Three tabs:
   configuration (`estudo_*.json`) are in the engine's units. A column that sets keys of different quantities
   has no unit: its values are the engine's. The files that the base names (PVT table, snapshot, mesh, AP
   file, `leituraAP.json` when none is named) aren't copied: each case names them from its own folder
-  (`core/file_refs.py`).
+  (`core/file_refs.py`). All names and the files of the folder are checked before anything is written: when
+  the folder has some of the cases, the program offers another folder, or to replace the earlier study (only the
+  files that its `study-manifest.json` lists, which go to the Recycle Bin). Above 500 cases it asks first, with the
+  number of files and their size.
 - **AP**: a parametric-analysis file (`leituraAP.json`) in five panes: **General** (`tipoAP`, `vfp`,
   `combinacao`, `imprimePerfil`, `nthread`), **Sections** (unticking one takes it out of the file, ticking it
   again brings its values back), **Edit** (the section chosen), a **Table** of every sweep side by side, and
@@ -425,7 +443,8 @@ folder…* and the folder icon), one tab per kind: **Temperature** (ambient temp
 `temperatura/`), **Speed** (ambient current speed, m/s, in `velocidade/`) and **Hydrate** (hydrate curves,
 in `hidrato/`). Three panes:
 
-- **Library**: the saved profiles (a click opens one), New, Delete;
+- **Library**: the saved profiles (a click opens one), New, Delete. A profile typed and not saved is asked about
+  before another takes its place and when the window closes;
 - **Profile**: a name, the table Y (m) × value (Ctrl+V or *Paste* takes two columns from a spreadsheet, all
   of their rows or none), Save (a cell that is no number is marked in red and has to be corrected first), and the apply buttons: **Apply to the current model**, **Apply to several models…** (open models
   get an unsaved edit, other files are written in place, with a result per file) and, for temperature,
@@ -520,8 +539,12 @@ generator paste cell blocks from Excel or LibreOffice. Choices are remembered pe
 The interface logs to `marlim3-ui.log` in its data folder (Windows `%APPDATA%\Marlim3\Marlim 3\logs`, Linux
 `~/.local/share/Marlim3/Marlim 3/logs`, macOS `~/Library/Application Support/Marlim3/Marlim 3/logs`),
 rotating at 2 MB with four older copies; `MARLIM3_UI_LOG=DEBUG` gives more detail. An unhandled exception
-opens the *Unexpected error* dialog with the traceback, *Copy details* and *Open logs folder*. *Help ›
-Copy diagnostic information* gives versions, platform, screen, engines and the log file.
+opens the *Unexpected error* dialog with the traceback, *Copy details* and *Open logs folder*; an error that
+repeats is counted there, and does not open the dialog again after it is closed. *Help › Copy diagnostic
+information* gives versions, platform, screen, engines and the log file.
+
+A crash that Python can't catch (in Qt or in a graphics driver) leaves a `marlim3-ui-crash-*.txt` in the same
+folder, with what each thread was doing; the next start says so. The last five are kept.
 
 Each start logs how long it took, once the window is ready: the time each phase ended, counted from the
 launch of the process (from the start of `main()` where the system does not say when that was: macOS).
@@ -544,7 +567,7 @@ in CI shows it from the log.
 |---|---|
 | `app/` | Qt without widgets: the `AppContext` composition root, `TaskManager` (background work with progress, cancel and locks), `Workspace` (windows, open documents, recent files), typed `Preferences` with migrations, the command table, services (settings, jobs, batch, the runs that did not start) and page view-models. |
 | `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis results, VFP and standard (`parametric.py`), jobs (queue, staging, WSL), the engine's log as a report (`run_log.py`), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), library profiles (`library.py`), flow pattern numbers and their criteria (`flow_patterns.py`), the model behind a case of results (`case_model.py`), the line and its flow as the 3D view draws them (`flow_scene.py`). |
-| `ui/` | Widgets: main window, document tabs, panes (`PaneSplitter`), charts (`PlotView` and its toolbar), one module per page; language and theme changes travel as events (`Retranslatable`, `Themed`). No module keeps mutable state. |
+| `ui/` | Widgets: main window, document tabs, panes (`PaneSplitter`), charts (`PlotView` and its toolbar), one module per page; language and theme changes travel as events (`Retranslatable`, `Themed`); a text that only follows the language is set with `say(widget, setText="key")` (`ui/live.py`), and `tests/test_ui_language_all.py` looks for texts left in the other language. A label or tooltip with a text of a file or of the model goes through `plain()` or `plain_tip()` (`ui/widgets.py`): Qt would read `<…>` in it as HTML. No module keeps mutable state. |
 | `ui/shell/` | The window's frame: command bar, status bar, activity, palette, start page, activity bar, case tabs, and the `MainWindow` mixins. |
 | `ui/scene3d/` | The 3D view of Results: the camera, the scenery, the drawing with OpenGL and the simple one, the labels, the widget with the picture and its controls. |
 | `ui/design/`, `ui/components/` | The design system (tokens, chart palette) and reusable widgets; `python -m marlim3_ui.gallery` shows them. |
@@ -566,7 +589,9 @@ PYTHONPATH=.. uv run --with import-linter==2.17 lint-imports
 
 On Linux without a display Qt also needs `libegl1`, `libgl1`, `libxkbcommon0`, `libfontconfig1` and
 `libdbus-1-3`. The tests of the drawing with OpenGL are left out where there is none: `xvfb-run -a uv run pytest`
-(with `xvfb`, `xauth` and `libgl1-mesa-dri`) runs them too. Besides behaviour, the tests check theme contrast (WCAG AA), the chart palette for
+(with `xvfb`, `xauth` and `libgl1-mesa-dri`) runs them too. With `MARLIM3_TEST_ENGINE=<path of an engine built from
+this repository>`, `tests/test_ui_real_engine.py` runs three demos as the interface does and compares them with their
+`reference/`. Besides behaviour, the tests check theme contrast (WCAG AA), the chart palette for
 colour-vision deficiencies, accessible names and focus rings, the window at 1366×768 and 1280×720, that
 no `ui/` class has more than 25 methods and that no module keeps mutable state. `core/` and `app/` pass
 `mypy --strict`; `ui/` is checked with a ratchet that fails when its remaining errors grow. import-linter
@@ -592,12 +617,19 @@ uv run --group build pyinstaller packaging/marlim3-ui.spec --noconfirm
 To ship an engine, put its executable in `dist/Marlim3-UI/engine/` (or set `MARLIM3_ENGINE` when
 building): at first start it becomes the default engine. The *Desktop UI portable* workflow
 (`.github/workflows/ui-installer.yml`) builds the Windows zip and the Linux tar.gz on `ui-v*` tags, on pull
-requests that change the packaging, and by hand (choosing Windows, Linux or both). The executable is signed when
+requests that change the packaging, and by hand (choosing Windows, Linux or both). On a `ui-v*` tag it also puts both,
+with their SHA-256, in a GitHub release, which is what the update check looks for (never marked *Latest*: that one is
+the engine's). The executable is signed when
 the repository has `WINDOWS_CERT_PFX` and `WINDOWS_CERT_PASSWORD`; otherwise SmartScreen asks once.
+
+A build has a `licenses` folder beside the executable: this repository's licence, those of the packages in the build
+(taken from the installed ones, listed in `THIRD-PARTY.txt`), Python's, the icons', and the LGPL and GPL texts for Qt
+and PySide6, whose packages bring none (`packaging/licenses`). *Ajuda › Sobre* names them and opens the folder. A
+dependency without a licence text stops the build (`devtools/licenses.py`).
 
 The interface has its own version (`version` in this folder's `pyproject.toml`, released as `ui-v*`
 tags), shown in About with the repository's version. Its CI stays apart from the engine's: the *Desktop UI*
-workflow (`ui.yml`) runs the checks and Linux tests on pull requests that touch the interface or an engine
-file it reads, and adds Windows on `ui-v*` tags and manual runs; neither UI workflow has a schedule or runs
-on engine releases, and the engine's *Build, Test & Release* skips changes made only to the interface. *Help › Check for updates at startup* is off by
+workflow (`ui.yml`) runs the checks, the tests on Linux and Windows, and three demos with the real engine on pull
+requests that touch the interface or an engine file it reads, on `ui-v*` tags and by hand; neither UI workflow has a
+schedule or runs on engine releases, their actions are pinned by commit, and the engine's *Build, Test & Release* skips changes made only to the interface. *Help › Check for updates at startup* is off by
 default; when on, it asks the GitHub releases API once per start and downloads nothing.

@@ -26,12 +26,14 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QLabel, QListWi
 
 from ...core import ap_input as ap
 from ...core.i18n import tr
+from ...core.model import finite
 from ..live import Retranslatable
 from ..services import services
 from ..widgets import PaneSplitter, Panel, remember_panes
 from .ap_file import APFilePage
 from .ap_tables import SectionEditor
 
+MAX_THREADS = 256
 VFP_FORMATS = ("ap.vfp.cmg", "ap.vfp.eclipse", "ap.vfp.cmg2", "ap.vfp.eclipse2")  # vfp 0 to 3
 
 
@@ -88,9 +90,14 @@ def format_combo(form: SettingsForm) -> QComboBox:
 
 
 def threads_spin(form: SettingsForm) -> QSpinBox:
-    spin = QSpinBox(minimum=1, maximum=256)
+    spin = QSpinBox(minimum=1, maximum=MAX_THREADS)
     spin.valueChanged.connect(lambda v: form.write("nthread", v))
     return spin
+
+
+def threads(value: Any) -> int:
+    """``nthread`` of a file, within what the box takes (the file may hold anything)."""
+    return min(max(int(value), 1), MAX_THREADS) if finite(value) else 1
 
 
 class GeneralForm(SettingsForm):
@@ -122,7 +129,7 @@ class GeneralForm(SettingsForm):
         self.combinacao.setEnabled(not vfp)  # VFP tables need every combination
         self.imprime.setChecked(self.value(data, "imprimePerfil") is not False)
         self.imprime.setEnabled(not vfp)  # ignored by VFP
-        self.nthread.setValue(int(self.value(data, "nthread") or 1))
+        self.nthread.setValue(threads(self.value(data, "nthread")))
         self.mark_defaults(data)
         self._filling = False
 

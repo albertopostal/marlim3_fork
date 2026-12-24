@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 
-BASELINE = 191  # errors of ``mypy -p marlim3_ui`` (default mode); lower it as they are fixed, never raise it
+BASELINE = 189  # errors of ``mypy -p marlim3_ui`` (default mode); lower it as they are fixed, never raise it
 ERROR = re.compile(r"^(?P<path>[^:]+):\d+: error: .*\[(?P<code>[a-z-]+)\]$")
 
 

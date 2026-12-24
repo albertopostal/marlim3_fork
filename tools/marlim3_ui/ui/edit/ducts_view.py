@@ -16,6 +16,7 @@ Edits go to the document as in Tabela, so the XY beside the table follows them a
 
 from __future__ import annotations
 
+import html
 import json
 
 from PySide6.QtCore import Qt
@@ -59,9 +60,9 @@ def line_of(pointer: str) -> tuple[str, int] | None:
 def _lengths(ctl, line: str) -> dict[str, float]:
     """Each drawn duct's length by its Portuguese pointer, once per parse."""
     def compute(_doc) -> dict[str, float]:
-        built = geometry.build_line(ctl.model, line)
+        built = controller_mod.line(ctl, line)
         return {seg.pointer: seg.length for seg in built.segments}
-    return controller_mod._cached(ctl, "lengths:" + line, compute) or {}
+    return controller_mod.cached(ctl, "lengths:" + line, compute) or {}
 
 
 class DuctsModel(TableModel):
@@ -196,7 +197,7 @@ class DuctsModel(TableModel):
             return us.display_text(values, unit, name) if unit else format_cell(values)
         if role == Qt.ItemDataRole.ToolTipRole:
             problems = [m for p in self._group_pointers(r, c) for m in self.problems(p)]
-            return "<br><br>".join([tr("ducts.group.tip"), *problems[:3]])
+            return "<br><br>".join(html.escape(t) for t in (tr("ducts.group.tip"), *problems[:3]))
         if role == Qt.ItemDataRole.FontRole:
             return self.cell_font(r, c)
         if role == Qt.ItemDataRole.ForegroundRole and self.is_invalid(r, c):

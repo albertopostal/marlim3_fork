@@ -25,6 +25,10 @@ def test_profile_instants_follow_a_changing_rate():
     assert out.profile_times([(0, 1000), (2000, 100), (2500, 500)], 3100) == [
         0, 1000, 2000, 2100, 2200, 2300, 2400, 2500, 3000, 3100]  # the final time always closes
     assert out.profile_times([], 100) == [0.0]
+    with pytest.raises(out.TooManyInstants) as e:  # it stopped at 99.999 s, without a word
+        out.profile_times([(0, 0.001)], 1e6)
+    assert e.value.count == 1_000_000_001
+    assert len(out.profile_times([(0, 0.01)], 1000)) == 100_001
     times = out.profile_times([(0, 1000), (2000, 100), (2500, 500)], 4000)
     assert out.plan_of(times) == [(0, 1000), (2000, 100), (2500, 500)]  # read back from the vector
 

@@ -64,6 +64,16 @@ class ResultSet:
         self.cases: list[CaseFolder] = []
         self.errors: list[str] = []
         self.removed: set[str] = set()  # cases the user removed: Atualizar never brings them back
+        self.unticked: set[str] = set()  # cases the user unticked that left the list: unticked if they come back
+
+    def clear(self) -> None:
+        """The list empty, to be filled again (not a removal: nothing to keep out)."""
+        self._left(self.cases)
+        self.cases = []
+
+    def _left(self, cases: Iterable[CaseFolder]) -> None:
+        for c in cases:
+            (self.unticked.discard if c.checked else self.unticked.add)(c.key)
 
     def _find(self, path: Path) -> CaseFolder | None:
         k = _key(path)
@@ -107,7 +117,7 @@ class ResultSet:
                 case.files = found
                 case.picked = False  # the whole folder was imported now
             else:
-                case = CaseFolder(dirs[k], found, True, root, key=k)
+                case = CaseFolder(dirs[k], found, k not in self.unticked, root, key=k)
                 self.cases.append(case)
                 known[k] = case
             touched.append(case)
@@ -143,6 +153,7 @@ class ResultSet:
         self.errors.clear()
         for case in list(self.cases):
             if not case.path.is_dir():
+                self._left([case])
                 self.cases.remove(case)
                 continue
             if case.picked:
@@ -181,6 +192,22 @@ def case_key(case: CaseFolder) -> str:
 
 
 # ---------------------------------------------------------------- trends
+
+
+@dataclass(frozen=True)
+class Unread:
+    """What a result file has that isn't shown: rows left out (cut, or of another width than the header), or why
+    it can't be read."""
+
+    file: Path
+    rows: int = 0
+    error: str = ""
+
+    @classmethod
+    def of(cls, read: dat.Dataset | dat.ProfileIndex) -> Unread | None:
+        if not read.incomplete_rows and not read.error:
+            return None
+        return cls(Path(read.file), read.incomplete_rows, read.error or "")
 
 
 @dataclass
@@ -282,6 +309,7 @@ class ProfileSet:
     where: dict[float, Path] = field(default_factory=dict)  # each instant's first file
     ranges: dict[str, tuple[float, float]] = field(default_factory=dict)  # each column's span over the whole run
     columns: list[str] = field(default_factory=list)  # every column name, in the files' order
+    unread: list[Unread] = field(default_factory=list)  # the files not shown whole
 
     @classmethod
     def of(cls, reads: list[_Read]) -> ProfileSet:
@@ -289,6 +317,8 @@ class ProfileSet:
         seen: set[str] = set()
         for r in reads:
             out.indexes[r.path] = r.index
+            if (unread := Unread.of(r.index)) is not None:
+                out.unread.append(unread)
             for inst in r.index.instants:
                 out.where.setdefault(inst.time, r.path)
             for col, (lo, hi) in r.ranges.items():

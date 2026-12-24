@@ -16,7 +16,7 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QMenu, QToolButton, QWidget
 
 from .. import icons
-from ..widgets import FlowLayout
+from ..widgets import FlowLayout, plain_tip
 
 
 class StayOpenMenu(QMenu):
@@ -101,7 +101,7 @@ class MultiSelect(QWidget):
     def _label_chip(self, chip: QToolButton, key: str) -> None:
         text = self.actions_[key].text()
         chip.setText(text)
-        chip.setToolTip(text)
+        chip.setToolTip(plain_tip(text))
         chip.setAccessibleName(text)
 
     def _rebuild(self) -> None:

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +24,7 @@ class Table:
     keys: dict[str, str] = field(default_factory=dict)  # English -> Portuguese
     values: dict[str, dict[str, str]] = field(default_factory=dict)  # English key -> {English value: Portuguese}
 
-    @property
+    @cached_property
     def back(self) -> dict[str, str]:
         """Portuguese -> English (the map is one-to-one)."""
         return {pt: en for en, pt in self.keys.items()}
@@ -82,7 +82,7 @@ def to_en(value: Any, t: Table | None = None) -> Any:
     for k, v in value.items():
         en = back.get(str(k)) or str(k)
         if en in t.values and isinstance(v, str):
-            v = {b: a for a, b in t.values[en].items()}.get(v, v)
+            v = next((a for a, b in t.values[en].items() if b == v), v)
         out[en] = to_en(v, t)
     return out
 

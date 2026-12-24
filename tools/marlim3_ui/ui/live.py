@@ -13,12 +13,17 @@
 Put the mixin first: ``class StartPage(Retranslatable, QWidget)``. A widget updates only itself
 and the non-widget objects it owns (a syntax highlighter, say): its child widgets get their
 own event. Calling ``retranslate()`` once in ``__init__`` is still how a widget fills its texts.
+
+A text that never changes but with the language needs no ``retranslate()``: ``say(button, setText="common.browse")``
+sets it now and again on each change.
 """
 
 from __future__ import annotations
 
 from PySide6.QtCore import QCoreApplication, QEvent, QLibraryInfo, QObject, Qt, QTranslator
 from PySide6.QtWidgets import QApplication, QWidget
+
+_SAID = "_said"  # the dynamic property with the texts of ``say``: it lives as long as the widget itself
 
 THEME_CHANGE = QEvent.Type(QEvent.registerEventType())
 UNITS_CHANGE = QEvent.Type(QEvent.registerEventType())
@@ -96,8 +101,21 @@ def set_language(code: str) -> None:
     broadcast_language()
 
 
+def say[W: QWidget](widget: W, **texts: str) -> W:
+    """Give ``widget`` its fixed texts, by setter: ``say(QPushButton(), setText="key")``. They follow the language."""
+    from ..core.i18n import tr
+
+    widget.setProperty(_SAID, {**(widget.property(_SAID) or {}), **texts})
+    for setter, key in texts.items():
+        getattr(widget, setter)(tr(key))
+    return widget
+
+
 def broadcast_language() -> None:
     """Tell every widget that the language changed (``Retranslatable.retranslate``)."""
+    for widget in QApplication.allWidgets():
+        if _alive(widget) and (texts := widget.property(_SAID)):
+            say(widget, **texts)
     for top in _roots():
         QCoreApplication.sendEvent(top, QEvent(QEvent.Type.LanguageChange))
 

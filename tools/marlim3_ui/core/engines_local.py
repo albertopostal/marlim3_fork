@@ -20,7 +20,7 @@ from pathlib import Path
 
 ENGINE_DIR = "engine"
 ENV_DIR = "MARLIM3_ENGINE_DIR"  # overrides the folder (tests, unusual installs)
-_VERSION_RE = re.compile(r"(?<![\d.])v?(\d+\.\d+\.\d+)(?![\d.])", re.IGNORECASE)
+_VERSION_RE = re.compile(r"(?<![\d.])v?(\d+\.\d+\.\d+)(?!\.?\d)", re.IGNORECASE)
 _SKIP_SUFFIXES = {".txt", ".md", ".json", ".log", ".dll", ".so", ".dylib", ".pdf", ".zip", ".sh", ".bat"}
 
 

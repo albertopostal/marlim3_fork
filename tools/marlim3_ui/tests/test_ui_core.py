@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import shutil
 import stat
 import sys
 import textwrap
@@ -504,7 +505,7 @@ def test_status_derivation(tmp_path):
     assert results.derive_status(results.inspect_folder(f)) == "results"  # DAT alone never means success
     (f / results.MANIFEST_FILE).write_text(json.dumps({"state": "completed", "exitCode": 0}))
     assert results.derive_status(results.inspect_folder(f)) == "completed"
-    (f / "simulacao.log").write_text("... FALHA na convergência ...")
+    (f / "simulacao.log").write_text("... FALHA na convergência ...", encoding="utf-8")
     assert results.derive_status(results.inspect_folder(f)) == "failed"  # log evidence wins
     assert results.derive_status(results.inspect_folder(f), "running") == "running"  # active job wins
 
@@ -588,6 +589,9 @@ if mode == "stale":  # a first run's extra file, which the next run no longer wr
 if mode == "cases":
     print("falha no caso 3")
     print("falha no caso 7")
+if mode == "paths":
+    print("lendo " + opt["-i"] + " em " + opt["-p"])
+    print("gravando " + out + "/TENDP-1.dat; " + os.path.basename(opt["-i"]))
 if mode == "falha":
     print("FALHA: nao convergiu")
 elif mode == "exit3":
@@ -613,7 +617,7 @@ def case(tmp_path):
     d = tmp_path / "work"
     d.mkdir()
     (d / "fluido.tab").write_text("pvt")
-    m = model(configuracaoInicial={"pvtsimArq": "fluido.tab"})
+    m = model(configuracaoInicial={"pvtsimArq": "fluido.tab", "latente": True})
     (d / "caso.mr3").write_text(json.dumps(m, indent=2))
     return d / "caso.mr3"
 
@@ -698,6 +702,65 @@ def test_failure_evidence_beats_exit_zero_and_exit_code(fake_engine, case, tmp_p
     job = _wait(svc, svc.start(plan, replace_confirmed=True))
     assert job.state == "failed" and "3" in job.error
     assert not (tmp_path / "storage" / "jobs" / job.id / "previous-results").exists()  # in place, no backup
+
+
+def test_the_name_of_a_model_is_no_failure(fake_engine, case, monkeypatch, tmp_path):
+    """M1: "bomba com falha.mr3" and "teste-falha/caso.mr3" ran to the end and were shown as failed."""
+    folder = tmp_path / "falha" / "teste-falha"
+    shutil.copytree(case.parent, folder)
+    named = folder / "bomba com FALHA.mr3"
+    (folder / case.name).rename(named)
+    svc = jobs.JobService(tmp_path / "storage")
+    monkeypatch.setenv("FAKE_MODE", "paths")
+    job = _wait(svc, svc.start(svc.plan(named, fake_engine, ""), False))
+    assert "FALHA" in svc.tail(job.id, "stdout") and job.state == "completed", job.error
+    assert not results.inspect_folder(Path(job.output)).log_failure  # as read again by Resultados
+    monkeypatch.setenv("FAKE_MODE", "falha")
+    assert _wait(svc, svc.start(svc.plan(named, fake_engine, ""), True)).state == "failed"
+
+
+def test_the_engines_own_log_tells_how_the_run_ended(tmp_path):
+    def log(status, *messages):
+        logs = [{"log": "AVISO", "codigo": "1008", "descricao": m, "propriedade": "", "causa": "", "linha": 0}
+                for m in messages]
+        text = json.dumps({"resultadoSimulacao": {"arquivo": "falha.mr3", "status": status, "logs": logs}})
+        (tmp_path / "simulacao.log").write_text(text)
+
+    log("sucesso", "FALHA do tramo, desligado da rede, seguindo com os demais")
+    assert results.judge(tmp_path, [], []) == (False, 0)
+    assert results.judge(tmp_path, ["fatal: sem memoria"], []) == (True, 0)
+    log("falha")
+    assert results.judge(tmp_path, ["ok"], []) == (True, 0)
+    assert results.judge(tmp_path, ["falha no caso 3"], []) == (False, 1)  # the case, not the run
+    log("sucesso", *["x" * 1000] * 400)  # longer than the tail read of the other logs
+    assert results.judge(tmp_path, [], []) == (False, 0)
+    (tmp_path / "simulacao.log").write_text("")
+    assert results.judge(tmp_path, [], []) is None  # nothing to tell by
+
+
+def test_the_history_keeps_the_last_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs.service, "HISTORY_RUNS", 3)
+    root = tmp_path / "jobs"
+    for n in range(6):
+        job = jobs.Job(f"2026010{n}-000000-a", "in", str(tmp_path), {}, state="completed")
+        jobs.write_json_atomic(root / job.id / "job.json", job.to_json())
+    (root / "20260100-000000-a" / "notas.txt").write_text("mine")
+    svc = jobs.JobService(tmp_path)
+    assert [j[7] for j in svc.jobs] == ["3", "4", "5"]
+    assert sorted(p.name[7] for p in root.iterdir()) == ["0", "3", "4", "5"]  # what isn't a record stays
+
+
+def test_a_name_longer_than_the_system_takes_is_a_missing_file(tmp_path, monkeypatch):
+    real = Path.is_file
+
+    def is_file(self, **kw):
+        if len(self.name) > 255:
+            raise OSError(36, "File name too long")  # as Python does before 3.14
+        return real(self, **kw)
+
+    monkeypatch.setattr(Path, "is_file", is_file)
+    _deps, issues = jobs.collect_dependencies({"configuracaoInicial": {"pvtsimArq": "x" * 300, "latente": True}}, tmp_path)
+    assert len(issues) == 1
 
 
 def test_a_rerun_writes_in_place_and_removes_only_the_previous_runs_files(
@@ -936,6 +999,7 @@ def test_engine_names_follow_the_version():
 
     assert el.version_from_path("/opt/Marlim3-v3.10.3-linux-x64") == "3.10.3"
     assert el.version_from_path(r"C:\\eng\\Marlim3-v3.10.3-windows-x64.exe") == "3.10.3"
+    assert el.version_from_path("Marlim3-v3.10.3.exe") == "3.10.3" and el.version_from_path("a-1.2.3.4") is None
     assert el.version_from_path("/opt/Marlim3-v3.11.0-linux-x64/bin/Marlim3") == "3.11.0"  # from the folder
     assert el.version_from_path("/opt/bin/Marlim3") is None
     assert el.suggest_engine_name("/opt/Marlim3-v3.10.3-linux-x64") == "3.10.3"
@@ -1321,7 +1385,7 @@ def test_an_english_model_s_run_finds_its_files_and_its_kind(fake_engine, tmp_pa
     """The engine reads it with Portuguese keys: its files are looked for, and an injector runs as one."""
     path = tmp_path / "work" / "case.mr3"
     path.parent.mkdir()
-    path.write_text(json.dumps({"system": "INJ", "initialConfig": {"pvtFile": "fluid.tab"}}))
+    path.write_text(json.dumps({"system": "INJ", "initialConfig": {"pvtFile": "fluid.tab", "latentHeat": True}}))
     svc = jobs.JobService(tmp_path / "storage")
     plan = svc.plan(path, fake_engine, "")
     assert not plan.ok and plan.case is None and plan.input == path
@@ -1337,3 +1401,17 @@ def test_a_plan_can_look_at_changes_not_saved_yet(fake_engine, case, tmp_path):
     changed = svc.plan(case, fake_engine, "", data=text.replace("fluido.tab", "outro.tab").encode())
     assert not changed.ok and "outro.tab" in changed.errors[0]
     assert svc.plan(case, fake_engine, "").ok and case.read_text() == text
+
+
+def test_a_table_the_engine_does_not_open_never_blocks_a_run(tmp_path):
+    """The demo injec-Liq-TempoResidencia names a PVT table that isn't in its folder, and runs."""
+    def found(**options):
+        issues = jobs.file_issues({"configuracaoInicial": {"pvtsimArq": "gone.tab", **options}}, tmp_path)
+        return [i.severity for i in issues]
+
+    assert found() == found(latente=False, modeloCp=0) == ["warning"]
+    for option in ("modeloFluidoTabelaFlash", "modeloFluidoComposicional", "latente", "modeloCp", "modeloJTL"):
+        assert found(**{option: True}) == ["error"], option
+    (tmp_path / "caso.mr3").write_text(json.dumps(model(configuracaoInicial={"pvtsimArq": "gone.tab"})))
+    case, errors = jobs.prepare_case(tmp_path / "caso.mr3")
+    assert not errors and any("gone.tab" in w for w in case.schema_warnings)

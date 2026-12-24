@@ -11,6 +11,8 @@
   or any other, and passes ``(summary, details)`` to ``report`` (the UI shows
   them in a dialog). Unraisable exceptions (raised in ``__del__`` or by the
   garbage collector) are only logged.
+* ``watch_crashes(folder)`` keeps the trace of a crash that Python can't catch
+  (in Qt or a driver): the next start finds it and says so.
 * ``StartupClock`` times the start of the interface, from the launch of the
   process where the system tells it (``process_age``): one log line when the
   window is ready, with the time each phase ended.
@@ -21,6 +23,8 @@ package is a child of ``marlim3_ui``, the one configured here.
 
 from __future__ import annotations
 
+import contextlib
+import faulthandler
 import io
 import logging
 import logging.handlers
@@ -33,6 +37,7 @@ import time
 import traceback
 from pathlib import Path
 from collections.abc import Callable
+from typing import Any
 
 LOGGER_NAME = "marlim3_ui"
 LOG_FILE = "marlim3-ui.log"
@@ -41,6 +46,9 @@ FALLBACK_FOLDER = "marlim3-ui-logs"  # in the temporary folder
 MAX_BYTES = 2 * 1024 * 1024
 BACKUPS = 4
 FORMAT = "%(asctime)s %(levelname)-8s [%(threadName)s] %(name)s: %(message)s"
+RUNNING = "marlim3-ui-running-"  # + process id and start: where a crash of a running interface is written
+CRASH = "marlim3-ui-crash-"  # + time: the trace a crash left
+MAX_CRASHES = 5  # traces kept
 MAX_START_AGE = 600.0  # seconds: an older process was not just launched (the clock then counts from its creation)
 
 Report = Callable[[str, str], None]  # (summary, details)
@@ -192,6 +200,65 @@ def uninstall_hooks() -> None:
         return
     sys.excepthook, threading.excepthook, sys.unraisablehook = _hooks.previous
     _hooks = None
+
+
+_crash_file: Any = None
+
+
+def crash_traces(folder: Path) -> list[Path]:
+    """The traces that crashed interfaces left in ``folder``, renamed after their time: each is found once."""
+    from .core.jobs.process import same_process
+
+    found = []
+    for file in sorted(folder.glob(RUNNING + "*.txt")):
+        try:
+            pid, _, started = file.stem.removeprefix(RUNNING).partition("-")
+            if same_process(int(pid), float(started) if started else None):
+                continue  # another interface, running
+            info = file.stat()
+            if not info.st_size:  # it was stopped from outside: nothing to tell
+                file.unlink()
+                continue
+            when = time.strftime("%Y%m%d-%H%M%S", time.localtime(info.st_mtime))
+            found.append(file.replace(folder / f"{CRASH}{when}-{pid}.txt"))
+        except (OSError, ValueError) as e:
+            log.warning("could not read the crash file %s: %s", file, e)
+    for old in sorted(folder.glob(CRASH + "*.txt"))[:-MAX_CRASHES]:
+        with contextlib.suppress(OSError):
+            old.unlink()
+    return found
+
+
+def watch_crashes(folder: Path) -> list[Path]:
+    """From now on a native crash writes what each thread was doing to a file in ``folder``. Returns the traces
+    of earlier crashes not told yet. Never fatal."""
+    global _crash_file
+    from .core.jobs.process import process_start
+
+    end_crash_watch()
+    found = crash_traces(folder)
+    for path in found:
+        log.error("the interface crashed in an earlier session: %s", path)
+    try:
+        started = process_start(os.getpid())
+        name = f"{RUNNING}{os.getpid()}" + (f"-{started:.0f}" if started is not None else "")
+        _crash_file = open(folder / f"{name}.txt", "w", encoding="utf-8")
+        faulthandler.enable(_crash_file, all_threads=True)
+    except (OSError, ValueError, RuntimeError) as e:
+        log.warning("a crash would leave no trace: %s", e)
+    return found
+
+
+def end_crash_watch() -> None:
+    """A normal end: the file, empty or with errors the system recovered from, goes."""
+    global _crash_file
+    if _crash_file is None:
+        return
+    faulthandler.disable()
+    _crash_file.close()
+    with contextlib.suppress(OSError):
+        os.unlink(_crash_file.name)
+    _crash_file = None
 
 
 def diagnostic_info(extra: dict[str, str] | None = None) -> str:

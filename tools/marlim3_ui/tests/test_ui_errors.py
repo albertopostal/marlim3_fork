@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QPushButton  # noqa: E402
 
 from marlim3_ui.app.services import SETTINGS, TOOL, VALUE  # noqa: E402
 from marlim3_ui.core.i18n import tr  # noqa: E402
+from marlim3_ui.ui.problems import problems as problems_of  # noqa: E402
 from marlim3_ui.core.jobs.plan import FILES  # noqa: E402
 from marlim3_ui.core.settings import Settings  # noqa: E402
 from marlim3_ui.tests.test_ui_core import fake_engine  # noqa: E402,F401  (fixtures)
@@ -28,6 +29,7 @@ from marlim3_ui.ui.services import services  # noqa: E402
 from marlim3_ui.ui.shell.run_menu import fill_run_menu  # noqa: E402
 
 API, PVT = "/fluidosProducao/0/api", "/configuracaoInicial/pvtsimArq"
+READS = "/configuracaoInicial/latente"  # the engine opens the table
 
 
 @pytest.fixture
@@ -117,7 +119,7 @@ def test_the_check_says_what_is_wrong_until_each_error_is_corrected(window, tab)
     command = window.commands.action("model.check")
     assert command.isEnabled() and command.shortcut().toString() == "F7"
     assert command in fill_run_menu(window.command_bar.run_menu, window).actions()
-    tab.docs.set_values([(PVT, "falta.tab"), ("/dutosProducao/2/idCorte", 99)])
+    tab.docs.set_values([(PVT, "falta.tab"), (READS, True), ("/dutosProducao/2/idCorte", 99)])
     command.trigger()
     settle()
     found = told(tab)
@@ -126,7 +128,7 @@ def test_the_check_says_what_is_wrong_until_each_error_is_corrected(window, tab)
     button(tab, "check.see").click()
     problems = window.bottom.problems
     assert window.bottom.isVisible() and window.bottom.tabs.currentWidget() is problems and problems.count == 2
-    assert [i.pointer for i in problems.issues() if i.source == FILES] == [PVT] and problems.missing_files
+    assert [i.pointer for i in problems_of(tab.docs) if i.source == FILES] == [PVT] and problems.missing_files
     tab.docs.set_values([("/dutosProducao/2/idCorte", 0)])
     assert told(tab).startswith(tr("check.found", count=1, name=DEMO.name))
     (tab.path.parent / "falta.tab").write_text("x")  # copied there with another program
@@ -172,7 +174,7 @@ def test_problems_leads_to_the_closest_place_when_something_is_missing(window, t
 def blocked(window, tab, fake_engine, qtbot):  # noqa: F811
     """The model names a file that is not there: the run does not start, and the window says why."""
     services().apply_settings(Settings(engines=[fake_engine], confirmReplace=False))
-    tab.docs.set_values([(PVT, "falta.tab")])
+    tab.docs.set_values([(PVT, "falta.tab"), (READS, True)])
     tab.docs.save()
     window.run_tab(tab)
     qtbot.waitUntil(lambda: "falta.tab" in told(window), timeout=10000)

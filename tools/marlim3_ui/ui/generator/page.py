@@ -97,7 +97,7 @@ class GeneratorPage(UnitAware, Retranslatable, QWidget):
         out = QFormLayout()
         self.directory, self.template = QLineEdit(), QLineEdit()
         self.directory_label, self.template_label = QLabel(), QLabel()
-        self.syntax = QLabel(st.NAME_SYNTAX, objectName="muted", wordWrap=True)  # shown exactly as specified
+        self.syntax = QLabel(objectName="muted", wordWrap=True)
         out.addRow(self.directory_label, self.directory)
         out.addRow(self.template_label, self.template)
         out.addRow("", self.syntax)
@@ -387,5 +387,6 @@ class GeneratorPage(UnitAware, Retranslatable, QWidget):
             btn.setAccessibleName(tr("gen.tool." + key))
         self.directory_label.setText(tr("gen.directory"))
         self.template_label.setText(tr("gen.template"))
+        self.syntax.setText(tr("gen.syntax"))
         self._base_changed()
         self._headers()

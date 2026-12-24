@@ -14,11 +14,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import run_log
 from .dat import read_header
 
 MANIFEST_FILE = ".marlim3-manifest.json"
 FLOW_PATTERNS = "flowPatterns"  # in the manifest: what chose the flow patterns (``flow_patterns``)
-LOG_FILES = ("simulacao.log", "stdout.log", "stderr.log")
+RUN_LOG = "simulacao.log"
+LOG_FILES = (RUN_LOG, "stdout.log", "stderr.log")
 EVENT_LOGS = ("LogEvento.dat", "EventosExternos.dat")  # the engine's event logs, offered with the .log files
 EVENT_LOG = "LogEvento.dat"
 _DURATION = re.compile(r"DURACAO\s+([-+]?\d+(?:[.,]\d*)?(?:[eE][-+]?\d+)?)\s*segundos", re.IGNORECASE)
@@ -113,18 +115,53 @@ def failed_cases(text: str | None) -> int:
     return sum(len(r.findall(text)) for r in CASE_FAILURE_RES) if text else 0
 
 
-def assess(texts: list[str]) -> tuple[bool, int]:
-    """``(failed, failed_cases)`` from the run's logs. The engine exits 0 even after a fatal error, so the
-    logs decide; a case that failed (``falha no caso``) fails that case only, not the run."""
-    count = sum(failed_cases(t) for t in texts)
-    rest = []
-    for t in texts:
-        for r in CASE_FAILURE_RES:
-            t = r.sub("", t or "")
-        rest.append(t)
-    failed = any(failure_evidence(t) for t in rest)
-    if failed and count:  # simulacao.log says "falha" for the whole run when a case failed: its status
-        failed = any(failure_evidence(t) for t in rest if '"resultadoSimulacao"' not in t)
+def _without_paths(text: str, paths: list[Path]) -> str:
+    """``text`` without the names of ``paths``, which may say "falha" themselves (``bomba com falha.mr3``). The
+    engine writes them its own way: other slashes, another drive (WSL), or from its folder."""
+    names = []
+    for p in {*paths, *(p.parent for p in paths)}:  # the other files of the model's folder too
+        parts = [x for x in re.split(r"[\\/]+", str(p)) if x and not x.endswith(":")]
+        if parts:
+            names.append(r"[\\/]+" + r"[\\/]+".join(map(re.escape, parts)))
+            if "." in parts[-1]:
+                names.append(re.escape(parts[-1]))
+                stem = parts[-1].rpartition(".")[0]  # the folder of its results; "falha" alone may be a message
+                names.append(re.escape(stem) + ("" if len(re.findall(r"\w+", stem)) > 1 else r"(?=[\\/])"))
+    for name in sorted(names, key=len, reverse=True):
+        text = re.sub(name, "", text, flags=re.IGNORECASE)
+    return text
+
+
+def judge(folder: Path, texts: list[str], paths: list[Path],
+          names: tuple[str, ...] = LOG_FILES) -> tuple[bool, int] | None:
+    """``(failed, failed_cases)`` of the run that wrote in ``folder``, from its logs (the files ``names``) and
+    ``texts``, what it printed; None when they are all empty. The engine exits 0 even after a fatal error, so the
+    logs decide: ``simulacao.log`` says so itself, the others are searched for a failure without the names of
+    ``paths`` (the model, the folder). A case that failed (``falha no caso``) fails that case only, not the run."""
+    texts = [t for t in texts if t]
+    verdict = None
+    count = 0
+    for name in names:
+        try:
+            if not (folder / name).is_file():
+                continue
+            tail = read_tail(folder / name)
+        except OSError:
+            continue
+        log = run_log.read(folder / name) if name == RUN_LOG else None
+        if log is not None:
+            verdict = log.failed
+            count += failed_cases(tail)
+        elif tail:
+            texts.append(tail)
+    if verdict is None and not any(t.strip() for t in texts):
+        return None
+    count += sum(failed_cases(t) for t in texts)
+    for r in CASE_FAILURE_RES:
+        texts = [r.sub("", t) for t in texts]
+    failed = any(failure_evidence(_without_paths(t, paths)) for t in texts)
+    if verdict and not count:  # it says "falha" for the whole run when only a case failed
+        failed = True
     return failed, count
 
 
@@ -219,15 +256,9 @@ def inspect_folder(folder: Path) -> FolderInspection:
         except (OSError, ValueError) as e:
             result.errors.append(f"{manifest_path}: {e}")
             result.manifest = {"state": "failed", "error": "unreadable manifest"}
-    texts = []
-    for name in LOG_FILES:
-        p = result.folder / name
-        try:
-            if p.is_file():
-                texts.append(read_tail(p))
-        except OSError:
-            continue
-    result.log_failure, result.failed_cases = assess(texts)
+    model = (result.manifest or {}).get("input")
+    paths = [result.folder, *([Path(model)] if isinstance(model, str) and model else [])]
+    result.log_failure, result.failed_cases = judge(result.folder, [], paths) or (False, 0)
     return result
 
 

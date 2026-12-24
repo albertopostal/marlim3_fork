@@ -157,7 +157,15 @@ class _FileCommands(QWidget):
 
     def save(self) -> bool:
         self.flush()
-        return self.write(self.path) if self.path is not None else self.save_as()
+        if self.path is None:
+            return self.save_as()
+        now = _stamp(self.path)
+        if now is not None and now != self._loaded:  # written by another program meanwhile
+            answer = QMessageBox.question(self, tr("dialog.external.title"),
+                                          tr("dialog.overwriteDisk.text", name=self.path.name))
+            if answer != QMessageBox.StandardButton.Yes:
+                return False
+        return self.write(self.path)
 
     def _default(self) -> str:
         return ap.DEFAULT_VFP if self.VFP else ap.DEFAULT_FILE

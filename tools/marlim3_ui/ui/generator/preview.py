@@ -11,7 +11,7 @@ from ...core.i18n import tr
 from .. import icons
 from ..components.icon_label import IconLabel
 from ..live import Retranslatable
-from ..widgets import Panel, context_menu
+from ..widgets import Panel, context_menu, plain_tip
 
 
 class PreviewPanel(Retranslatable, Panel):
@@ -52,7 +52,7 @@ class PreviewPanel(Retranslatable, Panel):
         for case in cases:
             text, summary = self.vm.case_text(plan, case)
             item = QListWidgetItem(text)
-            item.setToolTip(summary)
+            item.setToolTip(plain_tip(summary))
             self.list.addItem(item)
         self.show_pages(plan.total)
 

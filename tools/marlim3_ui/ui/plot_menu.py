@@ -3,8 +3,6 @@ its right-click menu."""
 
 from __future__ import annotations
 
-import csv
-import io
 import math
 
 import numpy as np
@@ -15,17 +13,11 @@ from PySide6.QtWidgets import QFileDialog, QMenu
 
 from ..core import unit_system as us
 from ..core import units as units_mod
+from ..core.dat import write_csv
 from ..core.i18n import tr
 from .theme import tokens
 
 MAX_READOUT_CURVES = 8
-
-
-def write_csv(path: str, rows: list[list[str]]) -> None:
-    buf = io.StringIO()
-    csv.writer(buf, delimiter=";", lineterminator="\n").writerows(rows)
-    with open(path, "w", encoding="utf-8", newline="") as fh:
-        fh.write(buf.getvalue())
 
 
 def export_csv(view) -> None:
@@ -196,6 +188,18 @@ class Crosshair:
         self.view = view
         self.on = False
         self.items = ()  # vertical line, horizontal line, readout text
+        self.at: QPointF | None = None  # where the pointer was last, in the scene
+
+    def restore(self) -> None:
+        """The chart was drawn again, which took the cursor away with the curves: put it back, with the values
+        of the new ones."""
+        if not self.on:
+            return
+        for it in self.items:
+            if it.scene() is None:
+                self.view.getPlotItem().addItem(it, ignoreBounds=True)
+        if self.at is not None:
+            self.moved(self.at)
 
     def set(self, on: bool) -> None:
         self.on = on
@@ -230,6 +234,7 @@ class Crosshair:
         return "\n".join(lines)
 
     def moved(self, scene_pos: QPointF) -> None:
+        self.at = scene_pos
         if not self.on or not self.items:
             return
         vb = self.view.getPlotItem().getViewBox()

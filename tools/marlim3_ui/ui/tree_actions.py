@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 from collections.abc import Callable
 
@@ -38,7 +39,8 @@ class PropertyChooser(QDialog):
             item = QListWidgetItem(text)
             item.setData(Qt.ItemDataRole.UserRole, o.key)
             item.setData(Qt.ItemDataRole.UserRole + 1, f"{o.key} {o.description}".lower())
-            item.setToolTip(f"<qt><b>{o.key}</b><br>{o.description or tr('help.noDescription')}</qt>")
+            about = html.escape(o.description or tr('help.noDescription'))
+            item.setToolTip(f"<qt><b>{html.escape(o.key)}</b><br>{about}</qt>")
             self.list.addItem(item)
         lay.addWidget(self.list, 1)
         self.empty = EmptyState("info", tr("tree.schema.none"), compact=True)

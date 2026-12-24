@@ -32,6 +32,7 @@ from .components.number_field import DecimalBox
 from .design import charts as design
 from .library_page import default_library
 from .live import UnitAware
+from .results_parts import no_instants, profiles_unread, unread_notes
 from .results_page import (
     LINES, HeldRanges, SliderFollow, _ChartTab, _form, held_key, hold_range, profile_picks, show_instants,
 )
@@ -208,7 +209,7 @@ class PTProfilesView(UnitAware, _ChartTab):
             self.time_label.setText(f"{times[self.slider.value()]:.1f} s" if times else "")
             for line, box in self.line_checks.items():
                 box.setEnabled(bool(self.indexes[line]))
-            self.status.setText("" if times else tr("results.noProfiles"))
+            self.status.setText("" if times else no_instants(per_line))
             self.draw()
 
         tasks.run(work, done, lambda e: self.status.setText(str(e)), owner=self)
@@ -283,7 +284,10 @@ class PTProfilesView(UnitAware, _ChartTab):
             self.kept.keep(layout, drawn)
         firsts = [ds for _l, _c, _t, ds, cols, _r in pairs if cols is not None]
         self.details.set_dataset(firsts[0] if firsts else None)
-        self.status.setText("; ".join(notes) if notes else ("" if curves else tr("results.nothingToPlot")))
+        if not notes and not curves:
+            notes = [tr("results.nothingToPlot")]
+        notes += unread_notes(profiles_unread(self.indexes, self.enabled_lines()))
+        self.status.setText("; ".join(notes))
 
     def _overlays(self, plot: MultiAxisPlot, hydrate: lib.Profile | None, t_unit: str, p_unit: str) -> None:
         """The hydrate curve and the constant temperature line, dashed, in the units of the profiles."""

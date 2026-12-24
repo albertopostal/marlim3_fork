@@ -7,7 +7,7 @@ import logging
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QMessageBox, QPushButton
 
 from ..core.drafts import Draft, Drafts
 from ..core.i18n import tr
@@ -87,7 +87,7 @@ def recover(window, saver: Autosave) -> int:
             else:
                 unreachable.append(d)
     if unreachable:
-        window.banner.show_message("info", tr("autosave.unreachable", list=_names(unreachable, "; ")))
+        _tell_unreachable(window.banner, drafts, unreachable)
     if not found:
         return 0
     buttons = QMessageBox.StandardButton
@@ -107,6 +107,22 @@ def recover(window, saver: Autosave) -> int:
     if kept:
         window.banner.show_message("warning", tr("autosave.kept", list=_names(kept, "; ")))
     return len(opened)
+
+
+def _tell_unreachable(banner, drafts: Drafts, unreachable: list[Draft]) -> None:
+    """Their models may come back, or were erased: only the user knows. After a message about the crash itself,
+    which is told once, this one waits for the next start."""
+    if not banner.isHidden():
+        return
+
+    def discard() -> None:
+        for d in unreachable:
+            drafts.discard(d)
+        banner.hide()
+
+    button = QPushButton(tr("autosave.discard"))
+    button.clicked.connect(discard)
+    banner.show_message("info", tr("autosave.unreachable", list=_names(unreachable, "; ")), [button])
 
 
 def _take(window, saver: Autosave, draft: Draft) -> bool:

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from .live import Retranslatable
+from .live import Retranslatable, say
 from ..app import preferences as pref
 from ..core import engines_local
 from ..core import jobs as jobs_mod
@@ -68,7 +68,7 @@ def with_browse(edit: QLineEdit, parent: QWidget) -> QWidget:
     h = QHBoxLayout(w)
     h.setContentsMargins(0, 0, 0, 0)
     h.addWidget(edit, 1)
-    b = QPushButton(tr("common.browse"))
+    b = say(QPushButton(), setText="common.browse")
 
     def browse() -> None:
         path, _ = QFileDialog.getOpenFileName(parent, "", edit.text() or str(Path.home()))
@@ -80,7 +80,7 @@ def with_browse(edit: QLineEdit, parent: QWidget) -> QWidget:
     return w
 
 
-class EngineRow(QFrame):
+class EngineRow(Retranslatable, QFrame):
     """One engine as a card: name and executable, then WSL, enabled, default, Testar motor and remove.
 
     The executable is checked as it is typed (``engine_hint``); Testar motor runs it.
@@ -90,18 +90,17 @@ class EngineRow(QFrame):
         super().__init__(objectName="engineCard")
         self.page = page
         self.engine = engine
-        self.name = QLineEdit(engine.name, placeholderText=tr("settings.engine.name"))
-        self.exe = QLineEdit(engine.executable, placeholderText=tr("settings.engine.exe"))
-        self.browse = QPushButton(tr("common.browse"), clicked=self._browse)
+        self.name = say(QLineEdit(engine.name), setPlaceholderText="settings.engine.name")
+        self.exe = say(QLineEdit(engine.executable), setPlaceholderText="settings.engine.exe")
+        self.browse = say(QPushButton(clicked=self._browse), setText="common.browse")
         self.wsl = QCheckBox("WSL", checked=engine.kind == "wsl")
-        self.dist = QLineEdit(engine.distribution or "", placeholderText=tr("settings.engine.dist"),
-                              maximumWidth=140)
-        self.enabled = QCheckBox(tr("settings.engine.enabled"), checked=engine.enabled)
-        self.default = QRadioButton(tr("settings.engine.default"), checked=engine.default)
+        self.dist = say(QLineEdit(engine.distribution or "", maximumWidth=140),
+                        setPlaceholderText="settings.engine.dist")
+        self.enabled = say(QCheckBox(checked=engine.enabled), setText="settings.engine.enabled")
+        self.default = say(QRadioButton(checked=engine.default), setText="settings.engine.default")
         page.default_group.addButton(self.default)
-        self.verify = QPushButton(icons.icon("check"), tr("settings.engine.test"), clicked=self._verify)
-        self.remove = icon_button("remove", tr("settings.engine.remove"),
-                                  tr("settings.engine.remove") + " " + engine.name)
+        self.verify = say(QPushButton(icons.icon("check"), "", clicked=self._verify), setText="settings.engine.test")
+        self.remove = say(icon_button("remove"), setToolTip="settings.engine.remove")
         self.remove.clicked.connect(lambda: page.remove_engine(self))
         self.result = IconLabel(objectName="muted", wrap=True)
         lay = QVBoxLayout(self)
@@ -132,7 +131,11 @@ class EngineRow(QFrame):
         for signal in (self.exe.textChanged, self.wsl.toggled):
             signal.connect(self.suggest_name)
             signal.connect(self.check)
-        self.check()
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        self.remove.setAccessibleName(f"{tr('settings.engine.remove')} {self.engine.name}")
+        self.check()  # its warning; what a test of the engine said goes: it is of the other language
 
     def suggest_name(self, *_a) -> None:
         name = self.name.text().strip()
@@ -346,7 +349,7 @@ class SettingsPage(Retranslatable, QWidget):
 
         _f, ex, self.cards["execution.runs"] = card(lay["execution"])
         form = QFormLayout()
-        self.output = QLineEdit(placeholderText=tr("engine.outputHint"))
+        self.output = say(QLineEdit(), setPlaceholderText="engine.outputHint")
         self.parallelism = QSpinBox(minimum=1, maximum=256)
         self.output_label, self.parallelism_label = QLabel(), QLabel()
         form.addRow(self.output_label, self.output)
