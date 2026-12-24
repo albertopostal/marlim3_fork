@@ -10,6 +10,7 @@ from ...app.services import RESULTS
 from ...core.case_model import parse_model
 from ...core.i18n import tr
 from ...core.schema import detect_language
+from ..compare_models import CompareModels
 from ..continue_run import ContinueDialog
 from ..edit.equipment_dialog import open_equipment
 from ..edit.steady_view import model_of
@@ -18,7 +19,7 @@ from .host import Window as _Window
 
 
 class CreateTargets(_Window):
-    """New models, equipment and runs that go on."""
+    """New models, equipment, runs that go on and models side by side."""
 
     def new_model(self) -> None:
         """A new model from a template, written where the user says and opened in a tab."""
@@ -33,6 +34,13 @@ class CreateTargets(_Window):
         tab = self.current_tab()
         if tab is not None:
             open_equipment(tab.docs, self)
+
+    def compare_models(self, first: Path | None = None, second: Path | None = None) -> CompareModels:
+        """What changed between two models: the one open and another, to start with."""
+        tab = self.current_tab()
+        window = CompareModels(self, first or (tab.path if tab is not None else None), second)
+        window.show()
+        return window
 
     def continue_run(self) -> None:
         """A model that goes on from a state saved by a run of the model open."""

@@ -615,6 +615,9 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         menu.addAction(tr("results.menu.all"), self.all_cases)
         menu.addSeparator()
         menu.addAction(tr("jobs.openModel"), lambda: self.window_.open_path(model)).setEnabled(model is not None)
+        others = [m for c in self.results.selected() if c is not case and (m := c.model or case_model(c.path))]
+        menu.addAction(tr("results.menu.compare"),
+                       lambda: self.window_.compare_models(model, next(iter(others), None))).setEnabled(model is not None)
         menu.addAction(tr("results.menu.continue"), lambda: self.window_.continue_case(model, case.path)).setEnabled(
             model is not None and not case.branch)
         menu.addAction(tr("doc.reveal"),

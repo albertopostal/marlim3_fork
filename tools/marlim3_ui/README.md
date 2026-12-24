@@ -261,6 +261,22 @@ as they are.
   none), or when it has another number of cells than the model. The engine cannot go on from the state of a
   **network**. Rules in `core/restart.py`.
 
+### Comparing models
+
+![What changed between two models, and what it did](docs/screenshots/light-compare.png)
+
+**Compare models…** (*Comparar modelos…*, in *Model*, and in the right-click menu of a case in Results) lists what is not
+the same in two models, open or not, in either language: the section, the item, the property and both values, in the
+units shown. A double click opens the model at that place.
+
+- The items of a list are paired by their identifier or by what they hold, whichever gives fewer differences: a duct put
+  in the middle of the line is one item more, not a change in every duct after it. A property written in one model only,
+  with the default of the schema, is no difference.
+- Under it are the results of the last runs of both, with the difference: the numbers of the steady-state summary and,
+  for transient runs, the last value of each trend. It says when a model changed after its run.
+- *Export CSV…* saves both tables. A model with unsaved changes is compared as it is in its tab. Rules in
+  `core/model_diff.py` and `core/case_diff.py`.
+
 ### Networks
 
 ![Network view](docs/screenshots/light-network.png)

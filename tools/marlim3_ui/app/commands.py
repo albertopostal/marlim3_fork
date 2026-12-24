@@ -184,6 +184,7 @@ COMMANDS: tuple[Command, ...] = (
             when=lambda s: s.is_branch),
     Command("model.continue", "menu.continueRun", "continue-run", (), "continue_run",
             when=lambda s: s.is_branch and s.has_path),
+    Command("model.compare", "menu.compareModels", "compare-models", (), "compare_models"),
     Command("model.check", "menu.check", "check-model", ("F7",), "check_current", when=_has_doc),
     Command("model.run", "bar.run", "run", ("F5",), "run_current", when=lambda s: s.can_run),
     Command("model.stop", "bar.stop", "stop", ("Shift+F5",), "stop_current", when=lambda s: s.running),
@@ -248,7 +249,7 @@ MENUS: tuple[Any, ...] = (
         "view.restoreSession", "view.fullScreen", SEPARATOR, "view.nextRegion", "view.previousRegion")),
     ("menu.model", None, (
         "model.addEquipment", SEPARATOR,
-        "model.check", "model.run", "model.stop", "model.continue",
+        "model.check", "model.run", "model.stop", "model.continue", "model.compare",
         "model.addToBatch", "model.tplppl", "model.openResults", SEPARATOR,
         "model.openExternal", "model.reveal")),
     ("menu.simulation", None, ("page.simulation", "simulation.engine", SEPARATOR, "simulation.stopAll")),
@@ -269,7 +270,7 @@ TAB_MENU: tuple[Any, ...] = (
 #: so giving one a shortcut means taking it off here. Tab-menu commands (``scope="tab"``) act
 #: on the tab that was right-clicked and have none; their window twins carry the shortcuts.
 WITHOUT_SHORTCUT: frozenset[str] = frozenset({
-    "model.continue",
+    "model.continue", "model.compare",
     "view.theme.system", "view.theme.dark", "view.theme.light", "view.highContrast", "view.language.pt-BR", "view.language.en",
     "view.restoreSession", "model.tplppl", "model.openExternal", "model.reveal", "simulation.engine",
     "help.openLogs", "help.copyDiagnostics", "help.checkUpdates", "help.about",
