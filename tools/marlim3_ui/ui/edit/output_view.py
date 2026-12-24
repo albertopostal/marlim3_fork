@@ -15,11 +15,12 @@ engine's. Every change is one ``set_values`` (one undo step).
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from PySide6.QtCore import QItemSelectionModel, Qt, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QListWidget, QListWidgetItem,
+    QAbstractItemView, QCheckBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -30,6 +31,8 @@ from ...core import output as out
 from ...core import schema as schema_mod
 from ...core import unit_system as us
 from ...core.i18n import tr
+from ...core.model import finite
+from ...core.restart import saved_instants
 from ...core.steady import set_changes
 from ..components.search_field import SearchField
 from ..components.segmented import SegmentedControl
@@ -235,6 +238,48 @@ class PlanTable(UnitAware, QTableWidget):
         return rows
 
 
+class SavedStates(Retranslatable, UnitAware, QWidget):
+    """The instants at which the run saves its state (``tempo.gravaMomento``), to go on from later."""
+
+    def __init__(self, docs, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.docs = docs
+        self.label = QLabel(objectName="muted")
+        self.line = QLineEdit()
+        self.line.editingFinished.connect(self._typed)
+        self.label.setBuddy(self.line)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.label)
+        lay.addWidget(self.line, 1)
+        self.retranslate()
+
+    def _instants(self) -> list[float]:
+        return saved_instants(model_of(self.docs))
+
+    def apply_units(self) -> None:
+        self.line.setText(us.display_text(self._instants(), *TIME).strip("[]"))
+        self.label.setText(us.titled(tr("out.states"), *TIME))
+
+    def _typed(self) -> None:
+        text = self.line.text().strip()
+        try:
+            found = json.loads(f"[{us.engine_text(text, *TIME, previous=self._instants()).strip('[]')}]")
+        except (ValueError, us.UnitError):
+            found = [None]
+        if not all(finite(t) and t > 0 for t in found):
+            self.docs.error.emit(numbers.refusal(text))
+        elif sorted(found) != self._instants():
+            write(self.docs, set_changes(model_of(self.docs), "/tempo/gravaMomento", sorted(set(found))))
+        self.apply_units()
+
+    def retranslate(self) -> None:
+        self.line.setAccessibleName(tr("out.states"))
+        self.line.setToolTip(tr("out.states.tip"))
+        self.line.setPlaceholderText(tr("out.states.hint"))
+        self.apply_units()
+
+
 class ProfilesPane(Retranslatable, UnitAware, Panel):
     def __init__(self, docs, parent: QWidget | None = None):
         super().__init__(tr("out.profiles"), parent)
@@ -269,6 +314,8 @@ class ProfilesPane(Retranslatable, UnitAware, Panel):
         row.addStretch(1)
         row.addWidget(self.generate_btn)
         lay.addLayout(row)
+        self.states = SavedStates(docs)
+        lay.addWidget(self.states)
         lists = QHBoxLayout()
         lists.addWidget(self.prod_vars, 1)
         lists.addWidget(self.serv_vars, 1)
@@ -282,6 +329,8 @@ class ProfilesPane(Retranslatable, UnitAware, Panel):
             self._planned_for = doc
             self.plan.set_plan(out.default_plan(model))
         transient = out.is_transient(model)
+        self.states.setVisible(transient)
+        self.states.apply_units()
         self.note.setText(tr("out.profiles.note" if transient else "out.profiles.steady"))
         final = out.final_time(model)
         self.final_label.setText(tr("out.profiles.final",

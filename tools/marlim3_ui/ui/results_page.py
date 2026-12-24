@@ -613,6 +613,8 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         menu.addAction(tr("results.menu.all"), self.all_cases)
         menu.addSeparator()
         menu.addAction(tr("jobs.openModel"), lambda: self.window_.open_path(model)).setEnabled(model is not None)
+        menu.addAction(tr("results.menu.continue"), lambda: self.window_.continue_case(model, case.path)).setEnabled(
+            model is not None and not case.branch)
         menu.addAction(tr("doc.reveal"),
                        lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(case.path))))
         menu.addAction(tr("bar.tplppl"),
@@ -1448,6 +1450,7 @@ class TrendsView(_ChartTab):
         self.add_line_boxes(with_position=True)
         self.x_axis = ElidingComboBox()
         self.finish_options(("results.xaxis", self.x_axis))
+        self.whole_time = WholeTime(self, self.draw)
         self.x_axis.currentIndexChanged.connect(self.draw)
         self.positions: dict[str, list[list[rs.TrendPosition]]] = {line: [] for line in LINES}
         self.loaded: OrderedDict[tuple[Any, ...], dat.Dataset] = OrderedDict()  # by file, time and size
@@ -1532,6 +1535,7 @@ class TrendsView(_ChartTab):
             if req != self._load or not alive(self):
                 return  # stale response
             self.positions = per_line
+            self.whole_time.set_cases(cases)
             found = False
             for line, box in self.boxes.items():
                 first = next((p for p in per_line[line] if p), [])
@@ -1667,7 +1671,8 @@ class TrendsView(_ChartTab):
                         parts.append(self.page.case_name(match.case))
                     if multiple:
                         parts.append(dat.variable_name(ds.columns[yi]))
-                    xs = [r[xi] for r in ds.rows]  # original samples, no temporal interpolation
+                    late = self.whole_time.start(match.case) if not x_name else 0.0
+                    xs = [r[xi] + late for r in ds.rows]  # original samples, no temporal interpolation
                     ys = [r[yi] for r in ds.rows]
                     style = self.curve_style(n, match.case, k, comparing)  # past six series: dashes, then markers
                     plot.add_curve(xs, ys, ds.columns[yi].unit, self.curve_name(line, parts), style.color,
@@ -1686,6 +1691,7 @@ class TrendsView(_ChartTab):
         note = _job_note(Path(first.file).parent) if first else ""
         self.details.set_dataset(first, note)
         notes = calculated_notes(self.page, calculated) if n else [tr("results.nothingToPlot")]
+        notes += self.whole_time.notes() if n and not x_name else []
         if n and self._missing:
             notes.append(tr("results.trend.unmatched", names="; ".join(self._missing[:6])))
         notes += unread_notes(rs.Unread.of(ds) for _l, _p, dss, _m in loaded for ds in dss)
@@ -1693,6 +1699,38 @@ class TrendsView(_ChartTab):
 
 
 # ---------------------------------------------------------------- Perfis
+
+
+class WholeTime(Retranslatable, QCheckBox):
+    """Tendências: a run that went on from a saved state is drawn from the instant of the state (``core.restart``).
+    In Opções while such a run is shown."""
+
+    def __init__(self, view: _ChartTab, draw: Callable[[], None]):
+        super().__init__(view)
+        self.view = view
+        self.cases: list[rs.CaseFolder] = []
+        self.setChecked(services().prefs.get(pref.RESULTS_WHOLE_TIME))
+        self.toggled.connect(lambda on: services().prefs.set(pref.RESULTS_WHOLE_TIME, on))
+        self.toggled.connect(lambda _on: draw())
+        assert view.options is not None
+        view.options.insertWidget(view.options.indexOf(view.markers) + 1, self)
+        self.hide()
+        self.retranslate()
+
+    def set_cases(self, cases: list[rs.CaseFolder]) -> None:
+        self.cases = [c for c in cases if self.view.page.models.peek(c).origin > 0]
+        self.setVisible(bool(self.cases))
+
+    def start(self, case: rs.CaseFolder) -> float:
+        return self.view.page.models.peek(case).origin if self.isChecked() else 0.0
+
+    def notes(self) -> list[str]:
+        return [tr("results.wholeTime.note", name=self.view.page.case_name(c),
+                   time=us.measure(self.start(c), "s", "tempo", 1)) for c in self.cases if self.start(c) > 0]
+
+    def retranslate(self) -> None:
+        self.setText(tr("results.wholeTime"))
+        self.setToolTip(tr("results.wholeTime.tip"))
 
 
 class SliderFollow:

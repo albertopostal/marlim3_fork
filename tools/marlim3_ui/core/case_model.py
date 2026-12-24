@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import dat, results, translation
+from . import dat, restart, results, translation
 from . import flow_patterns as fp
 from .model import as_dict, as_list, is_obj
 from .results_service import CaseFolder, file_stamp
@@ -28,6 +28,7 @@ class CaseModel:
     criteria: fp.LineCriteria = field(default_factory=fp.LineCriteria)  # of the production line
     recorded: bool = False  # the criteria come from the run's manifest: the run's own, whatever the model says now
     changed: bool = False  # the file is not the one that ran
+    origin: float = 0.0  # s: when, on the clock of the whole simulation, a run that went on from a state starts
 
     @property
     def criteria_changed(self) -> bool:
@@ -84,7 +85,9 @@ def load(folder: Path, path: Path | None, branch: bool = False) -> CaseModel:
         return CaseModel(None, record or fp.LineCriteria(), record is not None)
     ran = _ran(manifest, path) if branch and path is not None else manifest.get("inputHash")
     changed = isinstance(ran, str) and ran != hashlib.sha256(data).hexdigest()
-    return CaseModel(path, record or fp.line_criteria(parse_model(data)), record is not None, changed)
+    model = parse_model(data)
+    return CaseModel(path, record or fp.line_criteria(model), record is not None, changed,
+                     restart.origin_of(model, path.parent) if path is not None else 0.0)
 
 
 class ModelStore:

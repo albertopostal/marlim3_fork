@@ -241,6 +241,26 @@ content survive a save. Every write declares the revision it was based on.
   cannot take now is off and says why (one separator only; the gas-lift valve needs the service line on). Rules in
   `core/equipment_forms.py`. **Add key (schema)…**, in the right-click menu, still reaches every property.
 
+### Going on from a saved state
+
+![Going on from a saved state](docs/screenshots/light-continue.png)
+
+A transient run saves the whole state of the line at its end, and at the instants typed in *Output › Save the state
+at* (`tempo.gravaMomento`). **Continue from a saved state…** (*Continuar de um estado salvo…*, in *Model*, and in the
+right-click menu of a case in Results) lists those the last run left, takes any other `.snp` file, asks for how long
+to go on, and writes a new model beside the first one, with a copy of the state. The first model and its results stay
+as they are.
+
+- The engine starts the clock of such a run at zero and plays the schedules of the model from their beginning. The
+  new model has them **moved** by the instant of the state: each starts with the value it had then, and the changes
+  still to come, the instants of the profiles and the pigs not launched yet keep their place. What follows is the
+  same as in a run that never stopped (checked with the engine in `tests/test_ui_real_engine.py`).
+- Results › Trends draws it from that instant on, after the earlier run, however many times it went on (*Options ›
+  Time of the whole simulation*; off, every run starts at zero).
+- A state is refused when a **pig** was on its way (the file does not say which one, and the engine reads the data of
+  none), or when it has another number of cells than the model. The engine cannot go on from the state of a
+  **network**. Rules in `core/restart.py`.
+
 ### Networks
 
 ![Network view](docs/screenshots/light-network.png)
