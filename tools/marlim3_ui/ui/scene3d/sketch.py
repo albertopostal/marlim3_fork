@@ -14,9 +14,11 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPen, QPolygonF, QRegion
 
 from ...core import flow_patterns as fp
+from ...core import fittings as ft
 from ...core import flow_scene as fs
 from ...core import lithology
 from ..design.flow import FlowColors, SceneColors, flow_colors, scene_colors
+from . import fittings
 from .camera import Camera
 from .scenery import CASING, CEMENT, COLLAR, RING_SPACING, SUN, VERTEX, Relief, Scenery, Shown, rgb
 
@@ -152,21 +154,30 @@ class Sketch:
         self.drawing: fs.Drawing | None = None
         self.stage: fs.Stage | None = None
         self.stations: fs.Stations | None = None
+        self.work = ft.Work()
+        self.fitted: np.ndarray | None = None  # the equipment on the line, of ``work``
+        #: that equipment as last drawn, whole and only what is out of the sea, and what it was drawn for
+        self.stood: dict[bool, tuple[tuple[object, ...], QImage]] = {}
         self.shown = Shown()
         self.version = 0
         #: what stands still, as last drawn: what it was drawn for, what is behind the pipe and what is over it
         self.still: tuple[tuple[object, ...], QImage, QImage | None] | None = None
 
     def set_colors(self, flow: FlowColors, scene: SceneColors) -> None:
-        self.flow, self.colors = flow, scene
+        self.flow, self.colors, self.fitted = flow, scene, None
         self.version += 1
 
     def set_scene(self, scenery: Scenery, drawing: fs.Drawing, stage: fs.Stage) -> None:
-        self.scenery, self.drawing, self.stage = scenery, drawing, stage
+        self.scenery, self.drawing, self.stage, self.fitted = scenery, drawing, stage, None
         self.version += 1
 
     def set_stations(self, found: fs.Stations) -> None:
         self.stations = found
+
+    def set_work(self, work: ft.Work) -> None:
+        if work.fittings != self.work.fittings:
+            self.fitted = None
+        self.work = work
 
     def set_shown(self, shown: Shown) -> None:
         self.shown = shown
@@ -174,8 +185,10 @@ class Sketch:
 
     def release(self) -> None:
         self.still = None
+        self.stood.clear()
 
-    def image(self, camera: Camera, width: int, height: int, shift: float, dot: float = 1.0) -> QImage:
+    def image(self, camera: Camera, width: int, height: int, shift: float, dot: float = 1.0,
+              gas: float = 0.0) -> QImage:
         if self.drawing is None or self.stage is None or self.stations is None or self.scenery is None:
             return QImage()
         view = _View(camera, width, height)
@@ -188,6 +201,7 @@ class Sketch:
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         tube = _Tube.of(self.drawing, view)
         self._line(p, tube, shift)
+        self._equipment(p, view, gas, dot)
         if over is not None:
             p.drawImage(0, 0, over)
             assert self.stage.surface is not None
@@ -195,6 +209,8 @@ class Sketch:
             if len(dry) and len(tube.along) > 1:  # the end of the line comes out of the sea
                 p.setClipRegion(_region(tube.band(float(dry[0]), float(dry[-1]), -1.2, 1.2)))
                 self._line(p, tube, shift)
+                p.setClipping(False)
+                self._equipment(p, view, gas, dot, dry=True)
         p.end()
         return out
 
@@ -221,6 +237,32 @@ class Sketch:
         _ends(p, view, self.stage, self.colors)
         p.end()
         return behind, over
+
+    def _equipment(self, p: QPainter, view: _View, gas: float, dot: float, dry: bool = False) -> None:
+        """What is on the line and the gas in the annulus; ``dry``: only what is out of the sea."""
+        assert self.drawing is not None and self.stage is not None
+        p.setPen(_NONE)
+        eye, pixel = view.camera.eye, view.camera.pixel(view.height) * dot
+        if not dry:
+            _flats(p, view, fittings.gas_marks(self.drawing, self.work.gas, gas, eye, pixel, self.colors))
+        if not self.shown.equipment:
+            return
+        if self.fitted is None:
+            self.fitted = fittings.solids(self.drawing, self.work, self.colors, (self.flow.liquid, self.flow.gas))
+            self.stood.clear()
+        key = (view.camera, view.width, view.height, self.version)
+        if dry not in self.stood or self.stood[dry][0] != key:
+            layer = QImage(view.width, view.height, QImage.Format.Format_ARGB32_Premultiplied)
+            layer.fill(Qt.GlobalColor.transparent)
+            q = QPainter(layer)
+            q.setPen(_NONE)
+            _solids(q, view, self.fitted, self.stage.surface if dry else None, 1.0, closed=True)
+            q.end()
+            self.stood[dry] = key, layer
+        p.drawImage(0, 0, self.stood[dry][1])
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not dry:
+            _flats(p, view, fittings.gas_lift(self.drawing, self.work, gas, eye, pixel, self.colors))
 
     def _line(self, p: QPainter, tube: _Tube, shift: float) -> None:
         assert self.drawing is not None and self.stage is not None and self.stations is not None
@@ -283,8 +325,10 @@ def _standing(scenery: Scenery, shown: Shown) -> np.ndarray:
                            *([scenery.unit] if shown.unit else [])])
 
 
-def _solids(p: QPainter, view: _View, solids: np.ndarray, surface: float | None, side: float) -> None:
-    """The rocks, the wellhead and the platform: what is over the ``surface`` (``side`` 1) or under it (-1)."""
+def _solids(p: QPainter, view: _View, solids: np.ndarray, surface: float | None, side: float,
+            closed: bool = False) -> None:
+    """The rocks, the wellhead and the platform: what is over the ``surface`` (``side`` 1) or under it (-1).
+    ``closed``: bodies whose far side is never seen."""
     faces = solids.reshape(-1, 3, VERTEX)
     if surface is not None:
         faces = faces[(faces[:, :, 1].mean(axis=1) - surface) * side > 0]
@@ -296,11 +340,31 @@ def _solids(p: QPainter, view: _View, solids: np.ndarray, surface: float | None,
     faces, clip, corners = faces[inside], clip[inside], corners[inside]
     normal = faces[:, 0, 3:6]
     turned = np.sign(np.einsum("ij,ij->i", normal, view.camera.eye - faces[:, 0, :3]))[:, None]
+    if closed:
+        facing = turned[:, 0] > 0
+        faces, clip, corners, normal, turned = (a[facing] for a in (faces, clip, corners, normal, turned))
     shades = _lit(faces[:, 0, 6:9], normal * turned)
+    vivid = faces[:, 0, 9] >= fittings.VIVID
+    shades[vivid] += 0.65 * (faces[vivid, 0, 6:9] - shades[vivid])
     p.setRenderHint(QPainter.RenderHint.Antialiasing, False)  # faces that touch would show a seam
     for i in np.argsort(-clip[..., 3].mean(axis=1)):
         p.setBrush(_color(shades[i]))
         p.drawConvexPolygon(_polygon(corners[i]))
+
+
+def _flats(p: QPainter, view: _View, triangles: np.ndarray) -> None:
+    """What faces the eye, in the order it comes."""
+    if not len(triangles):
+        return
+    clip = view.clip(triangles[:, :3].astype(float))
+    seen = (clip[:, 3].reshape(-1, 3) > view.near).all(axis=1)
+    corners = view.pixels(np.where(clip[:, 3:] > view.near, clip, 1.0)).reshape(-1, 3, 2)
+    colors = triangles[::3, 6:9]
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, False)  # the triangles of one shape touch
+    for i in np.flatnonzero(seen):
+        p.setBrush(_color(colors[i]))
+        p.drawConvexPolygon(_polygon(corners[i]))
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
 
 
 def _wall(p: QPainter, view: _View, start: tuple[float, float], end: tuple[float, float], low: float, high: float,

@@ -19,6 +19,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from ...app.services import services
+from ...core import fittings as ft
 from ...core import flow_scene as fs
 from ..design.charts import EXPORT_SCALE
 from ..design.flow import flow_colors, scene_colors
@@ -129,6 +130,8 @@ class SceneCanvas(Themed, Steered):
         self.with_labels = self.moving = True
         self.pace = 0.0  # slug units a second
         self.shift = 0.0
+        self.work = ft.Work()  # what the equipment and the gas in the annulus do
+        self.gas_pace = self.gas_shift = 0.0  # of the marks of that gas, as the two above
         self.picture = QImage()
         self.stale = True  # the picture is not what is to be seen
         self.detail = Detail()
@@ -157,11 +160,14 @@ class SceneCanvas(Themed, Steered):
         else:
             self.look(old.followed(self.camera, scene))
 
-    def set_flow(self, stations: fs.Stations, labels: tuple[lb.Label, ...], pace: float) -> None:
+    def set_flow(self, stations: fs.Stations, labels: tuple[lb.Label, ...], pace: float, work: ft.Work | None = None,
+                 gas_pace: float = 0.0) -> None:
         """Another instant."""
         self.stations, self.labels, self.pace = stations, labels, pace
+        self.work, self.gas_pace = work or ft.Work(), gas_pace
         if self.kept.drawer is not None:
             self.kept.drawer.set_stations(stations)
+            self.kept.drawer.set_work(self.work)
         self.redraw()
 
     def show_parts(self, shown: Shown, labels: bool, moving: bool) -> None:
@@ -207,6 +213,7 @@ class SceneCanvas(Themed, Steered):
         if self.scene is not None and self.stations is not None:
             drawer.set_scene(self.scene.scenery, self.scene.drawing, self.scene.stage)
             drawer.set_stations(self.stations)
+            drawer.set_work(self.work)
         QTimer.singleShot(0, self, self.drawerChosen.emit)  # it may be in a paint event
 
     def _open(self) -> None:
@@ -224,18 +231,18 @@ class SceneCanvas(Themed, Steered):
             self._use(drawer)
         assert self.kept.drawer is not None
         try:
-            found = self.kept.drawer.image(self.camera, *size, self.shift, ratio)
+            found = self.kept.drawer.image(self.camera, *size, self.shift, ratio, self.gas_shift)
         except Unavailable as e:
             log.warning("3D view: %s; the simple drawing takes over", e)
             self.why_simple = MISSING
             self._use(Sketch())
-            found = self.kept.drawer.image(self.camera, *size, self.shift, ratio)
+            found = self.kept.drawer.image(self.camera, *size, self.shift, ratio, self.gas_shift)
         worked(prefs)
         return found
 
     def moves(self) -> bool:
         """The flow is drawn moving."""
-        return self.moving and self.pace != 0.0 and self.scene is not None
+        return self.moving and (self.pace != 0.0 or self.gas_pace != 0.0) and self.scene is not None
 
     def _render(self) -> None:
         moving, first = self.moves() or self.steering, self.kept.drawer is None
@@ -292,6 +299,7 @@ class SceneCanvas(Themed, Steered):
         now = perf_counter()
         passed, self.clock = min(now - self.clock, 0.1), now
         self.shift = (self.shift + self.pace * passed) % WRAP
+        self.gas_shift = (self.gas_shift + self.gas_pace * passed) % WRAP
         self.redraw()
 
     def export(self) -> QImage:

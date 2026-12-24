@@ -109,6 +109,24 @@ vec3 fogged(vec3 color, vec3 pos) {
 }
 """
 
+FITTING_VERTEX = """#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec4 aData;
+uniform mat4 uView;
+uniform vec3 uEye;
+uniform float uForward;  // how far it is brought to the eye, for the rock not to cover it (as the pipe in the well)
+out vec3 vPos;
+out vec3 vNormal;
+out vec4 vData;
+void main() {
+    vPos = aPos; vNormal = aNormal; vData = aData;
+    gl_Position = uView * vec4(aPos, 1.0);
+    vec4 near = uView * vec4(aPos + normalize(uEye - aPos) * uForward, 1.0);
+    gl_Position.z = near.z / near.w * gl_Position.w;
+}
+"""
+
 SOLID = """#version 330 core
 in vec3 vPos;
 in vec3 vNormal;
@@ -117,10 +135,13 @@ out vec4 fColor;
 uniform vec3 uEye;
 """ + LIGHT + """
 void main() {
+    if (vData.a < 0.0) { fColor = vec4(vData.rgb, 1.0); return; }  // flat
     vec3 normal = normalize(vNormal), eye = normalize(uEye - vPos);
     if (dot(normal, eye) < 0.0) normal = -normal;
     vec3 color = lit(vData.rgb, normal);
-    color += vData.a * pow(max(dot(normal, normalize(SUN + eye)), 0.0), 28.0) * vec3(0.9);
+    bool vivid = vData.a >= 2.0;
+    if (vivid) color = mix(color, vData.rgb, 0.65);  // a colour that says something
+    color += (vivid ? vData.a - 2.0 : vData.a) * pow(max(dot(normal, normalize(SUN + eye)), 0.0), 28.0) * vec3(0.9);
     fColor = vec4(fogged(color, vPos), 1.0);
 }
 """

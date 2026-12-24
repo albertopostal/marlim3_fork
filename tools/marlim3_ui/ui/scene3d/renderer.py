@@ -23,10 +23,11 @@ from PySide6.QtOpenGL import (
     QOpenGLTexture, QOpenGLVertexArrayObject,
 )
 
+from ...core import fittings as ft
 from ...core import flow_scene as fs
 from ...core import lithology
 from ..design.flow import FlowColors, SceneColors
-from . import shaders
+from . import fittings, shaders
 from .camera import Camera
 from .drawer import Unavailable
 from .scenery import CASING, RING_SPACING, VERTEX, Scenery, Shown, rgb
@@ -70,6 +71,7 @@ class Renderer:
             "backdrop": (shaders.BACKDROP_VERTEX, shaders.BACKDROP),
             "ground": (shaders.MESH_VERTEX, shaders.GROUND),
             "solid": (shaders.MESH_VERTEX, shaders.SOLID),
+            "fittings": (shaders.FITTING_VERTEX, shaders.SOLID),
             "water": (shaders.MESH_VERTEX, shaders.WATER),
             "particles": (shaders.PARTICLE_VERTEX, shaders.PARTICLE),
             "ropes": (shaders.RIBBON_VERTEX, shaders.ROPE),
@@ -84,6 +86,9 @@ class Renderer:
         self.targets: tuple[QOpenGLFramebufferObject, ...] = ()  # what stands still, the frame, the frame to read
         self.drawing: fs.Drawing | None = None
         self.stage: fs.Stage | None = None
+        self.work = ft.Work()
+        self.colors: tuple[FlowColors, SceneColors] | None = None
+        self.fitted = False  # the mesh of the equipment is that of ``work``
         self.shown = Shown()
         self.still: tuple[object, ...] | None = None  # what the first of the targets holds
         self.version = 0  # of everything that stands still
@@ -94,6 +99,7 @@ class Renderer:
     def set_colors(self, flow: FlowColors, scene: SceneColors) -> None:
         self.context.makeCurrent(self.surface)
         self.version += 1
+        self.colors, self.fitted = (flow, scene), False
         colors: dict[str, dict[str, str]] = {
             "backdrop": {"uTop": scene.sky_top, "uBottom": scene.sky_bottom},
             "ground": {"uSand": scene.sand, "uSandDark": scene.sand_dark, "uFog": scene.water_deep,
@@ -120,7 +126,7 @@ class Renderer:
         """The meshes, replaced."""
         self.context.makeCurrent(self.surface)
         self.version += 1
-        self.drawing, self.stage = drawing, stage
+        self.drawing, self.stage, self.fitted = drawing, stage, False
         for field in fields(scenery):
             self._load(field.name, getattr(scenery, field.name))
         surface = stage.surface if stage.surface is not None else -100.0
@@ -162,6 +168,12 @@ class Renderer:
             self.stations = texture
         self.stations.setData(QOpenGLTexture.PixelFormat.RGBA, QOpenGLTexture.PixelType.Float32, rows.tobytes())
 
+    def set_work(self, work: ft.Work) -> None:
+        """What the equipment and the gas in the annulus do."""
+        if work.fittings != self.work.fittings:
+            self.fitted = False
+        self.work = work
+
     def set_shown(self, shown: Shown) -> None:
         """What is drawn around the line."""
         if shown != self.shown:
@@ -202,9 +214,9 @@ class Renderer:
 
     # ---- drawing
 
-    def image(self, camera: Camera, width: int, height: int, shift: float, dot: float = 1.0) -> QImage:
-        """The scene from ``camera``, ``width`` x ``height`` pixels, once the flow has moved ``shift`` slug units.
-        ``dot`` is the size of what drifts in the sea, in pixels."""
+    def image(self, camera: Camera, width: int, height: int, shift: float, dot: float = 1.0, gas: float = 0.0) -> QImage:
+        """The scene from ``camera``, ``width`` x ``height`` pixels, once the flow has moved ``shift`` slug units and
+        the gas in the annulus ``gas`` marks. ``dot`` is the size of what drifts in the sea, in pixels."""
         if self.drawing is None or self.stage is None or self.stations is None:
             return QImage()
         if not self.context.makeCurrent(self.surface):  # the graphics card was reset or changed
@@ -214,9 +226,9 @@ class Renderer:
         view = QMatrix4x4(*(float(v) for v in camera.matrix(width / height).ravel()))
         eye = camera.eye
         at = QVector3D(*(float(v) for v in eye))
-        for name in ("ground", "solid", "water", "particles", "ropes", "casing", "collars", "pipe"):
+        for name in ("ground", "solid", "fittings", "water", "particles", "ropes", "casing", "collars", "pipe"):
             self._set(name, uView=view)
-        for name in ("solid", "water", "ropes", "casing", "collars", "pipe"):
+        for name in ("solid", "fittings", "water", "ropes", "casing", "collars", "pipe"):
             self._set(name, uEye=at)
         for name, spread in (("ropes", 1.0), ("casing", 1.0), ("collars", 1.0), ("pipe", 1.07)):
             least = _LEAST["pipe"] * CASING if name in ("casing", "collars") else _LEAST[name]
@@ -237,7 +249,7 @@ class Renderer:
         QOpenGLFramebufferObject.blitFramebuffer(frame, still, _COLOR | _DEPTH)
         frame.bind()
         gl.glViewport(0, 0, width, height)
-        self._move(shift, inside, camera)
+        self._move(shift, inside, camera, gas, camera.pixel(height) * dot)
         QOpenGLFramebufferObject.blitFramebuffer(plain, frame, _COLOR)
         picture = plain.toImage(True)
         picture.convertTo(QImage.Format.Format_RGB32)
@@ -285,7 +297,7 @@ class Renderer:
         if self.shown.unit:
             self._draw("solid", "unit")
 
-    def _move(self, shift: float, inside: tuple[bool, bool], camera: Camera) -> None:
+    def _move(self, shift: float, inside: tuple[bool, bool], camera: Camera, gas: float, pixel: float) -> None:
         gl = self.gl
         gl.glEnable(_DEPTH_TEST)
         gl.glEnable(_BLEND)
@@ -303,6 +315,7 @@ class Renderer:
         self._draw("collars", "collars")
         if float(self.drawing.radius.mean()) / camera.distance > 0.004:
             self._draw("solid", "rings")
+        self._equipment(gas, camera, pixel)
         if self.shown.water:
             gl.glDepthMask(False)
             self._draw("water", "waves")
@@ -312,6 +325,32 @@ class Renderer:
                     self._draw("water", name)
             self._draw("particles", "particles", _POINTS)
             gl.glDepthMask(True)
+
+    def _equipment(self, gas: float, camera: Camera, pixel: float) -> None:
+        """What is on the line and the gas in the annulus; what faces the eye is worked out for each picture."""
+        assert self.drawing is not None
+        if self.colors is None:
+            return
+        flow, scene = self.colors
+        if not self.fitted:
+            self._load("fittings", fittings.solids(self.drawing, self.work, scene, (flow.liquid, flow.gas)))
+            self.fitted = True
+        radius = float(self.drawing.radius.max())
+        self._load("marks", fittings.gas_marks(self.drawing, self.work.gas, gas, camera.eye, pixel, scene))
+        self._load("gaslift", fittings.gas_lift(self.drawing, self.work, gas, camera.eye, pixel, scene)
+                   if self.shown.equipment else np.empty((0, VERTEX), np.float32))
+        self.gl.glDepthMask(False)  # flat: each over the one before
+        self._set("fittings", uForward=1.6 * float(self.drawing.around()[2].max()),
+                  uSea=QVector3D(-100.0, 1.0, 0.0))
+        self._draw("fittings", "marks")
+        self.gl.glDepthMask(True)
+        if self.shown.equipment:
+            self._set("fittings", uForward=1.2 * radius)
+            self._draw("fittings", "fittings")
+        self.gl.glDepthMask(False)
+        self._set("fittings", uForward=6.0 * radius)  # over what else stands there, as the perforations
+        self._draw("fittings", "gaslift")
+        self.gl.glDepthMask(True)
 
     def _draw(self, program: str, name: str, mode: int = _TRIANGLES) -> None:
         mesh = self.meshes.get(name)

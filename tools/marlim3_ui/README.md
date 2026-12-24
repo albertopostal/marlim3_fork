@@ -350,7 +350,9 @@ of `perfilProducao`), the pipe is hatched, in the tint of its holdup. The legend
 - A transient run has a time slider and a button that plays it, at a chosen speed or the whole run in 20 seconds. Only
   recorded instants are shown, nothing in between.
 - **Show** (*Mostrar*) has a box for each thing around the line: the **production unit** (*Unidade de produção*,
-  hidden at first), the **water** (*Água*) and the **formation** (*Formação*).
+  hidden at first), the **water** (*Água*), the **formation** (*Formação*) and the **equipment** (*Equipamentos*).
+- **Active equipment** (*Equipamentos ativos*) lists each piece of equipment of the model with what it does at the
+  instant shown and a dot in its colour; a click goes there. The pointer over it says the same.
 - **Rock of the formation** (*Rocha da formação*) starts with *Automatic*: each formation of the well is a layer at its
   depth, drawn as the rock (sandstone, carbonate, salt or shale) whose usual thermal conductivity and density are the
   nearest to its `condutividade` and `massaEspecifica` (rules in `core/lithology.py`); sandstone where the model gives
@@ -361,16 +363,39 @@ of `perfilProducao`), the pipe is hatched, in the tint of its holdup. The legend
 The whole line is drawn in one plane, that of the model, through the ducts as they are; a corner only has a short
 bend, inside it. A change of diameter is a cone with a steel collar. With `linhaGas`, the annulus is drawn around the
 tubing, from the wellhead down to where the service line ends, with the diameters of its section; the gas line on the
-sea bed is not drawn, nor what flows in the annulus. The line, its diameters, the well (up to `master1`, or the end of
+sea bed is not drawn. The line, its diameters, the well (up to `master1`, or the end of
 the ducts in the formation) and the sea (ducts with `ambienteExterno` 1) come from the model of the results; without
 the model, or when its line no longer has the length of the profile, the lengths and elevations of the profile give
 the line, and the view says so.
+
+What the equipment and the gas of the annulus do at an instant:
+
+| Drawn | What it says |
+|---|---|
+| Blue arrow heads in the annulus | The gas, from the velocity (else the rate) of the service profile: the way it goes, and farther apart and faster where it is faster. None where it stands still, as below the last gas-lift valve that takes it. |
+| **Gas-lift valve**: a pocket on the side of the tubing, cut open | **Open**: blue, its plug lifted, with the gas going in through the port and up the tubing as bubbles. **Closed**: dark, its plug across the port, and no gas. Grey: not known. |
+| Other valves and chokes: two cones that meet | **Green**: open. **Red**: closed. **Orange**: partly open, with the opening in its label. |
+| Pump, heater, source | Blue (red-orange for heat, the colour of its fluid for a source) when on, grey when off. |
+| Reservoir, separator, pig traps | Where they are. |
+
+![Two gas-lift valves in the 3D view, open and closed](docs/screenshots/dark-results-3d-valves.png)
+
+*Two gas-lift valves: open during the production (left), closed after a shutdown (right).*
+
+The engine writes no state for a gas-lift valve. It passes no gas through one while the pressure of the tubing is not
+below that of the annulus, so the state comes from the two profiles: an orifice or a Venturi is open when the annulus
+has the higher pressure; a calibrated valve (`tipoValvula` 1) must also show gas leaving the annulus there, since its
+bellows can keep it closed. This needs `perfilServico`; without it the state is not known, and the view says so. The
+instants of the two profiles can differ: the nearest one of the service line is used, and the picture says its time.
+The other equipment follows its schedule in the model (`abertura`, `frequencia`, `vazaoGas`…), in straight lines between
+its rows, as in the engine. Equipment is drawn larger than it is, and a few diameters aside when it would cover
+another. What is on the gas line outside the well (`chokeInj`, `gasInj`) is in the list only.
 
 The look of the rocks, the relief of the sea bed, the platform and the movement of the flow are illustrative: the
 movement follows the direction of the flow and how fast an instant is beside the fastest one of the run, not the real
 velocity, and it can be left out. The scene is drawn with OpenGL 3.3, off the screen; without it, after the program
 closed while it used it, or with **Simple drawing** (*Desenho simples*), it is drawn in plain shapes. Rules in
-`core/flow_scene.py`; the drawing is in `ui/scene3d/`.
+`core/flow_scene.py` and `core/fittings.py`; the drawing is in `ui/scene3d/`.
 
 **Parametric analysis** shows the cases of a parametric-analysis run and is where such a case opens. A VFP run
 (`tipoAP` 1, any `vfp` format) is read from `tabelaGenericaAP.dat` (the swept parameters and the bottomhole
@@ -578,7 +603,7 @@ in CI shows it from the log.
 | Package | Role |
 |---|---|
 | `app/` | Qt without widgets: the `AppContext` composition root, `TaskManager` (background work with progress, cancel and locks), `Workspace` (windows, open documents, recent files), typed `Preferences` with migrations, the command table, services (settings, jobs, batch, the runs that did not start) and page view-models. |
-| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis results, VFP and standard (`parametric.py`), jobs (queue, staging, WSL), the engine's log as a report (`run_log.py`), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), library profiles (`library.py`), flow pattern numbers and their criteria (`flow_patterns.py`), the model behind a case of results (`case_model.py`), the line and its flow as the 3D view draws them (`flow_scene.py`), the rock that stands for a formation (`lithology.py`). |
+| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis results, VFP and standard (`parametric.py`), jobs (queue, staging, WSL), the engine's log as a report (`run_log.py`), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), library profiles (`library.py`), flow pattern numbers and their criteria (`flow_patterns.py`), the model behind a case of results (`case_model.py`), the line and its flow as the 3D view draws them (`flow_scene.py`), what the equipment on it does at an instant (`fittings.py`), the rock that stands for a formation (`lithology.py`). |
 | `ui/` | Widgets: main window, document tabs, panes (`PaneSplitter`), charts (`PlotView` and its toolbar), one module per page; language and theme changes travel as events (`Retranslatable`, `Themed`); a text that only follows the language is set with `say(widget, setText="key")` (`ui/live.py`), and `tests/test_ui_language_all.py` looks for texts left in the other language. A label or tooltip with a text of a file or of the model goes through `plain()` or `plain_tip()` (`ui/widgets.py`): Qt would read `<…>` in it as HTML. No module keeps mutable state. |
 | `ui/shell/` | The window's frame: command bar, status bar, activity, palette, start page, activity bar, case tabs, and the `MainWindow` mixins. |
 | `ui/scene3d/` | The 3D view of Results: the camera, the scenery, the drawing with OpenGL and the simple one, the labels, the widget with the picture and its controls. |

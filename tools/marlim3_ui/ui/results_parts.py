@@ -35,6 +35,22 @@ def swatch(n: int) -> QIcon:
     return QIcon(pm)
 
 
+def dot(color: str) -> QIcon:
+    """A round mark of ``color`` with a rim, told from the page whatever the theme."""
+    pm = QPixmap(SWATCH * 2, SWATCH * 2)
+    pm.setDevicePixelRatio(2)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QColor(128, 128, 128, 160))
+    p.setBrush(QColor(color))
+    p.drawEllipse(QRectF(1.5, 1.5, SWATCH - 3, SWATCH - 3))
+    p.end()
+    icon = QIcon(pm)
+    icon.addPixmap(pm, QIcon.Mode.Selected)  # not tinted: the colour is what it says
+    return icon
+
+
 def unread_notes(found: Iterable[rs.Unread | None]) -> list[str]:
     """What the files of a chart have that it doesn't show: the first error, and how many rows were ignored."""
     unread = [u for u in found if u is not None]

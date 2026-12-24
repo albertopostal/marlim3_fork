@@ -96,6 +96,7 @@ RESULTS_3D_DRAWING = Key("results/3d/drawing", str, "opengl", DRAWINGS, doc="3D:
 RESULTS_3D_UNIT = Key("results/3d/unit", bool, False, doc="3D: the production unit drawn")
 RESULTS_3D_WATER = Key("results/3d/water", bool, True, doc="3D: the sea drawn")
 RESULTS_3D_FORMATION = Key("results/3d/formation", bool, True, doc="3D: the ground and its rocks drawn")
+RESULTS_3D_EQUIPMENT = Key("results/3d/equipment", bool, True, doc="3D: the active equipment drawn")
 RESULTS_3D_LABELS = Key("results/3d/labels", bool, True, doc="3D: pressures and temperatures beside the line")
 RESULTS_3D_MOVEMENT = Key("results/3d/movement", bool, True, doc="3D: the flow drawn moving")
 RESULTS_3D_SPEED = Key("results/3d/speed", int, 0,
@@ -122,7 +123,8 @@ KEYS: tuple[Key, ...] = (VERSION, THEME, FONT_SIZE, DENSITY, LANGUAGE, RESTORE_S
                          RESULTS_DISPLAY, UNIT_SYSTEM, UNIT_OVERRIDES,
                          RESULTS_PT_FIXED_RANGE, RESULTS_PT_HYDRATE, RESULTS_PT_CONSTANT, RESULTS_PT_CONSTANT_T,
                          RESULTS_PT_CONSTANT_NAME, RESULTS_3D_DRAWING, RESULTS_3D_UNIT, RESULTS_3D_WATER,
-                         RESULTS_3D_FORMATION, RESULTS_3D_LABELS, RESULTS_3D_MOVEMENT, RESULTS_3D_SPEED,
+                         RESULTS_3D_FORMATION, RESULTS_3D_EQUIPMENT, RESULTS_3D_LABELS, RESULTS_3D_MOVEMENT,
+                         RESULTS_3D_SPEED,
                          ASSOCIATION_OFFERED, UPDATE_CHECK, HIGH_CONTRAST)
 FAMILIES: tuple[Family, ...] = (PANEL_VISIBLE, PANE_SIZES, PANE_COLLAPSED, TABLE_FIT, TABLE_WRAP, TABLE_HIDDEN,
                                 TABLE_HIDDEN_IN, AXIS_UNIT)
