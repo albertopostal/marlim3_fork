@@ -1,6 +1,7 @@
 """Results area services: case folders, trend positions, profile instants, cache.
 
-A *case* is a real folder that directly contains recognized DAT files.
+A *case* is a real folder that directly contains recognized DAT files, or, of a network's folder, the files of
+one of its branches.
 Adding folders keeps previous sets; refreshing a folder replaces its
 indexing without duplicating files.
 """
@@ -20,7 +21,7 @@ from pathlib import Path
 
 from . import dat
 from .calculated import Calculator, written
-from .results import find_dat_files
+from .results import find_dat_files, input_model
 
 PROFILE_MEMORY = 256 * 2**20  # bytes of profile values kept (1,000 instants of 100 cells x 16 columns: 13 MB)
 PROFILE_READ_THREADS = 4  # where opening files is slow, the next ones are read ahead by these threads...
@@ -45,6 +46,9 @@ class CaseFolder:
     source: Path | None = None  # imported root that led to this case
     picked: bool = False  # made of files chosen one by one: refresh keeps to those files
     key: str = field(default="", compare=False)  # ``_key(path)``, worked out once (a realpath is slow on Windows)
+    branch: str = ""  # of a network: the branch whose files these are
+    model: Path | None = None  # that branch's model; None: found from the folder (``results.input_model``)
+    joined: bool = False  # it flows into another branch: what its model has at the end is not there
 
     def __post_init__(self) -> None:
         self.key = self.key or _key(self.path)
@@ -56,6 +60,46 @@ class CaseFolder:
             if ident and ident.kind == kind and (line is None or ident.line == line) and not _parametric(ident):
                 out.append(f)
         return out
+
+
+@dataclass
+class _Found:
+    """The files of a case in its folder."""
+
+    branch: str
+    model: Path | None
+    files: list[Path]
+    joined: bool = False
+
+
+def cases_in(folder: Path, files: list[Path]) -> dict[str, _Found]:
+    """The cases that ``files``, a folder's, make: all of them, or those of each branch of a network, by what
+    their key adds to the folder's. The branches have the names of their models, in the network's order; what
+    the engine writes besides, without a branch, repeats one of them."""
+    by_branch: dict[tuple[int, int], list[Path]] = {}
+    for f in sorted(files, key=lambda p: dat.natural_key(p.name)):
+        ident = dat.classify(f.name)
+        if ident is not None and ident.branch is not None:
+            by_branch.setdefault(ident.branch, []).append(f)
+    if not by_branch:
+        return {"": _Found("", None, sorted(files, key=lambda p: dat.natural_key(p.name)))}
+    from . import network
+
+    names = network.folder_files(folder)
+    source = input_model(folder)
+    out = {}
+    for (net, i), found in by_branch.items():
+        file, joined = names[net][i] if net in names and i < len(names[net]) else ("", False)
+        model = (source.parent / file) if source is not None and file else None
+        if model is None or not model.is_file():
+            named = dat.read_header(found[0]).metadata.input_path
+            model = Path(named) if named else model
+        name = Path(file.replace("\\", "/")).stem or (model.stem if model is not None else f"{net}-{i}")
+        out[f"|{net}-{i}"] = _Found(name, model, found, joined)
+    if source is not None:  # the engine numbers them its own way
+        order = network.file_order(source)
+        out = dict(sorted(out.items(), key=lambda kv: order.get(_key(kv[1].model) if kv[1].model else "", len(order))))
+    return out
 
 
 class ResultSet:
@@ -75,10 +119,6 @@ class ResultSet:
     def _left(self, cases: Iterable[CaseFolder]) -> None:
         for c in cases:
             (self.unticked.discard if c.checked else self.unticked.add)(c.key)
-
-    def _find(self, path: Path) -> CaseFolder | None:
-        k = _key(path)
-        return next((c for c in self.cases if c.key == k), None)
 
     def add_folder(self, root: Path, refreshing: bool = False) -> list[CaseFolder]:
         """Discover cases under ``root`` (recursively); already known cases are re-indexed in place.
@@ -108,20 +148,22 @@ class ResultSet:
         touched = []
         known = {c.key: c for c in self.cases}
         for k in sorted(by_dir, key=lambda k: dat.natural_key(str(dirs[k]))):
-            if k in self.removed:
-                if refreshing:
-                    continue
-                self.removed.discard(k)
-            found = sorted(by_dir[k], key=lambda p: dat.natural_key(p.name))
-            case = known.get(k)
-            if case:
-                case.files = found
-                case.picked = False  # the whole folder was imported now
-            else:
-                case = CaseFolder(dirs[k], found, k not in self.unticked, root, key=k)
-                self.cases.append(case)
-                known[k] = case
-            touched.append(case)
+            for more, found in cases_in(dirs[k], by_dir[k]).items():
+                key = k + more
+                if key in self.removed:
+                    if refreshing:
+                        continue
+                    self.removed.discard(key)
+                case = known.get(key)
+                if case:
+                    case.files = found.files
+                    case.picked = False  # the whole folder was imported now
+                else:
+                    case = CaseFolder(dirs[k], found.files, key not in self.unticked, root, key=key,
+                                      branch=found.branch, model=found.model, joined=found.joined)
+                    self.cases.append(case)
+                    known[key] = case
+                touched.append(case)
         return touched
 
     def add_files(self, files: list[Path]) -> list[CaseFolder]:
@@ -131,10 +173,13 @@ class ResultSet:
             if not f.is_file() or not dat.classify(f.name):
                 self.errors.append(str(f))
                 continue
-            case = self._find(f.parent)
-            self.removed.discard(_key(f.parent))
+            more, found = next(iter(cases_in(f.parent, [f]).items()))
+            key = _key(f.parent) + more
+            case = next((c for c in self.cases if c.key == key), None)
+            self.removed.discard(key)
             if case is None:
-                case = CaseFolder(f.parent, [], True, f.parent, picked=True)
+                case = CaseFolder(f.parent, [], True, f.parent, picked=True, key=key, branch=found.branch,
+                                  model=found.model, joined=found.joined)
                 self.cases.append(case)
             if all(os.path.normcase(x.name) != os.path.normcase(f.name) for x in case.files):  # same folder
                 case.files.append(f)
@@ -160,8 +205,13 @@ class ResultSet:
             if case.picked:
                 case.files = [f for f in case.files if f.is_file()]
                 continue
-            case.files = [f for f in sorted(case.path.iterdir(), key=lambda p: dat.natural_key(p.name))
-                          if f.is_file() and dat.classify(f.name)]
+            now = cases_in(case.path, [f for f in case.path.iterdir() if f.is_file() and dat.classify(f.name)])
+            kept = now.get(case.key.removeprefix(_key(case.path)))
+            if kept is None:  # a network's folder that now holds other branches, or a single case
+                self._left([case])
+                self.cases.remove(case)
+                continue
+            case.files = kept.files
         for r in roots:
             if r.is_dir():
                 self.add_folder(r, refreshing=True)
@@ -175,16 +225,14 @@ class ResultSet:
 
 
 def case_names(cases: list[CaseFolder]) -> dict[str, str]:
-    """Short distinguishing name per case folder (folder name, parent added on clashes)."""
-    names = {}
-    for c in cases:
-        names[c.key] = c.path.name
+    """Short distinguishing name per case (its branch or its folder; the folder above added on clashes)."""
+    names = {c.key: c.branch or c.path.name for c in cases}
     counts: dict[str, int] = {}
     for n in names.values():
         counts[n] = counts.get(n, 0) + 1
     for c in cases:
-        if counts[c.path.name] > 1:
-            names[c.key] = f"{c.path.parent.name}/{c.path.name}"
+        if counts[names[c.key]] > 1:
+            names[c.key] = f"{c.path.name if c.branch else c.path.parent.name}/{names[c.key]}"
     return names
 
 

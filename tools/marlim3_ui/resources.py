@@ -26,6 +26,8 @@ REPO_ROOT = PACKAGE_DIR.parents[1]  # the engine repository, when running from s
 ENGINE_FILES: tuple[tuple[str, str], ...] = (
     ("docs/schemas/branch.pt.json", "marlim3_ui/resources/schemas"),  # model editor forms
     ("docs/schemas/branch.en.json", "marlim3_ui/resources/schemas"),
+    ("docs/schemas/network.pt.json", "marlim3_ui/resources/schemas"),  # networks of branch models
+    ("docs/schemas/network.en.json", "marlim3_ui/resources/schemas"),
     ("docs/schemas/leituraAP.pt.json", "marlim3_ui/resources/schemas"),  # parametric analysis editor
     ("_version.py", "."),  # the repository's version, written in TPL/PPL headers
     ("tools/marlim3/_output_headers.py", "marlim3"),  # TPL/PPL converter, loaded from source (core/tplppl.py)
@@ -106,6 +108,11 @@ def licenses_dir() -> Path | None:
     """The licence texts of a portable build, beside the executable; None when running from source."""
     folder = Path(sys.executable).resolve().parent / "licenses"
     return folder if getattr(sys, "frozen", False) and folder.is_dir() else None
+
+
+def ui_demos_dir() -> Path:
+    """The interface's own demo models."""
+    return RESOURCES / "demos"
 
 
 def repo_demos_dir() -> Path:

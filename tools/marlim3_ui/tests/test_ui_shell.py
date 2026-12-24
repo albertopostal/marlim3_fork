@@ -619,9 +619,9 @@ def test_document_layout_explorer_views_inspector(window, models):
     tab = window.open_path(models[0])
     assert tab.current_view() == "overview"
     assert tab.panel_visible("explorer") and tab.panel_visible("inspector")
-    assert list(tab.view_buttons) == ["overview", "steady", "ducts", "sections", "fluids", "transients", "output",
-                                      "summary", "table", "text"]
-    for name in tab.view_buttons:
+    assert list(tab.kind.views) == ["overview", "steady", "ducts", "sections", "fluids", "transients", "output",
+                                    "summary", "table", "text"]
+    for name in tab.kind.views:
         tab.show_view(name)
         assert tab.views.currentWidget() is tab.view(name) and tab.view_buttons[name].isChecked()
         assert tab.panels_btn.isVisibleTo(tab)  # the timeline pane is above every view

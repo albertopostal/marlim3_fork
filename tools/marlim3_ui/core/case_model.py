@@ -17,7 +17,7 @@ from typing import Any
 
 from . import dat, results, translation
 from . import flow_patterns as fp
-from .model import as_dict, is_obj
+from .model import as_dict, as_list, is_obj
 from .results_service import CaseFolder, file_stamp
 from .schema import detect_language
 
@@ -66,17 +66,23 @@ def _manifest(folder: Path) -> dict[str, Any]:
         return {}
 
 
-def load(folder: Path, path: Path | None) -> CaseModel:
-    """The case in ``folder``, whose model is ``path``."""
+def _ran(manifest: dict[str, Any], path: Path) -> Any:
+    """The digest of a network's branch at ``path`` when the network ran."""
+    return next((d.get("digest") for d in as_list(manifest.get("dependencies"))
+                 if is_obj(d) and isinstance(d.get("source"), str) and Path(d["source"]) == path.resolve()), None)
+
+
+def load(folder: Path, path: Path | None, branch: bool = False) -> CaseModel:
+    """The case in ``folder``, whose model is ``path``; ``branch``: one of the network that ran."""
     manifest = _manifest(folder)
-    record = fp.from_record(manifest.get(results.FLOW_PATTERNS))
+    record = None if branch else fp.from_record(manifest.get(results.FLOW_PATTERNS))
     try:
         data = path.read_bytes() if path is not None else None
     except OSError:
         data = None
     if data is None:
         return CaseModel(None, record or fp.LineCriteria(), record is not None)
-    ran = manifest.get("inputHash")
+    ran = _ran(manifest, path) if branch and path is not None else manifest.get("inputHash")
     changed = isinstance(ran, str) and ran != hashlib.sha256(data).hexdigest()
     return CaseModel(path, record or fp.line_criteria(parse_model(data)), record is not None, changed)
 
@@ -91,7 +97,7 @@ class ModelStore:
 
     def get(self, case: CaseFolder) -> CaseModel:
         try:
-            path = results.input_model(case.path)
+            path = case.model or results.input_model(case.path)
         except OSError:  # a result file that cannot be read
             path = None
         signature = (path, file_stamp(path) if path is not None else None,
@@ -100,7 +106,7 @@ class ModelStore:
             known = self._known.get(case.key)
         if known is not None and known[0] == signature:
             return known[1]
-        model = load(case.path, path)
+        model = load(case.path, path, bool(case.branch))
         with self._lock:
             self._known[case.key] = (signature, model)
         return model

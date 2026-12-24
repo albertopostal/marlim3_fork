@@ -14,6 +14,8 @@ from .. import translation
 from ..file_refs import references, with_ap_file
 from ..i18n import tr
 from ..jsondoc import Issue, parse
+from ..network import is_network, structure
+from ..schema import detect_language
 from ..results import output_base
 from ..settings import Engine
 from .common import path_key, sha256_file
@@ -48,7 +50,7 @@ class PreparedCase:
     input: Path
     text: str
     input_hash: str
-    injector: bool
+    system: str  # the engine's -s: "" (a producer), INJETOR or REDE
     ap_default: bool
     schema_warnings: list[str]
     dependencies: list[Dependency]
@@ -74,9 +76,12 @@ def model_files(value: Any, base_dir: Path, shown: Callable[[str], str] = jp.dis
     deps: list[Dependency] = []
     issues: list[Issue] = []
     visited: set[str] = set()
-    unread = unread_table(value)
+    unread: dict[Path | None, str | None] = {None: unread_table(value)}  # per file that names it: a network's branches too
 
     def visit(node: Any, base: Path, owner: Path | None, origin: str) -> None:
+        if owner is not None and owner.suffix.lower() == ".mr3" and isinstance(node, dict):
+            node = with_ap_file(translation.to_pt(node) if detect_language(node) == "en" else node)
+            unread[owner] = unread_table(node)
         for pointer, name in references(node):
             check(name, pointer, base, owner, origin or pointer)
 
@@ -97,7 +102,7 @@ def model_files(value: Any, base_dir: Path, shown: Callable[[str], str] = jp.dis
             found = source.is_file()
         except OSError:  # a name longer than the system takes (Python before 3.14)
             found = False
-        if not found and owner is None and ptr == unread:
+        if not found and ptr == unread.get(owner):
             issues.append(Issue(origin, tr("run.warn.depUnread", pointer=where, value=name), "warning", FILES))
             return None
         if not found:
@@ -106,7 +111,7 @@ def model_files(value: Any, base_dir: Path, shown: Callable[[str], str] = jp.dis
             digest = sha256_file(source) if hashed else ""
             dep = Dependency(ptr, name, source, digest, owner)
             deps.append(dep)
-            if source.suffix.lower() != ".json":
+            if source.suffix.lower() not in (".json", ".mr3"):  # the latter: the branches of a network
                 return None
             parsed = parse(source.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError) as e:
@@ -138,8 +143,6 @@ def ap_file(input_file: Path) -> Path | None:
     value = parsed.root.to_python() if parsed.ok and parsed.root is not None else None
     if not isinstance(value, dict):
         return None
-    from ..schema import detect_language
-
     model = translation.to_pt(value) if detect_language(value) == "en" else value
     cfg = as_dict(with_ap_file(model).get("configuracaoInicial"))
     name = cfg.get("arquivoAP")
@@ -172,8 +175,6 @@ def prepare_case(input_file: Path, schema: SchemaIndex | None = None,
                  data: bytes | None = None) -> tuple[PreparedCase | None, list[str]]:
     """The case at ``input_file`` ready to run, or what keeps it from running. ``data`` stands for the file's
     content (a model with changes not saved yet, only checked)."""
-    from ..schema import detect_language
-
     input_file = Path(input_file).resolve()
     try:
         data = input_file.read_bytes() if data is None else data
@@ -196,11 +197,17 @@ def prepare_case(input_file: Path, schema: SchemaIndex | None = None,
     deps, issues = model_files(
         working, input_file.parent, lambda p: jp.display(translation.doc_pointer(value, p) if english else p))
     errors = [i.message for i in issues if i.severity == "error"]
+    network = is_network(model)
+    if network:
+        errors += [f"{jp.display(i.pointer)}: {i.message}" for i in structure(model)]
+        if english:  # the engine translates a branch model, not a network
+            errors.append(tr("network.err.english"))
     if errors:
         return None, errors
     warnings += [i.message for i in issues]
     return PreparedCase(
-        input_file, text, hashlib.sha256(data).hexdigest(), model.get("sistema") == "INJETOR",
+        input_file, text, hashlib.sha256(data).hexdigest(),
+        "REDE" if network else "INJETOR" if model.get("sistema") == "INJETOR" else "",
         working is not model, warnings, deps,
     ), []
 

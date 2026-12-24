@@ -42,7 +42,7 @@ fails when one is renamed upstream):
 | | `_version.py` | the repository's version, written in TPL/PPL headers and shown in About |
 | | `tools/marlim3/_output_headers.py`, `tools/marlim3/_conversores/_conversor_marlim3_tplppl.py` | the TPL/PPL converter, loaded from source |
 | | `tools/marlim3/translations.json` | models written with English keys |
-| `ENGINE_DIRS` | `demos/` | *File › Demos*, shipped beside the executable |
+| `ENGINE_DIRS` | `demos/` | *File › Demos*, shipped beside the executable with the interface's own (`resources/demos`) |
 | `ENGINE_BUILD_ICONS` | `tools/marlim3_desktop/assets/icons` | the executable's icon (build only) |
 | `ENGINE_BINARY_DIR` | `tools/marlim3` | an engine built in the repository, offered in *Preferences › Engines* |
 
@@ -222,6 +222,40 @@ reached; afterwards it reads *Last run completed in …* with the run's duration
 
 Edits are text splices over the original file, so formatting, key order and number spelling of untouched
 content survive a save. Every write declares the revision it was based on.
+
+### Networks
+
+![Network view](docs/screenshots/light-network.png)
+
+A network model (`sistema` `REDE`, or a file with `Arquivos` and `Conexao`) opens on **Network** (*Rede*), with
+**Table** and **Text** beside it; the timeline, the regime and the kind of fluid belong to its branches and are
+off. *File › Demos › gatheringNetwork* is one: two simple wells, each with a short 6" ID jumper to the gathering
+point, and an 8" ID tieback to the platform (`resources/demos/`, the interface's own).
+
+- **Diagram**: a card per branch (well or line, length, inner diameter) and the way the flow goes. After a run each
+  card has its oil and water rates and its pressures; a branch the engine left out of the network is **red**, with
+  the engine's reason in the tooltip. A line above says whether the network converged, which branches were left
+  out and whether the network or a branch changed since. Double click (or Enter) opens the branch in a tab
+  of its own, as any model.
+- **Editing it**: drag from the circle at a branch's end to another branch to connect them; Delete removes what is
+  selected (the files stay in the folder); **Add branch** (*Adicionar tramo*) takes files that exist or copies
+  the branch selected. New branches flow into the one selected. Both sides of a
+  connection (`coletores`, `afluentes`) and the indices of the others are kept right, and every edit is one undo
+  step. Branches can be moved by hand: their places go in `layout`, which the engine does not read; **Rearrange**
+  (*Reorganizar diagrama*) removes them.
+- **Checks**, in the diagram and in Errors: files that are missing or are not a branch model, connections written on
+  one side only or to a branch that does not exist, a flow that comes back to a branch (refused while connecting,
+  too), a branch that ends where the next one does not start (the engine takes the ducts of a network from their
+  coordinates), a branch nothing feeds, and `Conexao` with a different length from `Arquivos`.
+- The engine reads a network's own keys **only in Portuguese** (its branches may have either): a network with
+  English keys says so, with a button that converts it.
+- **Running** it asks to save the open branches too and takes every branch's file to the run.
+- **Results** have one case per branch, with its name, in every view; the 3D view of a branch that flows into another
+  ends there, with no platform or separator. **TPL/PPL output** writes a file per branch.
+
+The rates of a branch are those of the next to last row of its profile: in the last one, and in the steady-state
+summary of the branch, the engine converts the flow to standard conditions with the fluid of the branch it flows
+into. Rules in `core/network.py`, templates in `core/templates.py`.
 
 ### Errors
 
@@ -651,12 +685,12 @@ in CI shows it from the log.
 | Package | Role |
 |---|---|
 | `app/` | Qt without widgets: the `AppContext` composition root, `TaskManager` (background work with progress, cancel and locks), `Workspace` (windows, open documents, recent files), typed `Preferences` with migrations, the command table, services (settings, jobs, batch, the runs that did not start) and page view-models. |
-| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis results, VFP and standard (`parametric.py`), jobs (queue, staging, WSL), the engine's log as a report (`run_log.py`), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), library profiles (`library.py`), flow pattern numbers and their criteria (`flow_patterns.py`), the model behind a case of results (`case_model.py`), the line and its flow as the 3D view draws them (`flow_scene.py`), what the equipment on it does at an instant (`fittings.py`), the rock that stands for a formation (`lithology.py`). |
+| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis results, VFP and standard (`parametric.py`), jobs (queue, staging, WSL), the engine's log as a report (`run_log.py`), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), networks (`network.py`), models from templates (`templates.py`), library profiles (`library.py`), flow pattern numbers and their criteria (`flow_patterns.py`), the model behind a case of results (`case_model.py`), the line and its flow as the 3D view draws them (`flow_scene.py`), what the equipment on it does at an instant (`fittings.py`), the rock that stands for a formation (`lithology.py`). |
 | `ui/` | Widgets: main window, document tabs, panes (`PaneSplitter`), charts (`PlotView` and its toolbar), one module per page; language and theme changes travel as events (`Retranslatable`, `Themed`); a text that only follows the language is set with `say(widget, setText="key")` (`ui/live.py`), and `tests/test_ui_language_all.py` looks for texts left in the other language. A label or tooltip with a text of a file or of the model goes through `plain()` or `plain_tip()` (`ui/widgets.py`): Qt would read `<…>` in it as HTML. No module keeps mutable state. |
 | `ui/shell/` | The window's frame: command bar, status bar, activity, palette, start page, activity bar, case tabs, and the `MainWindow` mixins. |
 | `ui/scene3d/` | The 3D view of Results: the camera, the scenery, the drawing with OpenGL and the simple one, the labels, the widget with the picture and its controls. |
 | `ui/design/`, `ui/components/` | The design system (tokens, chart palette) and reusable widgets; `python -m marlim3_ui.gallery` shows them. |
-| `resources/` | Equipment SVGs, interface icons (Lucide, ISC licence), app icon, WSL launcher, converter adapter, translations. |
+| `resources/` | The demo network, equipment SVGs, interface icons (Lucide, ISC licence), app icon, WSL launcher, converter adapter, translations. |
 | `devtools/` | Developer tools (screenshots, mypy ratchet), not bundled. |
 
 ## Tests

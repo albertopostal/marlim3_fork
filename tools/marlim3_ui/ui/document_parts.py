@@ -1,6 +1,7 @@
 """Parts of a ``DocumentTab`` that need no state of their own beyond the tab's:
 
 * ``ViewBar``: the view switcher, ▥ (panes of the current view) and ⋯ (sort, file items);
+* ``DocumentKind``: whether the document is a network, and the views it has;
 * ``LayoutMemory``: splitter sizes and collapsed panes, saved and restored through the preferences;
 * ``TabMessages``: the banner (parse problems, a run that failed, *Verificar erros*) and the dialogs about the file;
 * ``FileActions``: open in the system application, show in the folder, copy the path.
@@ -20,20 +21,26 @@ from ..app import preferences as pref
 from ..core import jsonpointer as jp
 from ..core.i18n import tr
 from ..core.jsondoc import Issue
+from ..core.network import is_network
 from ..core.results_service import file_stamp
 from .overview.responsive import NARROW
 from .problems import problems, ready
 from .widgets import PaneSplitter, PanesButton, icon_button
 
-VIEWS = ("overview", "steady", "ducts", "sections", "fluids", "transients", "output", "summary", "table", "text")
+VIEWS = ("overview", "steady", "ducts", "sections", "fluids", "transients", "output", "summary", "network", "table",
+         "text")
+NETWORK_VIEWS = ("network", "table", "text")  # what a network's document shows; a branch's shows the others
+MODEL_VIEWS = tuple(v for v in VIEWS if v != "network")
 VIEW_KEYS = {"overview": "app.tab.overview", "steady": "edit.tab.steady", "ducts": "edit.tab.ducts",
              "table": "edit.tab.table",
              "summary": "edit.tab.summary", "text": "edit.tab.text", "sections": "edit.tab.sections",
-             "fluids": "edit.tab.fluids", "output": "edit.tab.output", "transients": "edit.tab.transients"}
+             "fluids": "edit.tab.fluids", "output": "edit.tab.output", "transients": "edit.tab.transients",
+             "network": "edit.tab.network"}
 PANEL_KEYS = {"explorer": ("work_top", "tree"), "inspector": ("work", "help")}  # toggle name -> splitter, pane
 DEFAULT_SIZES = {"top": [36, 900], "overview": [620, 820], "xy": [520, 320], "work": [560, 260], "work_top": [300, 480],
                  "steady": [620, 820], "ducts": [860, 560], "text": [280, 900], "output": [600, 700], "transients": [300, 900],
-                 "fluids_main": [420, 260], "fluids_split": [900, 380]}
+                 "fluids_main": [420, 260], "fluids_split": [900, 380], "network": [960, 400], "network_left": [520, 220],
+                 "network_right": [460, 300]}
 # Panes the ▥ button offers per view: (splitter attribute, pane key); the timeline is above every view
 TIMELINE = ("top", "timeline")
 VIEW_PANES = {
@@ -47,6 +54,8 @@ VIEW_PANES = {
     "sections": (TIMELINE,),
     "fluids": (TIMELINE, ("fluids_main", "fluids"), ("fluids_split", "options"), ("fluids_main", "usage")),
     "output": (TIMELINE, ("output_split", "profiles"), ("output_split", "trends")),
+    "network": (("network_left", "diagram"), ("network_left", "branches"), ("network_right", "branch"),
+                ("network_right", "settings")),
     "transients": (TIMELINE, ("transients_split", "nav"), ("transients_split", "charts")),
 }
 
@@ -76,7 +85,6 @@ class ViewBar(QWidget):
         self.buttons: dict[str, QToolButton] = {}
         for i, name in enumerate(VIEWS):
             b = QToolButton(objectName="segment", checkable=True)
-            b.setProperty("position", "first" if i == 0 else ("last" if i == len(VIEWS) - 1 else "middle"))
             self.group.addButton(b, i)
             self.buttons[name] = b
             bl.addWidget(b)
@@ -117,18 +125,19 @@ class ViewBar(QWidget):
         room = width - fixed - self.overflow_btn.sizeHint().width()
         folded: list[str] = []
         used = widths.get(current, 0) if current else 0
-        for name in VIEWS:
+        shown = self.tab.kind.views
+        for name in shown:
             if name == current:
                 continue
             if used + widths[name] <= room:
                 used += widths[name]
             else:
                 folded.append(name)
-        if sum(widths.values()) + fixed <= width:
+        if sum(widths[n] for n in shown) + fixed <= width:
             folded = []
         self.folded = folded
         for name, b in self.buttons.items():
-            b.setVisible(name not in folded)
+            b.setVisible(name in shown and name not in folded)
         self.overflow_btn.setVisible(bool(folded))
 
     def refit(self) -> None:
@@ -142,14 +151,15 @@ class ViewBar(QWidget):
 
     def minimumSizeHint(self):  # noqa: N802 - Qt API
         hint = super().minimumSizeHint()
-        first = self.buttons[VIEWS[0]].sizeHint().width()
+        first = self.buttons[self.tab.kind.views[0]].sizeHint().width()
         small = first + sum(w.sizeHint().width() for w in (self.overflow_btn, self.panels_btn, self.more_btn)) + 40
         hint.setWidth(min(hint.width(), small))
         return hint
 
     def panes(self, view: str | None = None) -> list[tuple[PaneSplitter, str]]:
         """The (splitter, pane key) pairs ▥ offers in ``view`` (the current one by default)."""
-        return [(getattr(self.tab, sp), key) for sp, key in VIEW_PANES.get(view or self.tab.current_view(), ())]
+        panes = VIEW_PANES.get(view or self.tab.current_view(), ())
+        return [(getattr(self.tab, sp), key) for sp, key in panes if (sp, key) != TIMELINE or not self.tab.kind.is_network]
 
     def fill_panels(self) -> None:
         self.panels_btn.fill()
@@ -166,6 +176,14 @@ class ViewBar(QWidget):
         self.more_menu.addSeparator()
         self.tab.files.menu(self.more_menu)
 
+    def set_ends(self) -> None:
+        """The first and the last of the views the document has: they round the corners of the row."""
+        names = self.tab.kind.views
+        for name, b in self.buttons.items():
+            b.setProperty("position", {names[0]: "first", names[-1]: "last"}.get(name, "middle"))
+            b.style().unpolish(b)
+            b.style().polish(b)
+
     def set_texts(self) -> None:
         for name, b in self.buttons.items():
             b.setText(tr(VIEW_KEYS[name]))
@@ -174,6 +192,47 @@ class ViewBar(QWidget):
         self.overflow_btn.setAccessibleName(tr("doc.moreViews"))
         self.more_btn.setToolTip(tr("doc.more"))
         self.more_btn.setAccessibleName(tr("doc.more"))
+
+
+class DocumentKind(QObject):
+    """What the document is, a branch model or a network of them, and the views it has for that."""
+
+    def __init__(self, tab):
+        super().__init__(tab)
+        self.tab = tab
+        self.is_network = False
+
+    @property
+    def views(self) -> tuple[str, ...]:
+        return NETWORK_VIEWS if self.is_network else MODEL_VIEWS
+
+    def look(self) -> None:
+        """The document changed: when it became the other kind, that kind's views, from the first one. While the
+        text does not parse, they stay as they are."""
+        tab, doc = self.tab, self.tab.docs.doc
+        if doc is None or not doc.visual_ok or is_network(tab.docs.value) == self.is_network:
+            return
+        self.is_network = not self.is_network
+        self._show_timeline(not self.is_network)
+        tab.view_bar.set_ends()
+        if tab.current_view() != "text":
+            tab.show_view(self.views[0])
+        tab.view_bar.refit()
+
+    def _show_timeline(self, on: bool) -> None:
+        """The pane of the timeline, which a network does not have: its branches do."""
+        if on:
+            self.tab.top.attach("timeline")
+        else:
+            pane = self.tab.top.detach("timeline")
+            pane.setParent(self.tab)  # out of sight, and deleted with the tab
+            pane.hide()
+
+    def open_branch(self, path: Path) -> None:
+        """A branch of the network, in a tab of its own."""
+        win = self.tab.window()
+        if hasattr(win, "open_path"):
+            win.open_path(path)
 
 
 class LayoutMemory(QObject):

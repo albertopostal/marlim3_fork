@@ -22,6 +22,7 @@ from ..core import jobs as jobs_mod
 from ..core import schema as schema_mod
 from ..core.i18n import tr
 from ..core.jsondoc import parse
+from ..core.network import branch_files
 from ..core.settings import Engine, SettingsError
 from ..app.blocked_runs import RUN
 from ..app.context import context
@@ -64,16 +65,26 @@ def _always_save() -> None:
         svc.problem.emit(SETTINGS, str(e))
 
 
-def _save_dirty(window: QWidget, inputs: list[Path]) -> bool:
-    """Ask to save what a run of ``inputs`` reads from the disk: the open models and their AP or VFP files."""
+def _save_models(window: QWidget, files: list[Path]) -> bool:
     for ctl in list(context().workspace.controllers):
         doc = getattr(ctl, "doc", None)
         if doc is None or doc.path is None:
             continue
         ctl.flush()
-        if doc.dirty and any(_same(doc.path, p) for p in inputs):
+        if doc.dirty and any(_same(doc.path, p) for p in files):
             if not _save_first(window, doc.path.name) or not ctl.save():
                 return False
+    return True
+
+
+def _save_dirty(window: QWidget, inputs: list[Path]) -> bool:
+    """Ask to save what a run of ``inputs`` reads from the disk: the open models, a network's
+    branches among them, and their AP or VFP files."""
+    if not _save_models(window, inputs):
+        return False
+    branches = [f for p in inputs for f in branch_files(p)]  # of the networks as saved now
+    if branches and not _save_models(window, branches):
+        return False
     editors = [e for w in context().workspace.windows for e in w.side_editors()]
     for editor in editors:
         editor.flush()
@@ -91,7 +102,7 @@ def _schema_for(path: Path):
         value = parsed.root.to_python() if parsed.ok else None
     except (OSError, UnicodeDecodeError):
         value = None
-    return schema_mod.for_language(schema_mod.detect_language(value))
+    return schema_mod.for_document(value)
 
 
 def launch(window: QWidget, inputs: list[Path], engines: list[Engine],

@@ -274,9 +274,10 @@ class DocumentController(QObject):
     def _refresh_schema(self) -> None:
         value = self.doc.value if self.doc and self.doc.parsed.ok else None
         language = schema_mod.detect_language(value)
-        if language != self.language or self.schema is None:
+        schema = schema_mod.for_document(value)
+        if schema is not self.schema or language != self.language:
             self.language = language
-            self.schema = schema_mod.for_language(language)
+            self.schema = schema
             if self.editor:
                 self.editor.schema = self.schema
 

@@ -23,7 +23,8 @@ if TYPE_CHECKING:
 
 #: Files known by their name as an engine's, besides ``DAT_RE``: for a folder without the record of a run that ended.
 RESULT_RE = re.compile(
-    r"^(?:LogEvento\.dat|EventosExternos\.dat|simulacao\.log|resultado\.log|execution_log(?:\.txt)?"
+    r"^(?:LogEvento\.dat|EventosExternos\.dat|relatorioSucessoRede\.dat|RedeInterna-\d+\.json"
+    r"|simulacao\.log|resultado\.log|execution_log(?:\.txt)?"
     r"|stdout\.log|stderr\.log)$",
     re.IGNORECASE,
 )

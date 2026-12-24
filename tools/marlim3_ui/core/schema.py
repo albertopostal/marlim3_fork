@@ -80,7 +80,7 @@ class PropertyHelp:
 def detect_language(value: Any) -> str:
     """``"en"`` for documents with English keys, else ``"pt"``."""
     if isinstance(value, dict):
-        if any(k in value for k in ("system", "initialConfig", "productionPipe", "crossSection")):
+        if any(k in value for k in ("system", "initialConfig", "productionPipe", "crossSection", "connection")):
             return "en"
     return "pt"
 
@@ -219,10 +219,19 @@ class SchemaIndex:
 _CACHE: dict[str, SchemaIndex | None] = {}
 
 
-def for_language(language: str) -> SchemaIndex | None:
-    from ..resources import schema_path
+def for_language(language: str, network: bool = False) -> SchemaIndex | None:
+    """The schema of a branch model, or of a network of them, with the keys of ``language``."""
+    from ..resources import schema_file, schema_path
 
-    if language not in _CACHE:
-        path = schema_path(language)
-        _CACHE[language] = SchemaIndex.load(path) if path else None
-    return _CACHE[language]
+    key = f"network {language}" if network else language
+    if key not in _CACHE:
+        path = schema_file(f"network.{language}.json") if network else schema_path(language)
+        _CACHE[key] = SchemaIndex.load(path) if path else None
+    return _CACHE[key]
+
+
+def for_document(value: Any) -> SchemaIndex | None:
+    """The schema that describes ``value``, by its keys."""
+    from .network import is_network
+
+    return for_language(detect_language(value), is_network(value))

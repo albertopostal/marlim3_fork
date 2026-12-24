@@ -9,6 +9,7 @@ Skipped unless ``MARLIM3_TEST_ENGINE`` is the path of an engine built from this 
 from __future__ import annotations
 
 import csv
+import json
 import os
 import shutil
 import time
@@ -18,7 +19,7 @@ import pytest
 
 from marlim3_ui.core import dat, jobs, results
 from marlim3_ui.core.settings import Engine
-from marlim3_ui.resources import repo_demos_dir
+from marlim3_ui.resources import repo_demos_dir, ui_demos_dir
 
 ENGINE = os.environ.get("MARLIM3_TEST_ENGINE", "")
 pytestmark = pytest.mark.skipif(not ENGINE, reason="MARLIM3_TEST_ENGINE is not set")
@@ -77,3 +78,33 @@ def test_a_demo_gives_the_reference_results(demo, tmp_path):
             assert values == pytest.approx(_reference(reference, quantity), rel=1e-5), (file, quantity)
             compared += len(values)
     assert compared
+
+
+def test_the_demo_network_runs(tmp_path):
+    """The interface's own demo of a network: every branch solved, joined at one pressure, with the wells' liquid in
+    the line; its positions on the diagram do not bother the engine."""
+    from marlim3_ui.core import network
+
+    case = tmp_path / "case"
+    shutil.copytree(ui_demos_dir() / "gatheringNetwork", case)
+    path = case / "rede-coleta.mr3"
+    model = json.loads(path.read_text(encoding="utf-8"))
+    ((pointer, places),) = network.move(model, network.read(model), {0: (0.0, 3.0)})
+    model[pointer.strip("/")] = places
+    path.write_text(json.dumps(model), encoding="utf-8")
+    service = jobs.JobService(tmp_path / "storage")
+    plan = service.plan(path, _engine(), "")
+    assert plan.ok, plan.errors
+    job = service.start(plan, replace_confirmed=False)
+    end = time.monotonic() + LIMIT
+    while service.jobs[job.id].state not in results.TERMINAL:
+        assert time.monotonic() < end, "the run did not end"
+        time.sleep(0.1)
+    job = service.jobs[job.id]
+    assert job.state == "completed", job.error
+    run = network.read_run(Path(job.output), path)
+    assert run is not None and not run.dropped and not run.unsolved and not run.stale
+    one, two, line = (run.branches[f] for f in ("poco-1.mr3", "poco-2.mr3", "tieback.mr3"))
+    assert one.oil + two.oil == pytest.approx(line.oil, rel=0.01)
+    assert one.outlet_pressure == pytest.approx(line.inlet_pressure, rel=0.01)
+    assert two.outlet_pressure == pytest.approx(line.inlet_pressure, rel=0.01)

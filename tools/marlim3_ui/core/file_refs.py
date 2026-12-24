@@ -2,7 +2,8 @@
 written in another folder (the case generator, the converters).
 
 The engine reads each from the model's folder: the keys of ``FILE_KEYS`` anywhere, those of ``MESH_KEYS`` in a
-``malha`` object, and ``leituraAP.json`` when a parametric analysis names no file.
+``malha`` object, the branches of a network (``Arquivos``), and ``leituraAP.json`` when a parametric analysis
+names no file.
 """
 
 from __future__ import annotations
@@ -40,7 +41,8 @@ def is_file(pointer: str, value: Any) -> bool:
     tokens = jp.split(pointer)
     if not tokens or not isinstance(value, str):
         return False
-    return tokens[-1] in FILE_KEYS or tokens[-2:-1] == ["malha"] and tokens[-1] in MESH_KEYS
+    return tokens[-1] in FILE_KEYS or tokens[-2:-1] == ["malha"] and tokens[-1] in MESH_KEYS or \
+        len(tokens) == 2 and tokens[0] == "Arquivos" and tokens[1].isdigit()
 
 
 def references(model: Any, pointer: str = "") -> Iterator[tuple[str, str]]:
