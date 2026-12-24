@@ -42,6 +42,18 @@ def _reference(path: Path, quantity: str) -> list[float]:
     return [float(r[name]) for r in rows]
 
 
+def _run(path: Path, storage: Path) -> jobs.Job:
+    service = jobs.JobService(storage)
+    plan = service.plan(path, _engine(), "")
+    assert plan.ok, plan.errors
+    job = service.start(plan, replace_confirmed=False)
+    end = time.monotonic() + LIMIT
+    while service.jobs[job.id].state not in results.TERMINAL:
+        assert time.monotonic() < end, "the run did not end"
+        time.sleep(0.1)
+    return service.jobs[job.id]
+
+
 def test_the_engine_answers():
     check = jobs.check_engine(_engine())
     assert check.ok and check.version, check.message
@@ -55,15 +67,7 @@ def test_a_demo_gives_the_reference_results(demo, tmp_path):
     for f in (repo_demos_dir() / folder).iterdir():
         if f.is_file():
             shutil.copy2(f, case)
-    service = jobs.JobService(tmp_path / "storage")
-    plan = service.plan(case / f"{name}.mr3", _engine(), "")
-    assert plan.ok, plan.errors
-    job = service.start(plan, replace_confirmed=False)
-    end = time.monotonic() + LIMIT
-    while service.jobs[job.id].state not in results.TERMINAL:
-        assert time.monotonic() < end, "the run did not end"
-        time.sleep(0.1)
-    job = service.jobs[job.id]
+    job = _run(case / f"{name}.mr3", tmp_path / "storage")
     assert job.state == "completed", job.error
 
     compared = 0
@@ -92,15 +96,7 @@ def test_the_demo_network_runs(tmp_path):
     ((pointer, places),) = network.move(model, network.read(model), {0: (0.0, 3.0)})
     model[pointer.strip("/")] = places
     path.write_text(json.dumps(model), encoding="utf-8")
-    service = jobs.JobService(tmp_path / "storage")
-    plan = service.plan(path, _engine(), "")
-    assert plan.ok, plan.errors
-    job = service.start(plan, replace_confirmed=False)
-    end = time.monotonic() + LIMIT
-    while service.jobs[job.id].state not in results.TERMINAL:
-        assert time.monotonic() < end, "the run did not end"
-        time.sleep(0.1)
-    job = service.jobs[job.id]
+    job = _run(path, tmp_path / "storage")
     assert job.state == "completed", job.error
     run = network.read_run(Path(job.output), path)
     assert run is not None and not run.dropped and not run.unsolved and not run.stale
@@ -108,3 +104,32 @@ def test_the_demo_network_runs(tmp_path):
     assert one.oil + two.oil == pytest.approx(line.oil, rel=0.01)
     assert one.outlet_pressure == pytest.approx(line.inlet_pressure, rel=0.01)
     assert two.outlet_pressure == pytest.approx(line.inlet_pressure, rel=0.01)
+
+
+@pytest.mark.parametrize("kind", ["well", "line", "network"])
+def test_a_new_model_runs(kind, tmp_path):
+    from marlim3_ui.core import templates
+
+    job = _run(templates.create(kind, {}, tmp_path, "new"), tmp_path / "storage")
+    assert job.state == "completed", job.error
+
+
+@pytest.mark.parametrize("key", ["ipr", "fonteLiquido", "fonteGas", "fonteMassa", "bcs", "bombaVolumetrica",
+                                 "deltaPressao", "valvula", "master1", "chokeSup", "separador", "pig"])
+def test_the_engine_takes_equipment_added_with_a_form(key, tmp_path):
+    from marlim3_ui.core import equipment_forms as ef
+    from marlim3_ui.core import geometry, templates
+
+    model = templates.line({}) if key.startswith("fonte") else templates.well({})
+    kind, line = ef.BY_KEY[key], geometry.build_line(model, geometry.PRODUCTION)
+    if not kind.several or key == "ipr":
+        model.pop(key, None)
+    values = ef.defaults(kind, model, line, 500.0)
+    rows = [[0, *(c.default for c in kind.columns(values))]] if kind.schedule else []
+    parent, name, value, _pointer = ef.insertion(kind, model, ef.build(kind, model, values, rows, kind.curve_rows))
+    if name is None:
+        model[parent.strip("/")].append(value)
+    else:
+        model[name] = value
+    job = _run(templates.write_new(tmp_path / "case.mr3", model), tmp_path / "storage")
+    assert job.state == "completed", job.error

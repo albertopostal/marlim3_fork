@@ -223,6 +223,24 @@ reached; afterwards it reads *Last run completed in …* with the run's duration
 Edits are text splices over the original file, so formatting, key order and number spelling of untouched
 content survive a save. Every write declares the revision it was based on.
 
+### New models and equipment
+
+![Adding a pump](docs/screenshots/light-equipment.png)
+
+- **New model…** (*Novo modelo…*, Ctrl+N, also on the start page) writes a complete model, ready for a steady-state
+  run, from a few numbers: a **producer well** with a short jumper, a **flowline and riser**, or a **gathering network**
+  of equal wells and the line to the platform, in a folder of its own with a file per branch. The numbers start with
+  ordinary values, are shown in the units chosen and take others when typed (`6 in`, `200 bar`). Nothing is ever
+  written over. Rules in `core/templates.py`.
+- **Add equipment…** (*Adicionar equipamento…*, Ctrl+Shift+A, the ⊕ of Tree and its right-click menu) has a form for
+  each kind: IPR, liquid, gas and mass sources, gas-lift valve, ESP, displacement pump, pressure increase, valve,
+  wellhead valve, surface choke, separator, gas injection and pig. It asks for the position on the line (the middle
+  of the duct selected, to start with, and says which duct it falls in), the main values and a table of what changes
+  over time (one row: a constant); an ESP has its curve, which takes the columns of a spreadsheet with Ctrl+V. The
+  identifier is given; the other properties keep the engine's defaults, to be changed in Editing. What the model
+  cannot take now is off and says why (one separator only; the gas-lift valve needs the service line on). Rules in
+  `core/equipment_forms.py`. **Add key (schema)…**, in the right-click menu, still reaches every property.
+
 ### Networks
 
 ![Network view](docs/screenshots/light-network.png)
@@ -238,8 +256,9 @@ point, and an 8" ID tieback to the platform (`resources/demos/`, the interface's
   out and whether the network or a branch changed since. Double click (or Enter) opens the branch in a tab
   of its own, as any model.
 - **Editing it**: drag from the circle at a branch's end to another branch to connect them; Delete removes what is
-  selected (the files stay in the folder); **Add branch** (*Adicionar tramo*) takes files that exist or copies
-  the branch selected. New branches flow into the one selected. Both sides of a
+  selected (the files stay in the folder); **Add branch** (*Adicionar tramo*) takes files that exist, copies
+  the branch selected or makes a new one from a template (**New branch…**, *Novo tramo…*): a well that ends where the
+  branch selected starts, or a line that starts where it ends. New branches flow into the one selected. Both sides of a
   connection (`coletores`, `afluentes`) and the indices of the others are kept right, and every edit is one undo
   step. Branches can be moved by hand: their places go in `layout`, which the engine does not read; **Rearrange**
   (*Reorganizar diagrama*) removes them.
@@ -627,7 +646,9 @@ the Windows and Linux keys are:
 | Shortcut | Action |
 |---|---|
 | Ctrl+K / Ctrl+Shift+P | Go to… (palette) / Command palette |
-| Ctrl+O / Ctrl+N / Ctrl+Shift+T | Open / New window / Reopen closed tab |
+| Ctrl+N / Ctrl+O / Ctrl+Shift+T | New model / Open / Reopen closed tab |
+| Ctrl+Shift+N | New window |
+| Ctrl+Shift+A | Add equipment |
 | Ctrl+S / Ctrl+Shift+S / Ctrl+Alt+S / Ctrl+Shift+R | Save / Save as / Save all / Reload |
 | Ctrl+W / Ctrl+Shift+M | Close tab / Move to new window |
 | Ctrl+Tab, Ctrl+PgDown / Ctrl+Shift+Tab, Ctrl+PgUp | Next / previous tab |
@@ -685,7 +706,7 @@ in CI shows it from the log.
 | Package | Role |
 |---|---|
 | `app/` | Qt without widgets: the `AppContext` composition root, `TaskManager` (background work with progress, cancel and locks), `Workspace` (windows, open documents, recent files), typed `Preferences` with migrations, the command table, services (settings, jobs, batch, the runs that did not start) and page view-models. |
-| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis results, VFP and standard (`parametric.py`), jobs (queue, staging, WSL), the engine's log as a report (`run_log.py`), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), networks (`network.py`), models from templates (`templates.py`), library profiles (`library.py`), flow pattern numbers and their criteria (`flow_patterns.py`), the model behind a case of results (`case_model.py`), the line and its flow as the 3D view draws them (`flow_scene.py`), what the equipment on it does at an instant (`fittings.py`), the rock that stands for a formation (`lithology.py`). |
+| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis results, VFP and standard (`parametric.py`), jobs (queue, staging, WSL), the engine's log as a report (`run_log.py`), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), networks (`network.py`), models from templates (`templates.py`), the forms of equipment (`equipment_forms.py`), library profiles (`library.py`), flow pattern numbers and their criteria (`flow_patterns.py`), the model behind a case of results (`case_model.py`), the line and its flow as the 3D view draws them (`flow_scene.py`), what the equipment on it does at an instant (`fittings.py`), the rock that stands for a formation (`lithology.py`). |
 | `ui/` | Widgets: main window, document tabs, panes (`PaneSplitter`), charts (`PlotView` and its toolbar), one module per page; language and theme changes travel as events (`Retranslatable`, `Themed`); a text that only follows the language is set with `say(widget, setText="key")` (`ui/live.py`), and `tests/test_ui_language_all.py` looks for texts left in the other language. A label or tooltip with a text of a file or of the model goes through `plain()` or `plain_tip()` (`ui/widgets.py`): Qt would read `<…>` in it as HTML. No module keeps mutable state. |
 | `ui/shell/` | The window's frame: command bar, status bar, activity, palette, start page, activity bar, case tabs, and the `MainWindow` mixins. |
 | `ui/scene3d/` | The 3D view of Results: the camera, the scenery, the drawing with OpenGL and the simple one, the labels, the widget with the picture and its controls. |

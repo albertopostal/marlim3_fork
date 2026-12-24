@@ -14,9 +14,11 @@ materials, discretization, profiles written) are ordinary ones, there to be edit
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from .i18n import tr
@@ -246,3 +248,58 @@ def gathering(values: Values, wells: list[Values] | None = None) -> tuple[list[t
            for n, own in enumerate(each)]
     out.append((tr("new.file.line"), line(v, fed=True)))
     return out, [[len(each)] for _ in each] + [[]]
+
+
+# ---------------------------------------------------------------- the files
+
+SUFFIX = ".mr3"
+FORBIDDEN = '<>:"/\\|?*'  # in a file's name, in some system
+
+
+class NameTaken(Exception):
+    """A file or folder of that name is there already: nothing is written over it."""
+
+
+def good_name(name: str) -> bool:
+    return bool(name.strip(" .")) and not any(c in FORBIDDEN or ord(c) < 32 for c in name)
+
+
+def free_name(folder: Path, name: str, is_folder: bool = False) -> str:
+    """``name``, or the first of ``name-2``, ``name-3``… that is free in ``folder``."""
+    out, n = name, 1
+    while (folder / (out if is_folder else out + SUFFIX)).exists():
+        n += 1
+        out = f"{name}-{n}"
+    return out
+
+
+def _text(model: Model) -> str:
+    return json.dumps(model, indent=2, ensure_ascii=False) + "\n"
+
+
+def create(kind: str, values: Values, folder: Path, name: str) -> Path:
+    """Write a new model in ``folder`` and return the file to open: ``name.mr3``, or a folder ``name`` with the
+    network and its branches. Raises ``NameTaken``, or ``OSError``."""
+    if kind == NETWORK:
+        home = folder / name
+        try:
+            home.mkdir(parents=True)
+        except FileExistsError:
+            raise NameTaken(str(home)) from None
+        branches, collectors = gathering(values)
+        files = [f"{stem}{SUFFIX}" for stem, _model in branches]
+        if name + SUFFIX in files:  # the network is named as one of its branches
+            files[files.index(name + SUFFIX)] = f"{name}-2{SUFFIX}"
+        for file, (_stem, model) in zip(files, branches):
+            write_new(home / file, model)
+        return write_new(home / (name + SUFFIX), network(files, collectors))
+    return write_new(folder / (name + SUFFIX), well(values) if kind == WELL else line(values))
+
+
+def write_new(path: Path, model: Model) -> Path:
+    try:
+        with open(path, "x", encoding="utf-8", newline="\n") as fh:
+            fh.write(_text(model))
+    except FileExistsError:
+        raise NameTaken(str(path)) from None
+    return path

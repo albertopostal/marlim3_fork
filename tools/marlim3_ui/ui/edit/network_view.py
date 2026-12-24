@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from ...core import jsonpointer as jp
 from ...core import network as nw
+from ...core import templates
 from ...core import unit_system as us
 from ...core.equipment import ICONS
 from ...core.i18n import tr
@@ -37,6 +38,7 @@ from ...resources import icon_path
 from .. import icons, tasks
 from ..components.buttons import button
 from ..components.icon_label import IconLabel
+from ..new_model import NewModelDialog, Place
 from ..live import Retranslatable, UnitAware, say
 from ..theme import tokens
 from ..widgets import LazyRefresh, Panel, PaneSplitter, context_menu, ghost_button, icon_button, plain, plain_tip
@@ -75,9 +77,9 @@ class NetworkState(QObject):
         self._request = 0
         self._stamps: object = None
         self._timer = QTimer(self, interval=LOOK_MS)
-        self._timer.timeout.connect(self._look)
+        self._timer.timeout.connect(self.check)
         self._timer.start()
-        runs.statusChanged.connect(self._look)
+        runs.statusChanged.connect(self.check)
 
     @property
     def folder(self) -> Path | None:
@@ -93,7 +95,8 @@ class NetworkState(QObject):
         self.infos = {i: nw.branch_info(f) if f is not None else nw.BranchInfo() for i, f in files.items()}
         self._stamps = [nw.stamp(f) for f in files.values() if f is not None]
 
-    def _look(self) -> None:
+    def check(self) -> None:
+        """Whether a branch file or the results changed, while the view is on the screen."""
         if not self.view.isVisible():
             return
         model = model_of(self.docs)
@@ -385,6 +388,11 @@ def pick_files(parent: QWidget, folder: Path | None, one: bool = False) -> list[
     return [relative(Path(p), folder) for p in paths if p]
 
 
+def _on_seabed(info: nw.BranchInfo, at: nw.Position | None) -> nw.Position | None:
+    """An end of a branch, when a template can meet it there: under water, in the coordinates of the network."""
+    return at if at is not None and info.absolute and -at[1] >= templates.SEA[0].minimum else None
+
+
 def relative(path: Path, folder: Path | None) -> str:
     try:
         name = os.path.relpath(path, folder) if folder is not None else str(path)
@@ -406,14 +414,36 @@ class NetworkActions(QObject):
     def add_files(self) -> None:
         self._add(pick_files(self.view, self.state.folder))
 
-    def _add(self, names: list[str]) -> None:
-        """New branches flowing into the one selected."""
+    def add_new(self) -> None:
+        """A branch from a template: a well that ends where the branch selected starts, or a line that starts where
+        it ends and takes its flow."""
+        model, chosen = self._model(), self.view.selected()
+        if model is None or self.state.folder is None:
+            return
+        place = Place(self.state.folder)
+        if len(chosen) == 1:
+            info = self.state.infos.get(chosen[0], nw.BranchInfo())
+            name = nw.read(model).branches[chosen[0]].name
+            place = Place(self.state.folder, name, *(_on_seabed(info, at) for at in (info.start, info.end)))
+        dialog = NewModelDialog(self.state.folder, self.view.window(), place)
+        if not dialog.exec() or dialog.created is None:
+            return
+        name = relative(dialog.created, self.state.folder)
+        if dialog.kind == templates.WELL or place.end is None:
+            self._add([name], into=dialog.kind == templates.WELL)
+            return
+        count = len(nw.read(model).branches)
+        if write(self.docs, nw.add(model, [name], fed_by=chosen[0])):
+            self.view.select([count])
+
+    def _add(self, names: list[str], into: bool = True) -> None:
+        """New branches, flowing into the one selected."""
         model = self._model()
         if model is None or not names:
             return
         chosen = self.view.selected()
         count = len(nw.read(model).branches)
-        if write(self.docs, nw.add(model, names, chosen[0] if len(chosen) == 1 else None)):
+        if write(self.docs, nw.add(model, names, chosen[0] if into and len(chosen) == 1 else None)):
             self.view.select(list(range(count, count + len(names))))
 
     def duplicate(self) -> None:
@@ -497,6 +527,8 @@ class NetworkActions(QObject):
         return menu
 
     def fill_add(self, menu: QMenu) -> None:
+        menu.addAction(icons.icon("new-model"), tr("network.add.new"), self.add_new).setEnabled(
+            self.state.folder is not None)
         menu.addAction(icons.icon("open-folder"), tr("network.add.file"), self.add_files)
         menu.addAction(icons.icon("copy"), tr("network.duplicate"), self.duplicate).setEnabled(
             len(self.view.selected()) == 1)
@@ -617,6 +649,10 @@ class NetworkView(Retranslatable, UnitAware, LazyRefresh, QWidget):
 
     # ---- what it shows
 
+    def showEvent(self, e) -> None:  # noqa: N802 - Qt API
+        super().showEvent(e)
+        self.state.check()  # back from a branch's tab: what was saved there
+
     def refresh(self) -> None:
         model = model_of(self.docs)
         if model is None or not nw.is_network(model):
@@ -677,6 +713,7 @@ class NetworkView(Retranslatable, UnitAware, LazyRefresh, QWidget):
             text += " " + tr("network.run.names", names=", ".join(Path(f).stem for f in run.dropped))
         if run is not None and run.stale:
             text += " " + tr("network.run.stale")
+            kind = "warning" if kind == "success" else kind
         self.status.set_message(kind, text)
 
     def apply_units(self) -> None:

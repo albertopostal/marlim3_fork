@@ -372,3 +372,63 @@ def test_a_document_becomes_a_network_and_back(window, demo):
     assert tab.current_view() == "network"
     tab.docs.set_document_text(line)
     assert tab.current_view() == "overview" and tab.timeline.isVisible()
+
+
+def test_a_new_branch_meets_the_one_it_goes_with(window, demo, monkeypatch):
+    from marlim3_ui.ui.edit import network_view
+
+    def answer(kind):
+        def fake(dialog):
+            dialog.choose(kind)
+            assert not dialog.fields["waterDepth"].isEnabled()  # given by the branch it meets
+            dialog.accept()
+            return dialog.created is not None
+        monkeypatch.setattr(network_view.NewModelDialog, "exec", fake)
+
+    tab = window.open_path(demo)
+    view = tab.network
+    view.select([2])
+    answer(templates.WELL)
+    view.actions_.add_new()
+    assert nw.read(tab.docs.model).links == [(0, 2), (1, 2), (3, 2)]
+    view.select([3])
+    answer(templates.LINE)
+    view.actions_.add_new()
+    assert nw.read(tab.docs.model).links == [(0, 2), (1, 2), (3, 2), (3, 4)]
+    infos = nw.infos(tab.docs.model, demo.parent)
+    well = [i for i in nw.check(tab.docs.model, infos) if "3" in i.pointer]
+    assert infos[3].end == infos[2].start and infos[4].start == infos[3].end and not well
+    assert infos[2].end[1] > 0  # at the platform: no line starts there
+    view.select([2])
+    monkeypatch.setattr(network_view.NewModelDialog, "exec", lambda d: d.choose(templates.LINE) or d.accept() or 1)
+    view.actions_.add_new()
+    assert len(nw.read(tab.docs.model).branches) == 6 and not nw.read(tab.docs.model).branches[2].to
+
+
+def test_a_branch_saved_in_its_tab_makes_the_results_old_at_once(window, demo, ran, qtbot):
+    from marlim3_ui.core.jobs import sha256_file
+
+    files = [demo.parent / f"{n}.mr3" for n in ("poco-1", "poco-2", "tieback")]
+    write(ran / results.MANIFEST_FILE, {"input": str(demo), "inputHash": sha256_file(demo), "dependencies": [
+        {"source": str(f.resolve()), "digest": sha256_file(f)} for f in files]})
+    tab = window.open_path(demo)
+    qtbot.waitUntil(lambda: tab.network.state.run is not None, timeout=5000)
+    assert not tab.network.state.run.stale
+    tab.network.open_index(0)
+    branch = window.current_tab()
+    assert branch.docs.set_values([("/ipr/0/ip", [10])]) and branch.save()
+    window.focus_tab(tab)
+    qtbot.waitUntil(lambda: tab.network.state.run.stale, timeout=1000)  # before the next look at the disk
+
+
+def test_a_run_saves_the_branches_open_too(window, demo, monkeypatch):
+    from marlim3_ui.ui import launcher
+
+    window.open_path(demo)
+    branch = window.open_path(demo.parent / "poco-1.mr3")
+    other = window.open_path(DEMO / "poco-1.mr3")
+    assert branch.docs.set_values([("/ipr/0/ip", [10])]) and other.docs.set_values([("/ipr/0/ip", [11])])
+    asked = []
+    monkeypatch.setattr(launcher, "_save_first", lambda _w, name: asked.append(name) or True)
+    assert launcher._save_dirty(window, [demo])
+    assert asked == ["poco-1.mr3"] and not branch.is_dirty_now() and other.is_dirty_now()

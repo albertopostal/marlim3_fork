@@ -37,6 +37,7 @@ class AppState:
     has_tab: bool = False
     has_doc: bool = False
     has_path: bool = False
+    is_branch: bool = False  # the document is a branch model that can be read: it takes equipment
     dirty: bool = False  # the tab has unsaved changes
     any_dirty: bool = False  # some tab of the window has, or an AP or VFP file
     side_file: bool = False  # the page shown edits an AP or VFP file: ``dirty``, ``can_undo``… are that file's
@@ -129,10 +130,11 @@ PAGE_COMMANDS = (("models", "home", "nav.models"), ("simulation", "simulation", 
 
 COMMANDS: tuple[Command, ...] = (
     # ---- file
+    Command("file.new", "menu.newModel", "new-model", (Std.New,), "new_model"),
     Command("file.open", "menu.open", "open-folder", (Std.Open,), "open_dialog", short="toolbar.open"),
     Command("file.reopenClosed", "menu.reopenClosed", "reopen", ("Ctrl+Shift+T",), "reopen_closed",
             when=lambda s: s.has_closed),
-    Command("window.new", "menu.newWindow", "new-window", (Std.New,), "new_window"),
+    Command("window.new", "menu.newWindow", "new-window", ("Ctrl+Shift+N",), "new_window"),
     Command("file.save", "menu.save", "save", (Std.Save,), "save", when=lambda s: _has_file(s) and s.dirty,
             short="toolbar.save"),
     Command("file.saveAs", "menu.saveAs", "save-as", (Std.SaveAs, "Ctrl+Shift+S"), "save_as", when=_has_file),
@@ -178,6 +180,8 @@ COMMANDS: tuple[Command, ...] = (
     Command("tab.previous", "tab.previous", "previous", ("Ctrl+Shift+Tab", "Ctrl+PgUp"), "cycle_tab", (-1,),
             when=lambda s: s.several_tabs),
     # ---- model
+    Command("model.addEquipment", "menu.addEquipment", "add-equipment", ("Ctrl+Shift+A",), "add_equipment",
+            when=lambda s: s.is_branch),
     Command("model.check", "menu.check", "check-model", ("F7",), "check_current", when=_has_doc),
     Command("model.run", "bar.run", "run", ("F5",), "run_current", when=lambda s: s.can_run),
     Command("model.stop", "bar.stop", "stop", ("Shift+F5",), "stop_current", when=lambda s: s.running),
@@ -224,7 +228,7 @@ RECENT, DEMOS = "@recent", "@demos"  # submenus the window fills when they open
 #: a dynamic submenu (``RECENT``, ``DEMOS``) or a nested (title key, icon, entries).
 MENUS: tuple[Any, ...] = (
     ("menu.file", None, (
-        "file.open", ("menu.recent", "reopen", RECENT), ("menu.demos", "demos", DEMOS), "file.reopenClosed",
+        "file.new", "file.open", ("menu.recent", "reopen", RECENT), ("menu.demos", "demos", DEMOS), "file.reopenClosed",
         "window.new", SEPARATOR,
         "file.save", "file.saveAs", "file.saveAll", "file.reload", SEPARATOR,
         "tab.closeCurrent", "tab.moveCurrent", SEPARATOR,
@@ -241,6 +245,7 @@ MENUS: tuple[Any, ...] = (
         "tab.next", "tab.previous", SEPARATOR,
         "view.restoreSession", "view.fullScreen", SEPARATOR, "view.nextRegion", "view.previousRegion")),
     ("menu.model", None, (
+        "model.addEquipment", SEPARATOR,
         "model.check", "model.run", "model.stop", "model.addToBatch", "model.tplppl", "model.openResults", SEPARATOR,
         "model.openExternal", "model.reveal")),
     ("menu.simulation", None, ("page.simulation", "simulation.engine", SEPARATOR, "simulation.stopAll")),

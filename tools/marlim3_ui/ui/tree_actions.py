@@ -17,8 +17,10 @@ from ..core import jsonpointer as jp
 from ..core import schema_defaults
 from ..core.editing import EditRejected, copy_payload, plan_paste
 from ..core.i18n import tr
+from ..core.network import is_network
 from .components.empty_state import EmptyState
 from .components.search_field import SearchField
+from .edit.equipment_dialog import open_equipment
 from ..app.services import services
 
 
@@ -187,6 +189,8 @@ def build_menu(widget: QWidget, controller, pointer: str, overview: bool,
         add(tr("table.invalidDoc"), lambda: None, False)
         return menu
     menu.setToolTipsVisible(True)
+    if not is_network(controller.value):
+        add(tr("equip.title"), lambda: open_equipment(controller, widget), controller.schema is not None)
     if pointer == "":
         add(tr("tree.addRoot"), lambda: add_from_schema(widget, controller, "", True),
             controller.schema is not None)

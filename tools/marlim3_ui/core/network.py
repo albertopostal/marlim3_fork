@@ -448,8 +448,10 @@ def disconnect(model: Any, a: int, b: int) -> Changes:
     return [("/" + LINKS, entries)]
 
 
-def add(model: Any, files: Iterable[str], into: int | None = None, at: Position | None = None) -> Changes:
-    """New branches at the end of the list, flowing into ``into`` when there is one; ``at``: where the first goes."""
+def add(model: Any, files: Iterable[str], into: int | None = None, at: Position | None = None,
+        fed_by: int | None = None) -> Changes:
+    """New branches at the end of the list, flowing into ``into`` when there is one; ``at``: where the first goes;
+    ``fed_by``: a branch that flows into the first."""
     old = list(as_list(as_dict(model).get(FILES)))
     new = list(files)
     entries = _entries(model, len(old))
@@ -458,6 +460,9 @@ def add(model: Any, files: Iterable[str], into: int | None = None, at: Position 
         entries.append({TO: [] if into is None else [into], FROM: []})
         if into is not None:
             entries[into][FROM].append(i)
+    if fed_by is not None:
+        entries[fed_by][TO].append(len(old))
+        entries[len(old)][FROM].append(fed_by)
     out: Changes = [("/" + FILES, old + new), ("/" + LINKS, entries)]
     if at is not None:
         net = Network(tuple(Branch(i, f if isinstance(f, str) else "") for i, f in enumerate(old + new)))

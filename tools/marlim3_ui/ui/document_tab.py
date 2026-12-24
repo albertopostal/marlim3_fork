@@ -48,6 +48,7 @@ from .edit.text_view import TextView
 from .edit.ducts_view import DuctsView, line_of
 from .edit.fluids_view import FluidsView
 from .edit.timeline import TimelineBar, with_timeline
+from .edit.equipment_dialog import open_equipment
 from .edit.network_view import NetworkView
 from .edit.output_view import OutputView
 from .edit.steady_view import SteadyView
@@ -133,6 +134,7 @@ def _tree(tab) -> TreePanel:
     tree = TreePanel(tab.docs)
     tree.setMinimumWidth(200)
     tree.menu_provider = lambda ptr: build_menu(tab, tab.docs, ptr, overview=False, goto_text=tab.goto_text)
+    tree.add_btn.clicked.connect(lambda: open_equipment(tab.docs, tab.window()))
     return tree
 
 
