@@ -357,3 +357,43 @@ def test_run_progress_follows_the_engine_output(window, model, qtbot, tmp_path):
     qtbot.waitUntil(lambda: services().jobs.jobs[job.id].state == "completed", timeout=20000)
     qtbot.waitUntil(lambda: bar.canvas.run is not None and bar.canvas.run.state == "completed", timeout=5000)
     assert bar.canvas.run.time == 25000.0 and bar.progress.kind() == "success"
+
+
+def test_results_built_after_the_model_opened_shows_its_timeline(window, model, qtbot):
+    _tab, bar = _timeline(window, model, qtbot)
+    window.show_page("results")  # built now: the model's signals came before it
+    shown = window.results.current.timeline
+    qtbot.waitUntil(lambda: shown.canvas.timeline.change_count == bar.canvas.timeline.change_count, timeout=5000)
+    assert shown.canvas.timeline.tracks and shown.fit_btn.isVisible()
+
+
+def test_the_final_time_of_a_run_is_read_in_both_languages(tmp_path):
+    from marlim3_ui.ui.edit.timeline import _final_time_of
+
+    for name, doc in (("pt", {"sistema": "MULTIFASICO", "tempo": {"tempoFinal": 100}}),
+                      ("en", {"system": "PROD", "time": {"finalTime": 100}})):
+        file = tmp_path / f"{name}.mr3"
+        file.write_text(json.dumps(doc), encoding="utf-8")
+        assert _final_time_of(file, None) == 100.0  # the file's, not the fallback
+    assert _final_time_of(tmp_path / "missing.mr3", 7.0) == 7.0
+
+
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="POSIX fake engine")
+def test_results_follow_the_percentages_of_an_english_model(window, model, qtbot, tmp_path):
+    """Results was built, not shown, when the run started: its timeline had no final time to fall back on."""
+    from marlim3_ui.core import settings as settings_mod
+    from marlim3_ui.ui.services import services
+
+    exe = tmp_path / "eng" / "Marlim3"
+    exe.parent.mkdir()
+    exe.write_text(FAKE.format(python=sys.executable).replace(
+        '"%d  %s 0.5 12.3 4\\r\\n" % (k, t)', '"%s %% da simulacao alcancado\\n" % (t / 500.0)'))
+    exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+    services().apply_settings(settings_mod.Settings(engines=[settings_mod.Engine("a", "A", str(exe), default=True)]))
+    tab = window.open_path(model.parent / "extended-shutdown-combined-ESP-CGL-PIG-complete.mr3")
+    shown = window.results.current.timeline
+    tab.runs.run(window)
+    qtbot.waitUntil(lambda: tab.runs.current_job() is not None, timeout=10000)
+    window.show_page("results")
+    qtbot.waitUntil(lambda: "50%" in shown.progress.text(), timeout=10000)
+    assert shown.canvas.run.state == "running"

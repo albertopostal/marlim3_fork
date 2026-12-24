@@ -509,6 +509,11 @@ def draw_marker(canvas: TimelineCanvas, p: QPainter, m: Marker, hovered: bool) -
         p.drawText(badge, Qt.AlignmentFlag.AlignCenter, str(count))
 
 
+def _in_portuguese(value: Any) -> Any:
+    """A model's value as the engine reads it: English keys translated, any other value as it is."""
+    return translation.to_pt(value) if isinstance(value, dict) and detect_language(value) == "en" else value
+
+
 class StaticModel(QObject):
     """A model read from its file, for a timeline that only shows it (Resultados › Pastas e casos):
     what ``TimelineBar`` asks of a document controller, and nothing to edit."""
@@ -528,8 +533,7 @@ class StaticModel(QObject):
     @property
     def model(self) -> Any:
         """The value with Portuguese keys (an English model translated, as the engine reads it)."""
-        v = self.value
-        return translation.to_pt(v) if isinstance(v, dict) and detect_language(v) == "en" else v
+        return _in_portuguese(self.value)
 
     @property
     def doc(self) -> StaticModel:
@@ -696,7 +700,7 @@ def with_timeline(bar: TimelineBar, rest: QWidget, parent: QWidget | None = None
 def _final_time_of(model: Path, fallback: float | None) -> float | None:
     """``tempoFinal`` of the model file a run reads (``fallback`` when it cannot be read)."""
     try:
-        doc = json.loads(model.read_text(encoding="utf-8-sig"))
+        doc = _in_portuguese(json.loads(model.read_text(encoding="utf-8-sig")))
         times = doc.get(tl.TIME_KEY) if isinstance(doc, dict) else None
         final = times.get(tl.FINAL_TIME) if isinstance(times, dict) else None
     except (OSError, ValueError):

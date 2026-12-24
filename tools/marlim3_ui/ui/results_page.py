@@ -362,6 +362,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         self.source = None if linked else _CaseSource(self)  # the model and run of the chosen case
         if self.source is None:  # the open model and the run of its tab
             self.timeline = TimelineBar(docs, lambda: getattr(window.current_tab(), "runs", None))
+            self.timeline.request_refresh()  # built after the model was read: filled when shown
         else:
             self.timeline = TimelineBar(self.source.model, lambda: self.source)
 
