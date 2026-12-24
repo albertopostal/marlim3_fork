@@ -41,6 +41,7 @@ FILE, FORMAT = "calculos.json", 1  # in the library folder
 MARK = "ƒ "  # before the name of a calculated variable: no variable of the engine starts so
 SUBCOOLING = "subcooling"  # the key of the calculation the interface brings
 ENVELOPE = "hydrate_temperature"
+FLOOR = -50.0  # °C: the lowest subcooling, until the user chooses another
 #: name -> how many arguments it takes (at least, at most; None: any number)
 FUNCTIONS: dict[str, tuple[int, int | None]] = {
     "abs": (1, 1), "sqrt": (1, 1), "exp": (1, 1), "ln": (1, 1), "log10": (1, 1), "sin": (1, 1), "cos": (1, 1),
@@ -191,10 +192,13 @@ def _work_out(node: ast.expr, values: Sequence[Array], envelope: Callable[[Array
 
 def envelope_temperature(points: Sequence[tuple[float, float]], pressure: Array) -> Array:
     """The temperature (°C) of the hydrate envelope ``points`` (°C, kgf/cm²) at each pressure (kgf/cm²): on the straight
-    lines drawn between its points, the hottest where it has several; NaN at the pressures it does not reach."""
+    lines drawn between its points, the hottest where it has several. Outside its pressures, that of the nearest end."""
     import numpy as np
 
     out = np.full(np.shape(pressure), np.nan)
+    if len(points) > 1:
+        ends = min(p for _t, p in points), max(p for _t, p in points)
+        pressure = np.clip(pressure, *ends)  # NaN stays
     for (t0, p0), (t1, p1) in zip(points, points[1:]):
         within = (pressure >= min(p0, p1)) & (pressure <= max(p0, p1))
         at = np.full(np.shape(pressure), max(t0, t1)) if p0 == p1 else t0 + (t1 - t0) * (pressure - p0) / (p1 - p0)
@@ -223,10 +227,12 @@ class _Found:
 
 @dataclass(frozen=True)
 class Calculator:
-    """The calculations in use, and the hydrate envelope chosen (°C, kgf/cm²). Two that are equal give the same."""
+    """The calculations in use, the hydrate envelope chosen (°C, kgf/cm²) and the lowest subcooling given (°C): far from
+    the hydrates how far does not matter, and it would flatten the chart. Two that are equal give the same."""
 
     calculations: tuple[Calculation, ...] = ()
     envelope: tuple[tuple[float, float], ...] = ()
+    floor: float = FLOOR
     _titles: dict[str, Calculation] = field(init=False, repr=False, compare=False, default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -278,7 +284,19 @@ class Calculator:
             given.append(v)
         with np.errstate(all="ignore"):
             out = np.asarray(_work_out(found.program.tree, given, lambda p: envelope_temperature(self.envelope, p)), float)
+        if found.calculation.key == SUBCOOLING:
+            out = np.maximum(out, self.floor)  # NaN stays
         return np.where(np.isfinite(out), out, np.nan)
+
+    def outside(self, ds: dat.Dataset) -> bool:
+        """Whether a pressure of ``ds`` is out of the pressures of the envelope: there the end of it is used."""
+        ends = [p for _t, p in self.envelope]
+        for i, column in enumerate(ds.columns):
+            if ends and key_of(dat.variable_name(column)) == key_of("Pressure"):
+                a, b = units.transform(column.unit, _ENGINE["pressure"])
+                if any(not min(ends) <= a * row[i] + b <= max(ends) for row in ds.rows if row[i] == row[i]):
+                    return True
+        return False
 
     def trend(self, ds: dat.Dataset) -> dat.Dataset:
         """``ds`` with a column more for each calculation it has the variables for."""

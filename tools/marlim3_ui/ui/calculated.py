@@ -24,18 +24,23 @@ from ..app.services import RESULTS, services
 from ..core import calculated as calc
 from ..core import dat
 from ..core import library as lib
+from ..core import unit_system as us
+from ..core import units
 from ..core.i18n import tr
 from . import icons
 from .components.icon_label import IconLabel
+from .components.number_field import DecimalBox
 from .components.search_field import SearchField
 from .library_page import default_library
-from .live import Retranslatable
+from .live import Retranslatable, UnitAware
 from .widgets import ElidingComboBox
 
 if TYPE_CHECKING:
     from .results_page import ResultsWorkspace
 
 NAME = Qt.ItemDataRole.UserRole
+DIFFERENCE = "delta T"  # tells ``core.unit_system`` a difference from a temperature
+FLOORS = (-500.0, 0.0)  # °C: what the lowest subcooling can be
 
 
 def library_folder() -> Path:
@@ -69,28 +74,29 @@ def refresh_calculator(ws: ResultsWorkspace) -> None:
             envelope = tuple(lib.load_profile(Path(path)).points())
         except (OSError, ValueError) as e:
             problems.append(tr("results.pt.hydrateError", error=str(e)))
-    ws.store.calculator = calc.Calculator((calc.BUILT_IN, *own), envelope)
+    ws.store.calculator = calc.Calculator((calc.BUILT_IN, *own), envelope,
+                                          services().prefs.get(pref.RESULTS_SUBCOOLING_FLOOR))
     ws.calculator_problem = "; ".join(problems)
 
 
-def notes(ws: ResultsWorkspace, drawn: Iterable[tuple[str, list[float]]]) -> list[str]:
-    """What is missing for the calculated variables among ``drawn`` (column, values)."""
+def notes(ws: ResultsWorkspace, drawn: Iterable[tuple[str, dat.Dataset]]) -> list[str]:
+    """What is missing for the calculated variables among ``drawn`` (column, its file)."""
     out = [ws.calculator_problem] if ws.calculator_problem else []
     calculator = ws.store.calculator
-    for name, values in drawn:
+    for name, ds in drawn:
         found = calculator.of(name)
         if found is None or not found.uses_envelope:
             continue
         if len(calculator.envelope) < 2:
             return [*out, tr("results.calc.noHydrate")]
-        if any(v != v for v in values):
+        if calculator.outside(ds):
             pressures = [p for _t, p in calculator.envelope]
             return [*out, tr("results.calc.outside", low=f"{min(pressures):g}", high=f"{max(pressures):g}")]
     return out
 
 
-class CalculatedOptions(Retranslatable, QWidget):
-    """The rows of Opções: the hydrate curve, and the button that opens the calculations."""
+class CalculatedOptions(Retranslatable, UnitAware, QWidget):
+    """The rows of Opções: the hydrate curve, the lowest subcooling, and the button that opens the calculations."""
 
     changed = Signal()
 
@@ -101,15 +107,39 @@ class CalculatedOptions(Retranslatable, QWidget):
         self.hydrate = ElidingComboBox(self)
         self.hydrate.currentIndexChanged.connect(self._chosen)
         self.label.setBuddy(self.hydrate)
+        self.floor_label = QLabel(objectName="muted")
+        self.floor = DecimalBox(self)  # a difference of temperatures, in the unit shown; saved in °C
+        self.floor.setDecimals(1)
+        self.floor.setKeyboardTracking(False)  # once typed, not at each key
+        self.floor.valueChanged.connect(self._floor_changed)
+        self.floor_label.setBuddy(self.floor)
         self.button = QPushButton()
         self.button.clicked.connect(self.edit)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        for w in (self.label, self.hydrate, self.button):
+        for w in (self.label, self.hydrate, self.floor_label, self.floor, self.button):
             lay.addWidget(w)
-        fill_hydrates(self.hydrate)
+        self.fill()
         self.retranslate()
+
+    def fill(self) -> None:
+        """The curves in the library, and what is chosen, maybe in another view; the units may have changed too."""
+        fill_hydrates(self.hydrate)
+        self.floor.blockSignals(True)
+        self.floor.setRange(*(us.display_value(t, "C", DIFFERENCE) for t in FLOORS))
+        self.floor.setSuffix(" " + units.label(us.current().display_unit("C", DIFFERENCE) or "C"))
+        self.floor.setValue(us.display_value(services().prefs.get(pref.RESULTS_SUBCOOLING_FLOOR), "C", DIFFERENCE))
+        self.floor.blockSignals(False)
+
+    def apply_units(self) -> None:
+        self.fill()
+
+    def _floor_changed(self, value: float) -> None:
+        floor = us.engine_number(repr(value), "C", DIFFERENCE)
+        if floor is not None:
+            services().prefs.set(pref.RESULTS_SUBCOOLING_FLOOR, float(floor))
+            self.changed.emit()
 
     def _chosen(self, _i: int) -> None:
         services().prefs.set(pref.RESULTS_PT_HYDRATE, self.hydrate.currentData() or "")
@@ -136,6 +166,8 @@ class CalculatedOptions(Retranslatable, QWidget):
         self.hydrate.setToolTip(tr("results.calc.hydrate.tip"))
         if self.hydrate.count():
             self.hydrate.setItemText(0, tr("results.pt.hydrateNone"))
+        self.floor_label.setText(tr("results.calc.floor"))
+        self.floor.setToolTip(tr("results.calc.floor.tip"))
         self.button.setText(tr("results.calc.edit"))
         self.button.setToolTip(tr("results.calc.edit.tip"))
 

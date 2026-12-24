@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -23,6 +24,7 @@ from marlim3_ui.core import calculated as calc  # noqa: E402
 from marlim3_ui.core import dat  # noqa: E402
 from marlim3_ui.core import library as lib  # noqa: E402
 from marlim3_ui.core import results_service as rs  # noqa: E402
+from marlim3_ui.core import unit_system as us  # noqa: E402
 from marlim3_ui.core.i18n import tr  # noqa: E402
 from marlim3_ui.tests.test_ui_results import prefs, window  # noqa: E402, F401 (fixtures)
 from marlim3_ui.ui import calculated as ui  # noqa: E402
@@ -62,10 +64,14 @@ def test_the_subcooling_is_the_envelope_at_the_pressure_of_the_point_less_its_te
     case = rs.ResultSet().add_folder(folder)[0]
     ps = store.profiles(case, "production")
     values = column(store.get(case, ps.where[0.0], 0.0), TITLE)
-    assert values[0] != values[0]  # 5 kgf/cm²: under the curve, nothing is made up
-    assert values[1:] == pytest.approx([5 - 4, 15 - 4])
+    assert values == pytest.approx([0 - 4, 5 - 4, 15 - 4])  # 5 kgf/cm² is under the curve: its end, 0 °C
     name = f"{TITLE} (C) C"
-    assert name in ps.columns and ps.ranges[name] == pytest.approx((0, 11))  # over the whole run
+    assert name in ps.columns and ps.ranges[name] == pytest.approx((-5, 11))  # over the whole run
+    reads = store.reads
+    store.calculator = calc.Calculator((calc.BUILT_IN,), ENVELOPE, floor=-2)
+    store.profiles(case, "production")
+    assert column(store.get(case, ps.where[0.0], 0.0), TITLE) == pytest.approx([-2, 1, 11]) and store.reads == reads
+    assert calc.envelope_temperature(ENVELOPE, np.array([1.0, 400.0])).tolist() == [0, 20]
     text = trend(tmp_path / "t") / "TENDP-10.dat"
     assert column(store.calculator.trend(dat.read_trend(text)), TITLE) == pytest.approx([1, -2])  # in English
 
@@ -152,14 +158,22 @@ def test_profiles_and_trends_draw_the_subcooling_with_the_curve_chosen(window, l
     outside = tr("results.calc.outside", low="10", high="250")
     qtbot.waitUntil(lambda: outside in view.status.text(), timeout=5000)
     assert view.selected_variables("production") == [f"{TITLE} (C) C"]  # still chosen
-    assert list(view.plot.named_curves()[0].getData()[1])[1:] == pytest.approx([1, 11])
+    assert list(view.plot.named_curves()[0].getData()[1]) == pytest.approx([-4, 1, 11])
     assert list(view.plot._views) == ["C|Δ"]  # a difference of temperatures: no 32 when shown in °F
+    view.calculated.floor.setValue(-3)
+    qtbot.waitUntil(lambda: list(view.plot.named_curves()[0].getData()[1]) == pytest.approx([-3, 1, 11]), timeout=5000)
+    assert services().prefs.get(pref.RESULTS_SUBCOOLING_FLOOR) == -3
     ws.show_view("trends")
     trends = ws.trends
     qtbot.waitUntil(lambda: bool(trends.plot.named_curves()), timeout=5000)
     choose(trends, "production", TITLE)
     qtbot.waitUntil(lambda: bool(trends.plot.named_curves())
                     and list(trends.plot.named_curves()[0].getData()[1]) == pytest.approx([1, -2]), timeout=5000)
+    assert trends.calculated.floor.value() == -3 and outside not in trends.status.text()
+    us.set_current(us.UnitSystem(overrides={"temperature": "F"}))
+    trends.calculated.apply_units()
+    assert trends.calculated.floor.value() == pytest.approx(-5.4)  # a difference: no 32
+    us.set_current(us.UnitSystem())
     ws.show_view("pt")  # the same curve there
     assert ws.pt.hydrate.currentText() == "Gás"
 

@@ -334,8 +334,10 @@ the data table and saved to CSV as the ones the engine wrote.
 - **Hydrate subcooling** (*Subresfriamento de hidrato*) comes with the interface: the temperature of the hydrate
   envelope at the pressure of the point, less the temperature of the point. In a pT profile it is the horizontal
   distance to the envelope: positive inside it, where hydrates can form. It uses the hydrate curve chosen in
-  *Options*, the same one pT profiles draws. Outside the pressures of the curve it is blank, and the view says so. The
-  engine's own `subResfria` has the opposite sign and the envelope of the model.
+  *Options*, the same one pT profiles draws. At a pressure outside the curve the temperature of its nearest end is used,
+  and the view says so. **Lowest subcooling** (*Menor subresfriamento*, −50 °C at first), below the curve in *Options*, is
+  the least it shows, so that places far from the envelope do not flatten the chart. The engine's own `subResfria` has
+  the opposite sign and the envelope of the model.
 - **Calculated variables…** (*Variáveis calculadas…*, in *Options*) opens the window to write others: a name, a unit and an
   expression over the variables of the results, between brackets, such as
   `([Gas superficial velocity] + [Liquid superficial velocity]) * 3.6`. A double click on a variable of the open results
@@ -410,7 +412,7 @@ below that of the annulus, so the state comes from the two profiles: an orifice 
 has the higher pressure; a calibrated valve (`tipoValvula` 1) must also show gas leaving the annulus there, since its
 bellows can keep it closed. This needs `perfilServico`; without it the state is not known, and the view says so. The
 instants of the two profiles can differ: the nearest one of the service line is used, and the picture says its time.
-The engine moves a pig and does not write its position either, so the position shown is an **estimate**: from the launcher,
+The engine moves a pig and does not write its position either (`docs/pig-position/instruction.md` says how it could), so the position shown is an **estimate**: from the launcher,
 at `tempo`, the pig goes at the velocity of the mixture (the gas and liquid superficial velocities of the profiles,
 interpolated in time) to the receiver. The view says so, with the longest time between two profiles during the trip:
 it is as good as the profiles are frequent. In a shutdown with a 4.9 km trip, against the position inside the engine,

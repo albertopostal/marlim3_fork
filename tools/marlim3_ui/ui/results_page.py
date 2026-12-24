@@ -38,7 +38,7 @@ from .charts import KeptCurves, MultiAxisPlot, series_style
 from .plotting import save_image_dialog
 from .run_controller import export_tplppl
 from ..app.services import FILE, RESULTS, TOOL, services
-from .calculated import CalculatedOptions, fill_hydrates, refresh_calculator
+from .calculated import CalculatedOptions, refresh_calculator
 from .calculated import notes as calculated_notes
 from .components.search_field import SearchField
 from .table_tools import TableTools
@@ -1516,7 +1516,7 @@ class TrendsView(_ChartTab):
         return own + [v for v in self.chosen[line].get("*", []) if v not in own]
 
     def reload(self) -> None:
-        fill_hydrates(self.calculated.hydrate)
+        self.calculated.fill()
         cases = self.page.results.selected()
         req = self.next_load()
         self.status.setText(tr("results.loading") if cases else tr("results.noneSelected"))
@@ -1642,7 +1642,7 @@ class TrendsView(_ChartTab):
                 self._mark_positions(line)
         self.reset_plots(x_name or "Tempo")
         n = 0
-        calculated: list[tuple[str, list[float]]] = []
+        calculated: list[tuple[str, dat.Dataset]] = []
         patterns: list[fp.Shown] = []
         for line, pos, dss, matches in loaded:
             wanted = self.variables_at(line, _position_key(pos))
@@ -1672,7 +1672,7 @@ class TrendsView(_ChartTab):
                                    dashed="dash" if dashed else style.dash, symbol=self.symbol() or style.symbol,
                                    hint=dat.variable_name(ds.columns[yi]))
                     n += 1
-                    calculated.append((var, ys))
+                    calculated.append((var, ds))
                     if fp.is_pattern_column(var):
                         patterns.append(shown_patterns(self.page.case_name(match.case),
                                                        self.page.models.peek(match.case), ds, yi, match.length or 0.0))
@@ -1841,7 +1841,7 @@ class ProfilesView(_ChartTab):
         self.follow.moved()
 
     def reload(self) -> None:
-        fill_hydrates(self.calculated.hydrate)
+        self.calculated.fill()
         cases = self.page.results.selected()
         req = self.next_load()
         store = self.page.store
@@ -1901,7 +1901,7 @@ class ProfilesView(_ChartTab):
     def _render(self, loaded, wanted_time, wanted, comparing) -> None:
         notes = []
         curves: list[tuple[Any, ...]] = []  # chart, xs, ys, unit, name, colour, dash, marker, what it measures
-        calculated: list[tuple[str, list[float]]] = []
+        calculated: list[tuple[str, dat.Dataset]] = []
         patterns: list[fp.Shown] = []
         held: HeldRanges = {}
         for line, case, t, ds, ranges in loaded:
@@ -1937,7 +1937,7 @@ class ProfilesView(_ChartTab):
                 unit, hint = ds.columns[yi].unit, dat.variable_name(ds.columns[yi])
                 curves.append((plot, xs, ys, unit, self.curve_name(line, parts), style.color,
                                "dash" if dashed else style.dash, self.symbol() or style.symbol, hint))
-                calculated.append((var, ys))
+                calculated.append((var, ds))
                 hold_range(held, plot, MultiAxisPlot.axis_key(unit, hint), ranges.get(var))
                 if fp.is_pattern_column(var):
                     patterns.append(shown_patterns(self.page.case_name(case), self.page.models.peek(case), ds, yi))
