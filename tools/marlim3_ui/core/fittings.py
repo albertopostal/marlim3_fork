@@ -50,7 +50,7 @@ _SCHEDULES = {"bcs": ("frequencia", "Hz"), "multibcs": ("frequencia", "Hz"), "bo
               "fontePressao": ("abertura", ""), "fonteCalor": ("calor", "W"), "separador": ("pressao", "kgf/cm2"),
               "gasInj": ("vazaoGas", "Sm3/d")}
 SHUT = 0.001  # an opening up to this is closed, and one that far from 1 is fully open
-CALIBRATED = 1  # ``tipoValvula`` of a valve with a bellows
+ORIFICE, CALIBRATED, VENTURI = 0, 1, 2  # ``tipoValvula``: the second has a bellows, the others nothing that moves
 PASSES = 0.005  # of the highest gas rate of the instant: less than this leaving the annulus is not told from none
 STILL = 0.01  # of the fastest gas of the run: slower gas is drawn still
 SPACING = 7.0  # radii of the pipe between two marks of the moving gas, where it is the fastest

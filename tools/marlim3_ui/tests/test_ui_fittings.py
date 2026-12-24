@@ -179,6 +179,21 @@ def test_an_open_gas_lift_valve_lets_the_gas_through_and_a_closed_one_does_not()
         assert bool(len(fittings.gas_marks(drawing, work.gas, 0.3, eye, 0.001, COLORS))) is blue
 
 
+def test_an_orifice_and_a_venturi_are_simpler_than_a_calibrated_valve_and_told_apart():
+    eye = np.array((0.0, 0.0, 3.0))
+    for gas in (gas_at(), gas_at(pressure=100, through=(0, 0), total=0)):
+        drawn = {}
+        for kind in (ft.ORIFICE, ft.CALIBRATED, ft.VENTURI):
+            doc = lifted(kind=kind)
+            drawing = fs.draw(layout_of(doc))
+            drawn[kind] = fittings.gas_lift(drawing, works(doc, gas), 0.3, eye, 0.001, COLORS)
+        reach = {kind: float(np.abs(picture[:, 0] - fs.draw(layout_of(lifted())).at(LOWER)[0]).max())
+                 for kind, picture in drawn.items()}
+        assert max(reach[ft.ORIFICE], reach[ft.VENTURI]) < reach[ft.CALIBRATED]  # they stay in the annulus
+        assert len(drawn[ft.ORIFICE]) == len(drawn[ft.VENTURI]) < len(drawn[ft.CALIBRATED])
+        assert not np.allclose(drawn[ft.ORIFICE][:, :3], drawn[ft.VENTURI][:, :3])
+
+
 def test_both_drawings_show_the_equipment_and_the_gas_moving(drawing_of):  # noqa: F811 - the fixture
     doc = lifted()
     scene = scene_of(doc)
@@ -218,6 +233,8 @@ def test_the_tab_lists_the_equipment_and_goes_to_it(shown, tmp_path):  # noqa: F
     view = shown(lifted_case(tmp_path / "caso"))
     assert view.status.isHidden() and view.canvas.gas_pace > 0 and view.canvas.moves()
     assert "VGL 350 m: aberta · 60000 Sm3/d" in rows(view) and "Master 1: aberta" in rows(view)
+    tips = [view.fittings.item(i).toolTip() for i in range(view.fittings.count())]
+    assert sum(tr("results.scene.lift.orifice") in tip for tip in tips) == 2
     names = {(label.name, label.strong): label.color for label in view.canvas.labels}
     assert names["VGL 650 m", "aberta"] == scene_colors("").lift
     assert names["ANM", "181 kgf/cm2"] == COLORS.open  # the wellhead says what its valve does

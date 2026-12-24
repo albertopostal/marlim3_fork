@@ -373,14 +373,15 @@ What the equipment and the gas of the annulus do at an instant:
 | Drawn | What it says |
 |---|---|
 | Blue arrow heads in the annulus | The gas, from the velocity (else the rate) of the service profile: the way it goes, and farther apart and faster where it is faster. None where it stands still, as below the last gas-lift valve that takes it. |
-| **Gas-lift valve**: a pocket on the side of the tubing, cut open | **Open**: blue, its plug lifted, with the gas going in through the port and up the tubing as bubbles. **Closed**: dark, its plug across the port, and no gas. Grey: not known. |
+| **Pressure-calibrated gas-lift valve** (`tipoValvula` 1): a pocket on the side of the tubing, cut open | **Open**: blue, its plug lifted, with the gas going in through the port and up the tubing as bubbles. **Closed**: dark, its plug across the port, and no gas. Grey: not known. |
+| **Orifice** (`tipoValvula` 0) and **Venturi** (2): a small block on the wall of the tubing with a passage, straight in an orifice and with a throat in a Venturi; it has no plug, as nothing in it moves | The same colours: **blue**, with the gas going through; **dark**, with a bar across the passage, when no gas passes. |
 | Other valves and chokes: two cones that meet | **Green**: open. **Red**: closed. **Orange**: partly open, with the opening in its label. |
 | Pump, heater, source | Blue (red-orange for heat, the colour of its fluid for a source) when on, grey when off. |
 | Reservoir, separator, pig traps | Where they are. |
 
-![Two gas-lift valves in the 3D view, open and closed](docs/screenshots/dark-results-3d-valves.png)
+![The three types of gas-lift valve in the 3D view, open and closed](docs/screenshots/dark-results-3d-valves.png)
 
-*Two gas-lift valves: open during the production (left), closed after a shutdown (right).*
+*The three types of gas-lift valve: open (above) and closed (below).*
 
 The engine writes no state for a gas-lift valve. It passes no gas through one while the pressure of the tubing is not
 below that of the annulus, so the state comes from the two profiles: an orifice or a Venturi is open when the annulus
