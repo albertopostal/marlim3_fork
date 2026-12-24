@@ -25,7 +25,7 @@ from .overview.responsive import NARROW
 from .problems import problems, ready
 from .widgets import PaneSplitter, PanesButton, icon_button
 
-VIEWS = ("overview", "steady", "ducts", "table", "summary", "text", "sections", "fluids", "output", "transients")
+VIEWS = ("overview", "steady", "ducts", "sections", "fluids", "transients", "output", "summary", "table", "text")
 VIEW_KEYS = {"overview": "app.tab.overview", "steady": "edit.tab.steady", "ducts": "edit.tab.ducts",
              "table": "edit.tab.table",
              "summary": "edit.tab.summary", "text": "edit.tab.text", "sections": "edit.tab.sections",
@@ -63,7 +63,7 @@ def reveal_in_folder(path: Path) -> None:
 
 
 class ViewBar(QWidget):
-    """Tramo · Permanente · Dutos · Tabela · Resumo · Texto · Seções…; at the end of the row, ▥ and ⋯."""
+    """Tramo · Permanente · Dutos · Seções… (``VIEWS``); at the end of the row, ▥ and ⋯."""
 
     def __init__(self, tab):
         super().__init__(tab, objectName="viewBar")
