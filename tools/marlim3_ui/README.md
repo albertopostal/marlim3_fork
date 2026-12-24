@@ -328,6 +328,26 @@ from the one of Profiles). Over them, dashed: a **hydrate curve** from the libra
 converted to the profiles' units) and a **constant temperature line** at the temperature typed, named as you
 like (by default WAT in English, TCD in Portuguese). The choices are remembered.
 
+**Calculated variables** are in the variable lists of Trends and Profiles, marked with **ƒ**: they are drawn, put in
+the data table and saved to CSV as the ones the engine wrote.
+
+- **Hydrate subcooling** (*Subresfriamento de hidrato*) comes with the interface: the temperature of the hydrate
+  envelope at the pressure of the point, less the temperature of the point. In a pT profile it is the horizontal
+  distance to the envelope: positive inside it, where hydrates can form. It uses the hydrate curve chosen in
+  *Options*, the same one pT profiles draws. Outside the pressures of the curve it is blank, and the view says so. The
+  engine's own `subResfria` has the opposite sign and the envelope of the model.
+- **Calculated variables…** (*Variáveis calculadas…*, in *Options*) opens the window to write others: a name, a unit and an
+  expression over the variables of the results, between brackets, such as
+  `([Gas superficial velocity] + [Liquid superficial velocity]) * 3.6`. A double click on a variable of the open results
+  inserts it; the names work in Portuguese and English, whatever the language of the run. There are `+ - * / ^`,
+  comparisons, and `abs`, `sqrt`, `exp`, `ln`, `log10`, `sin`, `cos`, `tan`, `min`, `max`, `where(condition, a, b)` and
+  `hydrate_temperature(pressure)`. Pressures are taken in kgf/cm² and temperatures in °C, the others in the units of
+  the file, whatever units are shown. A variable at the boundaries used with one at the cell centres is averaged to
+  the centres. A calculation is in the lists only of results with all its variables.
+
+They are kept in `calculos.json`, in the library folder, so a library shared by a team shares them. Rules in
+`core/calculated.py`.
+
 ![3D view of a subsea well, its flowline and its riser](docs/screenshots/dark-results-3d.png)
 
 *3D: the production line at an instant, with the flow pattern of each stretch drawn inside the pipe.*
@@ -379,6 +399,7 @@ What the equipment and the gas of the annulus do at an instant:
 | Other valves and chokes: two cones that meet | **Green**: open. **Red**: closed. **Orange**: partly open, with the opening in its label. |
 | Pump, heater, source | Blue (red-orange for heat, the colour of its fluid for a source) when on, grey when off. |
 | Reservoir, separator, pig traps | Where they are. |
+| **Pig**: a pink body with two cups, that points to where it goes | Where it is, while it travels. Its label and the list give the length (≈); before the launch and after the arrival only the list has it. |
 
 ![The three types of gas-lift valve in the 3D view, open and closed](docs/screenshots/dark-results-3d-valves.png)
 
@@ -389,6 +410,12 @@ below that of the annulus, so the state comes from the two profiles: an orifice 
 has the higher pressure; a calibrated valve (`tipoValvula` 1) must also show gas leaving the annulus there, since its
 bellows can keep it closed. This needs `perfilServico`; without it the state is not known, and the view says so. The
 instants of the two profiles can differ: the nearest one of the service line is used, and the picture says its time.
+The engine moves a pig and does not write its position either, so the position shown is an **estimate**: from the launcher,
+at `tempo`, the pig goes at the velocity of the mixture (the gas and liquid superficial velocities of the profiles,
+interpolated in time) to the receiver. The view says so, with the longest time between two profiles during the trip:
+it is as good as the profiles are frequent. In a shutdown with a 4.9 km trip, against the position inside the engine,
+profiles 1,000 s apart gave an error of 100 m on average and 260 m at most; 6,000 s apart, kilometres. With a gap (`folgaArea`)
+the pig goes slower than shown. Rules in `core/pigs.py`.
 The other equipment follows its schedule in the model (`abertura`, `frequencia`, `vazaoGas`…), in straight lines between
 its rows, as in the engine. Equipment is drawn larger than it is, and a few diameters aside when it would cover
 another. What is on the gas line outside the well (`chokeInj`, `gasInj`) is in the list only.
@@ -399,7 +426,6 @@ velocity, and it can be left out. The scene is drawn with OpenGL 3.3, off the sc
 closed while it used it, or with **Simple drawing** (*Desenho simples*), it is drawn in plain shapes. Rules in
 `core/flow_scene.py` and `core/fittings.py`; the drawing is in `ui/scene3d/`.
 
-| **Pig**: a pink body with two cups, that points to where it goes | Where it is, while it travels. Its label and the list give the length (≈); before the launch and after the arrival only the list has it. |
 **Parametric analysis** shows the cases of a parametric-analysis run and is where such a case opens. A VFP run
 (`tipoAP` 1, any `vfp` format) is read from `tabelaGenericaAP.dat` (the swept parameters and the bottomhole
 pressure of every case, kgf/cm² absolute) and, when the IMEX or Eclipse temperature table beside it
@@ -410,12 +436,6 @@ its results. The chart draws the chosen **Result** (by default the bottomhole pr
 standard run) against the **X axis** parameter, one curve per combination of the values checked for the
 other parameters. X starts on the liquid rate when it is swept, the next swept parameter draws all its
 values (the family of curves) and the others hold their first value. Failed cases (−1e10 in a VFP table,
-The engine moves a pig and does not write its position either, so the position shown is an **estimate**: from the launcher,
-at `tempo`, the pig goes at the velocity of the mixture (the gas and liquid superficial velocities of the profiles,
-interpolated in time) to the receiver. The view says so, with the longest time between two profiles during the trip:
-it is as good as the profiles are frequent. In a shutdown with a 4.9 km trip, against the position inside the engine,
-profiles 1,000 s apart gave an error of 100 m on average and 260 m at most; 6,000 s apart, kilometres. With a gap (`folgaArea`)
-the pig goes slower than shown. Rules in `core/pigs.py`.
 `falha` in `sucessoAP.dat`) leave a gap and are counted above the chart. **Data** lists every case with its
 parameters and results, with CSV export. Rules in `core/parametric.py`.
 
@@ -505,7 +525,8 @@ Rules in `core/library.py`.
 
 **Hydrate** keeps hydrate envelopes the same way: the saved curves, a name and the table temperature (°C) ×
 pressure (kgf/cm²), with the envelope drawn on the right (pressure against temperature). They are not
-applied to models: Results › pT profiles draws one over a run's profiles.
+applied to models: Results › pT profiles draws one over a run's profiles, and the hydrate subcooling of Trends and
+Profiles is worked out from it.
 
 ## Tools and Preferences
 

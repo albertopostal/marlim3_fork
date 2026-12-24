@@ -26,6 +26,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton  # noqa: E4
 from marlim3_ui.app import preferences as pref  # noqa: E402
 from marlim3_ui.app.context import AppContext, install  # noqa: E402
 from marlim3_ui.core import results_service as rs  # noqa: E402
+from marlim3_ui.core.calculated import MARK, Calculator  # noqa: E402
 from marlim3_ui.core.i18n import tr  # noqa: E402
 from marlim3_ui.core.jobs import Job  # noqa: E402
 from marlim3_ui.ui import theme  # noqa: E402
@@ -286,13 +287,13 @@ def test_trend_files_stay_in_memory_by_their_size_not_their_number(window, tmp_p
     reads = []
     monkeypatch.setattr(rp.dat, "read_trend", lambda f, read=rp.dat.read_trend: (reads.append(f), read(f))[1])
     window.show_page("results")
-    trends = window.results.ws.trends
+    trends, plain = window.results.ws.trends, Calculator()
     for _click in range(2):
-        assert len(trends._datasets(positions)) == 40
+        assert len(trends._datasets(positions, plain)) == 40
     assert len(reads) == 40
-    monkeypatch.setattr(rp, "TREND_MEMORY", 5 * rp.trend_bytes(trends._datasets(positions[:1])[0]))
+    monkeypatch.setattr(rp, "TREND_MEMORY", 5 * rp.trend_bytes(trends._datasets(positions[:1], plain)[0]))
     trends.loaded.clear()
-    trends._datasets(positions)
+    trends._datasets(positions, plain)
     assert len(trends.loaded) == 5  # the ones used last
 
 
@@ -374,7 +375,7 @@ def test_moving_the_instant_replaces_the_curves_data_and_keeps_the_chart(window,
     qtbot.waitUntil(lambda: len(view.times) == 3 and bool(view.plot.named_curves()), timeout=5000)
     variables = view.boxes["production"].variables
     for i in range(variables.count()):
-        variables.item(i).setSelected(True)
+        variables.item(i).setSelected(not variables.item(i).text().startswith(MARK))  # no calculated variable
     qtbot.waitUntil(lambda: len(view.plot.named_curves()) == 2, timeout=5000)
     curves, axes, generation = view.plot.named_curves(), list(view.plot._axes), view.plot.generation
     assert len(axes) == 1  # bar on the left, °C on the right

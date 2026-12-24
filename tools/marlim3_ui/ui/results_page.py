@@ -11,6 +11,7 @@ from collections import OrderedDict
 import os
 import threading
 from collections.abc import Callable
+from functools import partial
 from typing import Any, NamedTuple
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from ..core import flow_patterns as fp
 from ..core import results as results_mod
 from ..core import results_service as rs
 from ..core import unit_system as us
+from ..core.calculated import MARK, Calculator
 from ..core.case_model import ModelStore, shown_patterns
 from ..core.i18n import tr
 from . import icons, tasks
@@ -36,6 +38,8 @@ from .charts import KeptCurves, MultiAxisPlot, series_style
 from .plotting import save_image_dialog
 from .run_controller import export_tplppl
 from ..app.services import FILE, RESULTS, TOOL, services
+from .calculated import CalculatedOptions, fill_hydrates, refresh_calculator
+from .calculated import notes as calculated_notes
 from .components.search_field import SearchField
 from .table_tools import TableTools
 from .components.icon_label import IconLabel
@@ -351,6 +355,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         self.svc = services()
         self.results = rs.ResultSet()
         self.store = rs.ProfileStore()  # Perfis, Perfis pT and 3D: each profile file read once, kept until it changes
+        self.calculator_problem = ""  # why the user's calculations or the hydrate curve were not read
         self.models = ModelStore()  # the model of each case: what its flow pattern numbers mean
         self._auto_added: set[str] = set()
         self.defaulted_for: tuple = ()  # the cases the view was last chosen for (``_default_view``)
@@ -642,6 +647,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
     def update_views(self) -> None:
         """The view shown reads the cases again; one never shown is built when there are cases to show."""
         key = self.current_view()
+        refresh_calculator(self)
         view = view_of(self, key) if self.views.currentWidget() is self.tabs else built_view(self, key)
         if view is not None and hasattr(view, "reload"):
             view.reload()
@@ -1189,12 +1195,15 @@ class _ChartTab(Retranslatable, QWidget):
 
         Labels sit beside their fields (below them when the pane is too narrow), so the pane stays short.
         """
+        self.calculated = CalculatedOptions(partial(written_names, self))
+        self.calculated.changed.connect(self.page.update_views)
         form = _form()
         for key, field in (*rows, ("results.display", self.display)):
             label = QLabel(tr(key), objectName="muted")
             label.setBuddy(field)
             self.option_labels.append((label, key))
             form.addRow(label, field)
+        form.addRow(self.calculated)
         self.options.addLayout(form)
         self.options.addWidget(self.markers)
         self.options.addStretch(1)
@@ -1313,6 +1322,13 @@ class _ChartTab(Retranslatable, QWidget):
 
 
 DISPLAYS = ("same", "stacked")
+
+
+def written_names(view: _ChartTab) -> list[str]:
+    """The variables of the results open that the engine wrote, for a calculation to use."""
+    lists = [box.variables for box in view.boxes.values()]
+    names = [lw.item(i).text() for lw in lists for i in range(lw.count())]
+    return [n for n in dict.fromkeys(names) if not n.startswith(MARK)]
 
 
 def _variables_list() -> QListWidget:
@@ -1500,6 +1516,7 @@ class TrendsView(_ChartTab):
         return own + [v for v in self.chosen[line].get("*", []) if v not in own]
 
     def reload(self) -> None:
+        fill_hydrates(self.calculated.hydrate)
         cases = self.page.results.selected()
         req = self.next_load()
         self.status.setText(tr("results.loading") if cases else tr("results.noneSelected"))
@@ -1535,17 +1552,17 @@ class TrendsView(_ChartTab):
 
         tasks.run(work, done, lambda e: self.status.setText(str(e)), owner=self)
 
-    def _datasets(self, positions: list[rs.TrendPosition]) -> list[dat.Dataset]:
+    def _datasets(self, positions: list[rs.TrendPosition], calculator: Calculator) -> list[dat.Dataset]:
         out = []
         for p in positions:
             partner = dat.split_trend_partner(p.file)
-            key = (str(p.file), rs.file_stamp(p.file), rs.file_stamp(partner) if partner else None)
+            key = (str(p.file), rs.file_stamp(p.file), rs.file_stamp(partner) if partner else None, calculator)
             with self._loaded_lock:  # read on workers: two draws may overlap
                 ds = self.loaded.get(key)
                 if ds is not None:
                     self.loaded.move_to_end(key)  # least recently used goes first
             if ds is None:
-                ds = dat.read_trend(p.file)
+                ds = calculator.trend(dat.read_trend(p.file))
                 with self._loaded_lock:
                     self.loaded[key] = ds
                     used = sum(map(trend_bytes, self.loaded.values()))
@@ -1559,6 +1576,7 @@ class TrendsView(_ChartTab):
         groups = []
         missing: list[str] = []
         comparing = False
+        calculator = self.page.store.calculator
         for line in LINES:  # both lines load, so their variable lists fill; only chosen variables are drawn
             per_case = self.positions.get(line, [])
             first = next((p for p in per_case if p), [])
@@ -1581,7 +1599,7 @@ class TrendsView(_ChartTab):
             return
 
         def work():
-            return [(line, p, self._datasets(matches), matches) for line, p, matches in groups]
+            return [(line, p, self._datasets(matches, calculator), matches) for line, p, matches in groups]
 
         def done(loaded) -> None:
             if req != self._request or not alive(self):
@@ -1624,6 +1642,7 @@ class TrendsView(_ChartTab):
                 self._mark_positions(line)
         self.reset_plots(x_name or "Tempo")
         n = 0
+        calculated: list[tuple[str, list[float]]] = []
         patterns: list[fp.Shown] = []
         for line, pos, dss, matches in loaded:
             wanted = self.variables_at(line, _position_key(pos))
@@ -1650,8 +1669,10 @@ class TrendsView(_ChartTab):
                     ys = [r[yi] for r in ds.rows]
                     style = self.curve_style(n, match.case, k, comparing)  # past six series: dashes, then markers
                     plot.add_curve(xs, ys, ds.columns[yi].unit, self.curve_name(line, parts), style.color,
-                                   dashed="dash" if dashed else style.dash, symbol=self.symbol() or style.symbol)
+                                   dashed="dash" if dashed else style.dash, symbol=self.symbol() or style.symbol,
+                                   hint=dat.variable_name(ds.columns[yi]))
                     n += 1
+                    calculated.append((var, ys))
                     if fp.is_pattern_column(var):
                         patterns.append(shown_patterns(self.page.case_name(match.case),
                                                        self.page.models.peek(match.case), ds, yi, match.length or 0.0))
@@ -1662,7 +1683,7 @@ class TrendsView(_ChartTab):
         first = first or next((dss[0] for _l, _p, dss, _m in loaded if dss), None)
         note = _job_note(Path(first.file).parent) if first else ""
         self.details.set_dataset(first, note)
-        notes = [] if n else [tr("results.nothingToPlot")]
+        notes = calculated_notes(self.page, calculated) if n else [tr("results.nothingToPlot")]
         if n and self._missing:
             notes.append(tr("results.trend.unmatched", names="; ".join(self._missing[:6])))
         notes += unread_notes(rs.Unread.of(ds) for _l, _p, dss, _m in loaded for ds in dss)
@@ -1723,7 +1744,8 @@ HeldRanges = dict[int, tuple[MultiAxisPlot, dict[str, tuple[float, float]]]]
 
 
 def hold_range(held: HeldRanges, plot: MultiAxisPlot, unit: str, span: tuple[float, float] | None) -> None:
-    """Widen the range held for ``unit`` in ``plot`` to take in ``span`` (a variable over the whole run)."""
+    """Widen the range held in ``plot`` for ``unit``, or for the key of its axis (``MultiAxisPlot.axis_key``), to take
+    in ``span`` (a variable over the whole run)."""
     if span is None:
         return
     ranges = held.setdefault(id(plot), (plot, {}))[1]
@@ -1819,6 +1841,7 @@ class ProfilesView(_ChartTab):
         self.follow.moved()
 
     def reload(self) -> None:
+        fill_hydrates(self.calculated.hydrate)
         cases = self.page.results.selected()
         req = self.next_load()
         store = self.page.store
@@ -1877,7 +1900,8 @@ class ProfilesView(_ChartTab):
 
     def _render(self, loaded, wanted_time, wanted, comparing) -> None:
         notes = []
-        curves: list[tuple[Any, ...]] = []  # chart, xs, ys, unit, name, colour, dash, marker
+        curves: list[tuple[Any, ...]] = []  # chart, xs, ys, unit, name, colour, dash, marker, what it measures
+        calculated: list[tuple[str, list[float]]] = []
         patterns: list[fp.Shown] = []
         held: HeldRanges = {}
         for line, case, t, ds, ranges in loaded:
@@ -1910,22 +1934,23 @@ class ProfilesView(_ChartTab):
                 xs = [r[xi] for r in ds.rows]
                 ys = [r[yi] for r in ds.rows]
                 style = self.curve_style(len(curves), case, k, comparing)  # past six series: dashes, then markers
-                unit = ds.columns[yi].unit
+                unit, hint = ds.columns[yi].unit, dat.variable_name(ds.columns[yi])
                 curves.append((plot, xs, ys, unit, self.curve_name(line, parts), style.color,
-                               "dash" if dashed else style.dash, self.symbol() or style.symbol))
-                hold_range(held, plot, unit, ranges.get(var))
+                               "dash" if dashed else style.dash, self.symbol() or style.symbol, hint))
+                calculated.append((var, ys))
+                hold_range(held, plot, MultiAxisPlot.axis_key(unit, hint), ranges.get(var))
                 if fp.is_pattern_column(var):
                     patterns.append(shown_patterns(self.page.case_name(case), self.page.models.peek(case), ds, yi))
         legend = fp.legend(patterns)
         layout = (self.stacked(), tuple(self.enabled_lines()), tr("results.lengthAxis"),
-                  tuple((id(c[0]), MultiAxisPlot.axis_key(c[3], c[4]), *c[5:]) for c in curves),
+                  tuple((id(c[0]), MultiAxisPlot.axis_key(c[3], c[8]), *c[5:8]) for c in curves),
                   held_key(held), legend)
         if self.kept.same(layout):  # only the instant moved: the curves take its data
             self.kept.update([(xs, ys, name) for _p, xs, ys, _u, name, *_look in curves])
         else:
             self.reset_plots(tr("results.lengthAxis"), "m")
-            drawn = [(plot, plot.add_curve(xs, ys, unit, name, color, dashed=dash, symbol=symbol))
-                     for plot, xs, ys, unit, name, color, dash, symbol in curves]
+            drawn = [(plot, plot.add_curve(xs, ys, unit, name, color, dashed=dash, symbol=symbol, hint=hint))
+                     for plot, xs, ys, unit, name, color, dash, symbol, hint in curves]
             self.plot.set_patterns(legend)  # the engine writes them for the production line only
             self.finish_plots()
             for plot, units in held.values():
@@ -1936,6 +1961,7 @@ class ProfilesView(_ChartTab):
         self.details.set_dataset(first, note)
         if not notes and not curves:
             notes = [tr("results.nothingToPlot")]
+        notes += calculated_notes(self.page, calculated)
         notes += unread_notes(profiles_unread(self.indexes, wanted))
         self.status.setText("; ".join(notes))
 
