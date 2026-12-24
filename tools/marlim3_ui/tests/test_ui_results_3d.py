@@ -426,9 +426,9 @@ def test_a_large_window_is_exported_with_no_more_pixels_than_the_graphics_card_h
     asked = []
     draw = canvas.kept.drawer.image
 
-    def drawn(camera, width, height, shift, dot):
+    def drawn(camera, width, height, shift, dot, gas):
         asked.append(width * height)
-        return draw(camera, width, height, shift, dot)
+        return draw(camera, width, height, shift, dot, gas)
 
     monkeypatch.setattr(canvas.kept.drawer, "image", drawn)
     canvas.export()
@@ -463,7 +463,7 @@ def test_the_options_leave_things_out_and_are_remembered(shown, tmp_path, window
     from marlim3_ui.ui.results_3d import FlowSceneView
 
     again = FlowSceneView(window.results.folders)
-    assert [again.parts[k].isChecked() for k in again.parts] == [True, False, False, False, True]
+    assert [again.parts[k].isChecked() for k in again.parts] == [True, False, False, True, False, True]
     assert (again.canvas.shown, again.canvas.with_labels, again.canvas.moving) == (Shown(True, False, False), False, True)
 
 

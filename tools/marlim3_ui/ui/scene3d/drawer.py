@@ -13,6 +13,7 @@ from PySide6.QtGui import QImage
 
 from ...app import preferences as pref
 from ...app.preferences import Preferences
+from ...core import fittings as ft
 from ...core import flow_scene as fs
 from ..design.flow import FlowColors, SceneColors
 from .camera import Camera
@@ -39,9 +40,12 @@ class Drawer(Protocol):
 
     def set_stations(self, found: fs.Stations) -> None: ...
 
+    def set_work(self, work: ft.Work) -> None: ...
+
     def set_shown(self, shown: Shown) -> None: ...
 
-    def image(self, camera: Camera, width: int, height: int, shift: float, dot: float = 1.0) -> QImage: ...
+    def image(self, camera: Camera, width: int, height: int, shift: float, dot: float = 1.0,
+              gas: float = 0.0) -> QImage: ...
 
     def release(self) -> None: ...
 

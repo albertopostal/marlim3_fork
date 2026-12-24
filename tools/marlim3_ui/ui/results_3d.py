@@ -6,6 +6,9 @@ are read as in the legend of the charts (``core.flow_patterns``). A real line is
 diameter, so two sliders set the scales of the drawing: how many times larger than its length the diameter is drawn,
 and how many times taller than its width the line is. The picture says both.
 
+The equipment of the model is on the line, in the colour of what it does at the instant, and the gas goes down the
+annulus and through the gas-lift valves that are open (``core.fittings``).
+
 The scenery and the speed of the flow are illustrative: the results are the patterns, the liquid holdup that shapes
 them and the numbers of the labels. The time slider, and its button that plays the simulation, only show recorded
 instants.
@@ -13,17 +16,22 @@ instants.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 
 import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractItemView, QCheckBox, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton,
+    QSizePolicy, QVBoxLayout, QWidget,
+)
 
 from ..app import preferences as pref
 from ..app.services import services
 from ..core import dat
+from ..core import fittings as ft
 from ..core import flow_patterns as fp
 from ..core import flow_scene as fs
 from ..core import lithology
@@ -32,23 +40,26 @@ from ..core import unit_system as us
 from ..core.case_model import CaseModel, ModelStore, read_model, shown_patterns
 from ..core.i18n import tr
 from . import icons, tasks
-from .design.flow import scene_colors
+from .design.flow import SceneColors, scene_colors
 from .live import Retranslatable, UnitAware
 from .pattern_legend import PatternLegendBar
 from .plotting import report
 from .results_page import ResultsWorkspace, SliderFollow, profile_picks, show_instants
-from .results_parts import unread_notes
+from .results_parts import dot, unread_notes
 from .scene3d import drawer
-from .scene3d.canvas import Scene, SceneCanvas
+from .scene3d.canvas import CLOSE_UP, Scene, SceneCanvas
+from .scene3d.fittings import anchors, colour, positions
 from .scene3d.controls import RatioSlider, TimeBar
-from .scene3d.labels import ABOVE, RIGHT, Label
+from .scene3d.labels import ABOVE, LEFT, RIGHT, Label
 from .scene3d.scenery import Shown, build
 from .theme import tokens
 from .widgets import ElidingComboBox, FlowLayout, Panel, PaneSplitter, alive, remember_panes
 
-LINE = "production"  # the engine writes the flow pattern of this line only
+LINE, SERVICE = "production", "service"  # the engine writes the flow pattern of the first only
 SAMPLED = 60  # instants of a run read to know what they have in common
 PACE = 0.5  # slug units a second, at the fastest instant of the run
+GAS_PACE = 1.6  # and marks of the gas in the annulus
+TOGETHER = 1.0  # s: the two lines at instants farther apart than this are said to be
 #: the buttons that go to a part of the line: how much of it is seen, in radii of the pipe, and from what height
 VIEWS = {"well": (20.0, 2.0), "line": (22.0, 16.0), "riser": (26.0, -2.0)}
 #: the labels that get their place first
@@ -64,6 +75,9 @@ class Found:
     model: CaseModel
     layout: fs.Layout
     run: fs.Run
+    service: rs.ProfileSet  # the profiles of the gas line; without instants when there are none
+    fittings: tuple[ft.Fitting, ...] = ()
+    fastest: float = 0.0  # the highest speed of the gas in the annulus over the run
 
 
 def read_case(store: rs.ProfileStore, models: ModelStore, case: rs.CaseFolder) -> Found | None:
@@ -72,15 +86,21 @@ def read_case(store: rs.ProfileStore, models: ModelStore, case: rs.CaseFolder) -
     if not profiles.times:
         return None
     model = models.get(case)
-    flows, layout = [], None
+    flows, layout, doc = [], None, read_model(model.path)
     for t in profiles.times[::max(1, len(profiles.times) // SAMPLED)]:
         ds = store.get(case, profiles.where[t], t)
         if layout is None:
-            layout = fs.layout_for(read_model(model.path), ds)
+            layout = fs.layout_for(doc, ds)
         flow = fs.flow_of(ds, model.criteria, t)
         if flow is not None:
             flows.append(flow)
-    return Found(case, profiles, model, layout, fs.run_of(flows)) if layout is not None and flows else None
+    if layout is None or not flows:
+        return None
+    service = store.profiles(case, SERVICE) if layout.annulus else rs.ProfileSet()
+    gases = [ft.gas_of(store.get(case, service.where[t], t), t)
+             for t in service.times[::max(1, len(service.times) // SAMPLED)]]
+    fastest = max((gas.fastest(layout) for gas in gases if gas is not None), default=0.0)
+    return Found(case, profiles, model, layout, fs.run_of(flows), service, ft.find(doc, layout), fastest)
 
 
 # ---------------------------------------------------------------- texts
@@ -101,9 +121,60 @@ def shown_value(flow: fs.Flow, key: str, s: float) -> str:
     return us.measure(value, flow.units[key], key, 2 if key in ("gas", "liquid") else 1) if value is not None else ""
 
 
-def place_labels(drawing: fs.Drawing, flow: fs.Flow, unit: bool = True) -> tuple[Label, ...]:
+def fitting_name(fitting: ft.Fitting) -> str:
+    """``fitting``, with its position where the model has several like it."""
+    name = tr(f"results.scene.kit.{fitting.key}{'.' + fitting.role if fitting.role else ''}")
+    return name if fitting.asked is None else f"{name} {us.measure(fitting.asked, 'm', 'length', 0)}"
+
+
+def state_text(state: ft.State, value: bool = True) -> str:
+    """What it does, in words; ``value``: with the number of its schedule, or the gas through it."""
+    word = ""
+    if state.word:
+        word = tr(f"results.scene.state.{state.word}", value=f"{100 * (state.opening or 0.0):.3g}")
+    numbers = []
+    if value and state.value is not None and state.word != ft.OFF:
+        numbers = [us.measure(state.value, state.unit, "gas" if state.unit == "Sm3/d" else "", 1)]
+    if value and state.passing is not None and state.passing_unit:
+        numbers = [us.measure(state.passing, state.passing_unit, "gas", 0 if "3/" in state.passing_unit else 3)]
+    return " · ".join(text for text in (word, *numbers) if text)
+
+
+def pressures_text(state: ft.State) -> str:
+    """What opens or closes a gas-lift valve."""
+    if state.annulus is None or state.tubing is None:
+        return ""
+    annulus, tubing = (us.measure(p, state.pressure_unit, "pressure", 1) for p in (state.annulus, state.tubing))
+    return tr("results.scene.pressures", annulus=annulus, tubing=tubing)
+
+
+#: the equipment that is a place of the line with its own label
+_MARKED = {"master1": fs.HEAD, "chokeSup": fs.CHOKE}
+
+
+def fitting_labels(drawing: fs.Drawing, work: ft.Work, colors: SceneColors) -> tuple[Label, ...]:
+    """What each piece of equipment does, beside it: the gas-lift valves first."""
+    out, marks = [], {mark.kind for mark in drawing.layout.marks}
+    past = 2.2 * float(drawing.radius.max())
+    placed = [(fitting, state, at) for (fitting, state), at in zip(work.fittings, anchors(drawing, work))]
+    for fitting, state, at in sorted(placed, key=lambda item: item[0].kind != ft.GAS_LIFT):
+        if at is None or not state.word or _MARKED.get(fitting.key) in marks:
+            continue
+        layout = drawing.layout
+        upright = fitting.beside or (layout.well is not None and layout.well[0] <= (fitting.s or 0.0) <= layout.well[1])
+        reach = 1.6 * past if fitting.kind == ft.GAS_LIFT else past
+        out.append(Label(at, fitting_name(fitting), state_text(state, value=False), "",
+                         LEFT if fitting.beside else RIGHT if upright else ABOVE, reach, reach,
+                         colour(fitting, state, colors)))
+    return tuple(out)
+
+
+def place_labels(drawing: fs.Drawing, flow: fs.Flow, unit: bool = True, work: ft.Work | None = None,
+                 colors: SceneColors | None = None) -> tuple[Label, ...]:
     """The places of the line with their pressure and temperature, the most important first. ``unit``: the
-    production unit is drawn, and they go over it."""
+    production unit is drawn, and they go over it. ``work``: the equipment, when it is drawn."""
+    does = {_MARKED[f.key]: colour(f, state, colors) for f, state in work.fittings if f.key in _MARKED and state.word
+            } if work is not None and colors is not None else {}
     layout, out = drawing.layout, []
     past = 2.2 * float(drawing.radius.max())  # the casing
     for mark in sorted(layout.marks, key=lambda m: PRIORITY.index(m.kind)):
@@ -112,8 +183,8 @@ def place_labels(drawing: fs.Drawing, flow: fs.Flow, unit: bool = True) -> tuple
         in_well = layout.well is not None and layout.well[0] <= mark.s <= layout.well[1] and mark.kind != fs.HEAD
         out.append(Label(drawing.at(mark.s), name, shown_value(flow, "pressure", mark.s),
                          shown_value(flow, "temperature", mark.s), RIGHT if in_well else ABOVE, drawing.over(mark, unit),
-                         past))
-    return tuple(out)
+                         past, does.get(mark.kind, "")))
+    return (*out, *(fitting_labels(drawing, work, colors) if work is not None and colors is not None else ()))
 
 
 def rock_name(rock: str) -> str:
@@ -147,6 +218,40 @@ def readout(flow: fs.Flow, s: float, layout: fs.Layout | None = None) -> list[st
     return lines
 
 
+def annulus_readout(gas: ft.Gas | None, layout: fs.Layout, s: float) -> list[str]:
+    """What the results say of the annulus around the measured length ``s``."""
+    at = ft.service_at(layout, s)
+    if gas is None or at is None:
+        return []
+    rate = gas.rate_at(at)
+    known = [shown_value(gas.flow, "pressure", at)] + ([us.measure(
+        rate, gas.rate_unit, "gas", 0 if "3/" in gas.rate_unit else 3)] if rate is not None and gas.rate_unit else [])
+    text = " · ".join(part for part in known if part)
+    return [tr("results.scene.inAnnulus", value=text)] if text else []
+
+
+def fitting_readout(drawing: fs.Drawing, work: ft.Work, s: float) -> list[str]:
+    """The equipment at the measured length ``s``, as large as it is drawn."""
+    here, out = float(np.interp(s, drawing.s, drawing.along)), []
+    for (fitting, state), at in zip(work.fittings, positions(drawing, work)):
+        if at is None:
+            continue
+        away = abs(float(np.interp(at, drawing.s, drawing.along)) - here)
+        if away <= 2.0 * float(np.interp(at, drawing.s, drawing.radius)):
+            out.append(": ".join(text for text in (fitting_name(fitting), state_text(state)) if text))
+            out += [text for text in (pressures_text(state),) if text]
+    return out
+
+
+def describe(view: FlowSceneView, s: float) -> list[str]:
+    """What is under the pointer, at the measured length ``s``."""
+    if view.flow is None or view.found is None or view.canvas.scene is None:
+        return []
+    layout, work = view.found.layout, view.canvas.work if view.canvas.shown.equipment else ft.Work()
+    return [*readout(view.flow, s, layout), *annulus_readout(view.gas, layout, s),
+            *fitting_readout(view.canvas.scene.drawing, work, s)]
+
+
 def part_of(layout: fs.Layout, view: str) -> tuple[float, float] | None:
     """The part of the line a view (``VIEWS``) goes to, if there is one."""
     return {"well": layout.well, "line": layout.lying, "riser": layout.riser}[view]
@@ -163,6 +268,58 @@ class Message(QLabel):
         self.setVisible(bool(text))
 
 
+class FittingList(Retranslatable, QListWidget):
+    """The equipment of the model and what each piece does at the instant; as tall as it needs, up to a limit."""
+
+    ROWS = 9  # shown at once
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.title = QLabel(objectName="muted")
+        self.title.setBuddy(self)
+        self.retranslate()
+
+    def show_work(self, work: ft.Work) -> None:
+        """Every piece of equipment and what it does; nothing when there is none."""
+        rows, colors = [], scene_colors(tokens().name)
+        for fitting, state in work.fittings:
+            text = ": ".join(part for part in (fitting_name(fitting), state_text(state)) if part)
+            tip = [tr(f"results.scene.kit.{fitting.key}{'.' + fitting.role if fitting.role else ''}.tip")]
+            tip += [pressures_text(state)] if state.annulus is not None else []
+            tip += [tr("results.scene.notDrawn")] if fitting.s is None else []
+            rows.append((colour(fitting, state, colors), text, "\n".join([text, *tip])))  # the row may be cut short
+        self.fill(rows)
+        for w in (self, self.title):
+            w.setVisible(bool(rows))
+
+    def retranslate(self) -> None:
+        self.title.setText(tr("results.scene.fittings"))
+        self.title.setToolTip(tr("results.scene.fittings.tip"))
+        self.setAccessibleName(tr("results.scene.fittings"))
+
+    def fill(self, rows: Sequence[tuple[str, str, str]]) -> None:
+        """A row for each (colour, text, tooltip); the rows stay the same ones while the simulation plays."""
+        while self.count() > len(rows):
+            self.takeItem(self.count() - 1)
+        while self.count() < len(rows):
+            self.addItem(QListWidgetItem())
+        for i, (color, text, tip) in enumerate(rows):
+            item = self.item(i)
+            if item.data(Qt.ItemDataRole.UserRole) != color:
+                item.setData(Qt.ItemDataRole.UserRole, color)
+                item.setIcon(dot(color))
+            if item.text() != text:
+                item.setText(text)
+            if item.toolTip() != tip:
+                item.setToolTip(tip)
+        tall = self.sizeHintForRow(0) if rows else 0
+        self.setFixedHeight(min(len(rows), self.ROWS) * tall + 2 * self.frameWidth() + 2)
+
+
 class FlowSceneView(UnitAware, Retranslatable, QWidget):
     def __init__(self, page: ResultsWorkspace):
         super().__init__()
@@ -170,6 +327,7 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         self._request = self._load = 0
         self.found: Found | None = None
         self.flow: fs.Flow | None = None  # at the instant shown
+        self.gas: ft.Gas | None = None  # and the gas line, at its own nearest instant
         prefs = services().prefs
         self.status = Message(self, objectName="muted")
         self.status.setWordWrap(True)
@@ -177,8 +335,7 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         self.follow = SliderFollow(self.draw)
         self.time.moved.connect(self.follow.moved)
         self.canvas = SceneCanvas()
-        self.canvas.describe = lambda s: readout(
-            self.flow, s, self.found.layout if self.found is not None else None) if self.flow is not None else []
+        self.canvas.describe = lambda s: describe(self, s)
         self.canvas.playPressed.connect(self.time.toggle)
         self.canvas.drawerChosen.connect(self._drawer_chosen)
         self.canvas.menuFilled.connect(self._fill_menu)
@@ -226,8 +383,8 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
             button.clicked.connect(partial(self.go, view))
             row.addWidget(button)
         self.parts = {key: QCheckBox() for key in (
-            pref.RESULTS_3D_UNIT, pref.RESULTS_3D_WATER, pref.RESULTS_3D_FORMATION, pref.RESULTS_3D_LABELS,
-            pref.RESULTS_3D_MOVEMENT)}
+            pref.RESULTS_3D_UNIT, pref.RESULTS_3D_WATER, pref.RESULTS_3D_FORMATION, pref.RESULTS_3D_EQUIPMENT,
+            pref.RESULTS_3D_LABELS, pref.RESULTS_3D_MOVEMENT)}
         for key, part in self.parts.items():
             part.setChecked(prefs.get(key))
             part.toggled.connect(self._parts_changed)
@@ -239,6 +396,9 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
             self.rocks.addItem("", rock)
         self.rocks.currentIndexChanged.connect(lambda _i: self.rebuild())
         self.rock_label.setBuddy(self.rocks)
+        self.fittings = FittingList()
+        self.fittings.itemClicked.connect(self._go_to_fitting)
+        self.fittings.itemActivated.connect(self._go_to_fitting)
         self.simple = QCheckBox()
         self.simple.setChecked(prefs.get(pref.RESULTS_3D_DRAWING) == drawer.SIMPLE)
         self.simple.clicked.connect(self._simple_clicked)
@@ -251,7 +411,7 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         case_row.addWidget(self.case_label)
         case_row.addWidget(self.cases, 1)
         lay.addLayout(case_row)
-        for group in ((self.thickness,), (self.ratio,), (self.view_label, views),
+        for group in ((self.thickness,), (self.ratio,), (self.view_label, views), (self.fittings.title, self.fittings),
                       (self.parts_label, *self.parts.values(), self.simple, self.simple_note),
                       (self.rock_label, self.rocks, self.rock_note), (self.hint,)):
             column = QVBoxLayout()
@@ -360,11 +520,13 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         req, wanted = self._request, self.time.time
         if self.found is None or wanted is None or self.canvas.scene is None:
             self.follow.drawing(req, reading=False)
-            self.flow = None
+            self.flow = self.gas = None
+            self.fittings.show_work(ft.Work())
             return
         if self.page.tabs.currentWidget() is self:
             self.page.timeline.canvas.set_cursor(wanted)
-        picks = profile_picks({LINE: [(self.found.case, self.found.profiles)]}, wanted)
+        picks = profile_picks({LINE: [(self.found.case, self.found.profiles)],
+                               SERVICE: [(self.found.case, self.found.service)]}, wanted)
         show_instants(self, req, picks, self._show, notice=False)  # a line that comes and goes would move the picture
 
     def _show(self, datasets: list[dat.Dataset]) -> None:
@@ -376,16 +538,23 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         if flow is None:  # an instant without cells: the picture stays as it was
             self.status.setText(tr("results.nothingToPlot"))
             return
+        service_time = found.service.nearest(self.time.time or 0.0) if len(datasets) > 1 else None
         self.flow = flow
-        self.canvas.set_flow(fs.stations(scene.drawing, flow, found.run.holdup),
-                             place_labels(scene.drawing, flow, self.canvas.shown.unit),
-                             PACE * fs.movement(flow, found.run))
+        self.gas = ft.gas_of(datasets[1], service_time) if service_time is not None else None
+        work = ft.work(scene.drawing, found.fittings, flow, self.gas, found.fastest)
+        self.canvas.set_flow(fs.stations(scene.drawing, flow, found.run.holdup), self._labels(work),
+                             PACE * fs.movement(flow, found.run), work, GAS_PACE * work.pace)
+        self.fittings.show_work(self.canvas.work)
         column = ds.column_index(fp.is_pattern_column)
         shown = [shown_patterns(self.page.case_name(found.case), found.model, ds, column)] if column >= 0 else []
         self._set_legend(fp.legend(shown))
         self.canvas.caption = self._caption()
         missing = [] if flow.patterns is not None else [tr("results.scene.noPattern")]
-        unread = [note + "." for note in unread_notes(found.profiles.unread)]
+        if found.layout.annulus and not found.service.times:
+            missing.append(tr("results.scene.noService"))
+        elif found.layout.annulus and self.gas is not None and self.gas.speeds is None:
+            missing.append(tr("results.scene.noGasRate"))
+        unread = [note + "." for note in unread_notes([*found.profiles.unread, *found.service.unread])]
         self.status.setText(" ".join(missing + ([] if found.layout.from_model else [tr("results.scene.noModel")])
                                      + unread))
 
@@ -396,6 +565,8 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
     def _caption(self) -> str:
         parts = [self.cases.currentText()] if self.cases.count() > 1 else []
         parts += [f"t = {self.time.time:.1f} s"] if len(self.time.times) > 1 else []
+        if self.gas is not None and self.time.time is not None and abs(self.gas.flow.time - self.time.time) > TOGETHER:
+            parts.append(tr("results.scene.annulusTime", time=f"{self.gas.flow.time:.1f}"))
         return " · ".join([*parts, tr("results.scene.caption", ratio=ratio_text(self.ratio.value),
                                       thickness=thickness_text(self.thickness.value))])
 
@@ -411,11 +582,25 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         middle = int(np.argmin(np.abs(scene.drawing.s - (part[0] + part[1]) / 2)))
         self.canvas.look(scene.close_up(middle, *VIEWS[view]))
 
+    def _go_to_fitting(self, item: QListWidgetItem) -> None:
+        scene, row = self.canvas.scene, self.fittings.row(item)
+        if scene is None or not 0 <= row < len(self.canvas.work.fittings):
+            return
+        s = positions(scene.drawing, self.canvas.work)[row] or self.canvas.work.fittings[row][0].s
+        if s is not None:
+            self.canvas.look(scene.close_up(int(np.argmin(np.abs(scene.drawing.s - s))), CLOSE_UP, 4.0))
+
+    def _labels(self, work: ft.Work) -> tuple[Label, ...]:
+        assert self.canvas.scene is not None and self.flow is not None
+        shown = self.canvas.shown
+        return place_labels(self.canvas.scene.drawing, self.flow, shown.unit, work if shown.equipment else None,
+                            scene_colors(tokens().name))
+
     def _parts_changed(self) -> None:
         for key, part in self.parts.items():
             services().prefs.set(key, part.isChecked())
-        unit, water, formation, labels, moving = (part.isChecked() for part in self.parts.values())
-        self.canvas.show_parts(Shown(unit, water, formation), labels, moving)
+        unit, water, formation, equipment, labels, moving = (part.isChecked() for part in self.parts.values())
+        self.canvas.show_parts(Shown(unit, water, formation, equipment), labels, moving)
         self.apply_units()  # the labels go over the production unit, or right over the line
 
     def _simple_clicked(self, on: bool) -> None:
@@ -460,7 +645,8 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
     def apply_units(self) -> None:
         self._name_rocks()
         if self.flow is not None and self.canvas.scene is not None:
-            self.canvas.labels = place_labels(self.canvas.scene.drawing, self.flow, self.canvas.shown.unit)
+            self.canvas.labels = self._labels(self.canvas.work)
+            self.fittings.show_work(self.canvas.work)
             self.canvas.redraw()
 
     def retranslate(self) -> None:
@@ -472,7 +658,7 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         self.parts_label.setText(tr("results.scene.parts"))
         for view, button in self.view_buttons.items():
             button.setText(tr(f"results.scene.view.{view}"))
-        names = ("unit", "water", "formation", "labels", "movement", "simple")
+        names = ("unit", "water", "formation", "equipment", "labels", "movement", "simple")
         for box, key in zip((*self.parts.values(), self.simple), names):
             box.setText(tr(f"results.scene.{key}"))
             box.setToolTip(tr(f"results.scene.{key}.tip"))

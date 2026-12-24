@@ -72,6 +72,7 @@ class Annulus:
     end: float
     inner: float | None  # m: the outer diameter of the tubing; None: the model does not say
     outer: float  # m: the inner diameter of the casing
+    service: tuple[float, float]  # the measured lengths of the service line at ``start`` and at ``end``
 
 
 @dataclass(frozen=True)
@@ -234,7 +235,11 @@ def from_model(doc: Any) -> Layout | None:
     return _finished(layout, line, doc)
 
 
-def _beside_the_tubing(layout: Layout, service: Line, head: summary.Wellhead) -> list[tuple[float, float, Segment]]:
+#: a duct of the service line in the well, and the stretch of the production line and of its own that it goes along
+_Beside = tuple[float, float, tuple[float, float], Segment]
+
+
+def _beside_the_tubing(layout: Layout, service: Line, head: summary.Wellhead) -> list[_Beside]:
     """The ducts of the service line in the well, each with the stretch of the production line it goes along: the
     annulus goes down from the wellhead, beside the tubing. What is out of the well is left out."""
     inside = head.well(service.total_length)
@@ -246,29 +251,30 @@ def _beside_the_tubing(layout: Layout, service: Line, head: summary.Wellhead) ->
         a, b = (max(s, inside[0]) - inside[0] for s in (seg.s_start, seg.s_end))  # below the wellhead
         start, end = (s0 + a, min(s0 + b, s1)) if layout.top_first else (max(s1 - b, s0), s1 - a)
         if end - start > 1e-6 * layout.length:
-            out.append((start, end, seg))
+            at = [inside[0] + (s - s0 if layout.top_first else s1 - s) for s in (start, end)]
+            out.append((start, end, (at[0], at[1]), seg))
     return sorted(out, key=lambda found: found[0])
 
 
-def _annulus(beside: list[tuple[float, float, Segment]]) -> tuple[Annulus, ...]:
+def _annulus(beside: list[_Beside]) -> tuple[Annulus, ...]:
     out = []
-    for start, end, seg in beside:
+    for start, end, along, seg in beside:
         bore, outer = seg.inner_diameter, seg.outer_diameter
         if outer is not None and bore is not None and outer > bore:
-            out.append(Annulus(start, end, bore, outer))
+            out.append(Annulus(start, end, bore, outer, along))
         elif bore is not None:  # a section given by its bore only
-            out.append(Annulus(start, end, None, bore))
+            out.append(Annulus(start, end, None, bore, along))
     return tuple(out)
 
 
 def _beds(doc: dict[str, Any], line: Line, layout: Layout,
-          beside: list[tuple[float, float, Segment]]) -> tuple[lithology.Bed, ...]:
+          beside: list[_Beside]) -> tuple[lithology.Bed, ...]:
     """The formations around the ducts of the well: of the tubing or, where there is one, of the annulus."""
     known = lithology.formations(doc)
     well = layout.well or (0.0, 0.0)
     ducts = [(max(seg.s_start, well[0]), min(seg.s_end, well[1]), seg) for seg in line.segments]
     found = []
-    for start, end, seg in [*ducts, *beside]:
+    for start, end, seg in [*ducts, *((a, b, seg) for a, b, _along, seg in beside)]:
         key = seg.config.get("idFormacao")
         if end > start and finite(key) and key in known:
             heights = [_height(layout, s) for s in (start, end)]

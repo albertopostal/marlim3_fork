@@ -64,6 +64,19 @@ class SceneColors:
     modules: tuple[str, ...] = ("#e9e6da", "#d9a441", "#8f9aa3", "#c9672f")
     frame: str = "#e8b923"
     mooring: str = "#1d232c"
+    # the equipment: a valve is green, red or, partly open, the orange of the Marlim 3 logo
+    open: str = "#00d455"
+    closed: str = "#ff1f3d"
+    partial: str = "#faa200"
+    lift: str = "#1fb0e6"  # the gas of the gas lift, an open gas-lift valve and what is running: the logo's blue
+    lift_edge: str = "#0d1f2e"
+    lift_shut: str = "#4a5361"  # a closed gas-lift valve
+    port: str = "#f2fbff"
+    annulus: str = "#c9d2d4"  # where it is drawn wider, for a gas-lift valve to fit in
+    steel: str = "#a3b2bf"
+    off: str = "#59626e"  # what is stopped
+    unknown: str = "#98a0ab"
+    heat: str = "#e2502b"
 
 
 SCENE: dict[str, SceneColors] = {

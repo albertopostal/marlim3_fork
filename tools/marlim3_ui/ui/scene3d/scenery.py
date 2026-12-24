@@ -47,6 +47,7 @@ class Shown:
     unit: bool = True  # the production unit, with its moorings
     water: bool = True
     formation: bool = True  # the block of ground
+    equipment: bool = True
 
 
 @dataclass(frozen=True)

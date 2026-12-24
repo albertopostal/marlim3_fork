@@ -201,7 +201,7 @@ def gas_lifted(**over):
 
 def test_the_annulus_is_drawn_in_the_well_only_and_only_with_the_gas_line():
     line = layout_of(gas_lifted())
-    assert line.annulus == (fs.Annulus(200, 1000, 0.14, 0.22),) and line.well == (0, 1000)
+    assert line.annulus == (fs.Annulus(200, 1000, 0.14, 0.22, (3300, 2500)),) and line.well == (0, 1000)
     assert line.x == layout_of(offshore()).x  # nothing of the gas line on the sea bed
     drawn = fs.draw(line)
     inside, inner, outer = drawn.around()

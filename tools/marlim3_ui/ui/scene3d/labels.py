@@ -1,8 +1,9 @@
 """The labels over the picture of the 3D view, drawn with QPainter at the size of the window's text.
 
 A label names a place of the line and gives its pressure, in bold, and its temperature, on a dark plate beside it,
-with a dot on the place itself. Plates never cover one another: each takes the first free side of its place, in the
-order the labels are given, and one that finds none leaves only its dot.
+with a dot on the place itself; a piece of equipment says what it does, with a dot of its colour. Plates never cover
+one another: each takes the first free side of its place, in the order the labels are given, and one that finds none
+leaves only its dot.
 """
 
 from __future__ import annotations
@@ -25,10 +26,12 @@ APART = 5.0  # pixels kept free between two plates
 MARGIN = 6.0  # between a plate and the edge of the picture
 WIDEST = 24  # characters of a name
 DOT = 3.5
+SWATCH = 13.0  # the room of a coloured dot before the text of a plate
 OPACITY, OVER = 225, 248  # of a plate, up to 255, and of one that goes over others
 
-ABOVE, RIGHT = "above", "right"
-_SIDES = {ABOVE: ("above", "right", "left", "below"), RIGHT: ("right", "left", "above", "below")}
+ABOVE, RIGHT, LEFT = "above", "right", "left"
+_SIDES = {ABOVE: ("above", "right", "left", "below"), RIGHT: ("right", "left", "above", "below"),
+          LEFT: ("left", "below", "above", "right")}
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,7 @@ class Label:
     side: str = ABOVE  # where it goes when it can
     reach: float = 0.0  # how far from the place it goes there, in the scene: past what is drawn on that side
     near: float = 0.0  # and on the other sides
+    color: str = ""  # of its dot: what a piece of equipment does
 
 
 @dataclass(frozen=True)
@@ -104,7 +108,7 @@ def place(labels: Sequence[Label], camera: Camera, width: int, height: int, font
         if depth <= 0 or not (0 <= x <= width and 0 <= y <= height):
             continue
         anchor = QPointF(float(x), float(y))
-        wide = _width(_parts(label, fonts)) + 2 * PAD_X
+        wide = _width(_parts(label, fonts)) + 2 * PAD_X + (SWATCH if label.color else 0.0)
         pixel = camera.pixel(height) * float(depth)
         plate = next((rect for rect in _candidates(label, anchor, wide, line, pixel, room) if room.contains(rect)
                       and not any(rect.adjusted(-APART, -APART, APART, APART).intersects(u) for u in used)), None)
@@ -124,9 +128,9 @@ def _plate(p: QPainter, rect: QRectF, colors: SceneColors, opacity: int = OPACIT
     p.drawRoundedRect(rect, RADIUS, RADIUS)
 
 
-def _dot(p: QPainter, at: QPointF, colors: SceneColors, size: float = DOT) -> None:
+def _dot(p: QPainter, at: QPointF, colors: SceneColors, size: float = DOT, color: str = "") -> None:
     p.setPen(QPen(QColor(colors.label), 1.5))
-    p.setBrush(QColor(colors.label_text))
+    p.setBrush(QColor(color or colors.label_text))
     p.drawEllipse(at, size, size)
 
 
@@ -139,12 +143,16 @@ def paint(p: QPainter, placed: Sequence[Placed], colors: SceneColors, fonts: Fon
             for color, wide in ((colors.label, 3.0), (colors.label_text, 1.2)):
                 p.setPen(QPen(QColor(color), wide))
                 p.drawLine(item.anchor, near)
-        _dot(p, item.anchor, colors)
+        if not item.label.color:
+            _dot(p, item.anchor, colors)
     for item in placed:
         if item.plate is None:
             continue
         _plate(p, item.plate, colors)
         x = item.plate.left() + PAD_X
+        if item.label.color:  # on the plate, for the equipment itself to be seen
+            _dot(p, QPointF(x + DOT, item.plate.center().y()), colors, DOT + 0.5, item.label.color)
+            x += SWATCH
         p.setPen(QColor(colors.label_text))
         for text, font in _parts(item.label, fonts):
             p.setFont(font)
