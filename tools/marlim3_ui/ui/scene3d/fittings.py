@@ -10,6 +10,8 @@ eye and is painted in the order it comes (a shine under 0 says so):
   across the port and no gas. An orifice and a Venturi have no plug: they are only a passage through a small block on
   the wall of the tubing, straight or with a throat, in the same colours, with a bar across it when no gas passes.
 
+* ``pigs``: each pig on its way, a body with two cups that fills the pipe and points to where it goes.
+
 The other valves are two cones that meet, as on a flow diagram: green when open, red when closed and the orange of
 Marlim 3 in between. Everything is a few radii of the pipe large, whatever its true size, and never less than some
 pixels in what faces the eye.
@@ -25,6 +27,7 @@ import numpy as np
 
 from ...core import fittings as ft
 from ...core import flow_scene as fs
+from ...core.pigs import MOVING
 from ..design.flow import SceneColors
 from .scenery import VERTEX, beam, rgb
 
@@ -48,6 +51,8 @@ def colour(fitting: ft.Fitting, state: ft.State, colors: SceneColors) -> str:
     """The colour that tells what ``fitting`` does: in the picture, in its label and in the list."""
     if fitting.kind == ft.GAS_LIFT:
         return _lift_colour(state, colors)
+    if fitting.kind == ft.TRAVELLER:
+        return colors.pig if state.word == MOVING else colors.off
     return {ft.OPEN: colors.open, ft.PARTIAL: colors.partial, ft.CLOSED: colors.closed, ft.ON: colors.lift,
             ft.OFF: colors.off, ft.UNKNOWN: colors.unknown}.get(state.word, colors.steel)
 
@@ -170,7 +175,7 @@ def solids(drawing: fs.Drawing, work: ft.Work, colors: SceneColors, flow_colors:
     liquid, gas = flow_colors
     out: list[np.ndarray] = []
     for (fitting, state), at in zip(work.fittings, positions(drawing, work)):
-        if fitting.s is None or fitting.kind == ft.GAS_LIFT:
+        if fitting.s is None or fitting.kind in (ft.GAS_LIFT, ft.TRAVELLER):
             continue
         place, color = _Place.of(drawing, fitting.s if at is None else at), colour(fitting, state, colors)
         if fitting.beside:
@@ -356,6 +361,24 @@ def gas_lift(drawing: fs.Drawing, work: ft.Work, shift: float, eye: np.ndarray, 
         else:
             out += _passage(sheet, size, wall, min(max(0.6 * (casing - wall), 0.5), 0.8), state,
                             fitting.raw.get("tipoValvula") == ft.VENTURI, down, shift, colors)
+    return np.concatenate(out) if out else _NONE
+
+
+def pigs(drawing: fs.Drawing, work: ft.Work, eye: np.ndarray, pixel: float, colors: SceneColors) -> np.ndarray:
+    """The pigs on their way: a nose, a body and two cups that lean back on the wall of the pipe."""
+    out: list[np.ndarray] = []
+    for fitting, state in work.fittings:
+        if fitting.kind != ft.TRAVELLER or state.word != MOVING or fitting.s is None:
+            continue
+        place = _Place.of(drawing, fitting.s)
+        size = max(place.radius, LEAST * pixel * float(np.linalg.norm(eye - place.at)))
+        sheet, way = _Sheet.of(place.at, place.way, eye), 1.0 if fitting.raw.get("ahead", True) else -1.0
+        for grow, color in ((0.13, colors.lift_edge), (0.0, colors.pig)):
+            shapes = [[(-0.42 - grow, -1.5 - grow), (0.42 + grow, -1.5 - grow), (0.42 + grow, 1.3), (0.0, 1.95 + 1.5 * grow),
+                       (-0.42 - grow, 1.3)]]
+            shapes += [[(-0.95 - grow, at - 0.38 - grow), (0.95 + grow, at - 0.38 - grow), (0.95 + grow, at),
+                        (0.42, at + 0.42 + grow), (-0.42, at + 0.42 + grow), (-0.95 - grow, at)] for at in (-0.95, 0.55)]
+            out += [sheet.fill([(u, way * v) for u, v in shape], color, size) for shape in shapes]
     return np.concatenate(out) if out else _NONE
 
 

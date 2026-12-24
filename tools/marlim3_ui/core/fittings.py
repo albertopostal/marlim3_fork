@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 #: what a piece of equipment is, for the drawing
 GAS_LIFT, VALVE, PUMP, SOURCE, INFLOW, HEATER, SEPARATOR, PIG, SUPPLY = (
     "gaslift", "valve", "pump", "source", "inflow", "heater", "separator", "pig", "supply")
+TRAVELLER = "traveller"  # a pig on its way (``core.pigs``); ``PIG`` is the trap it leaves from or gets to
 _KINDS = {"fonteGasLift": GAS_LIFT, "valvula": VALVE, "master1": VALVE, "master2": VALVE, "chokeSup": VALVE,
           "chokeInj": VALVE, "bcs": PUMP, "multibcs": PUMP, "bombaVolumetrica": PUMP, "deltaPressao": PUMP,
           "fonteGas": SOURCE, "fonteLiquido": SOURCE, "fonteMassa": SOURCE, "fontePressao": SOURCE,

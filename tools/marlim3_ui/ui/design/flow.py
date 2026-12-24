@@ -77,6 +77,7 @@ class SceneColors:
     off: str = "#59626e"  # what is stopped
     unknown: str = "#98a0ab"
     heat: str = "#e2502b"
+    pig: str = "#ff3fb4"  # one that travels: no fluid, valve or rock has this colour
 
 
 SCENE: dict[str, SceneColors] = {

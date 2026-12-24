@@ -399,6 +399,7 @@ velocity, and it can be left out. The scene is drawn with OpenGL 3.3, off the sc
 closed while it used it, or with **Simple drawing** (*Desenho simples*), it is drawn in plain shapes. Rules in
 `core/flow_scene.py` and `core/fittings.py`; the drawing is in `ui/scene3d/`.
 
+| **Pig**: a pink body with two cups, that points to where it goes | Where it is, while it travels. Its label and the list give the length (≈); before the launch and after the arrival only the list has it. |
 **Parametric analysis** shows the cases of a parametric-analysis run and is where such a case opens. A VFP run
 (`tipoAP` 1, any `vfp` format) is read from `tabelaGenericaAP.dat` (the swept parameters and the bottomhole
 pressure of every case, kgf/cm² absolute) and, when the IMEX or Eclipse temperature table beside it
@@ -409,6 +410,12 @@ its results. The chart draws the chosen **Result** (by default the bottomhole pr
 standard run) against the **X axis** parameter, one curve per combination of the values checked for the
 other parameters. X starts on the liquid rate when it is swept, the next swept parameter draws all its
 values (the family of curves) and the others hold their first value. Failed cases (−1e10 in a VFP table,
+The engine moves a pig and does not write its position either, so the position shown is an **estimate**: from the launcher,
+at `tempo`, the pig goes at the velocity of the mixture (the gas and liquid superficial velocities of the profiles,
+interpolated in time) to the receiver. The view says so, with the longest time between two profiles during the trip:
+it is as good as the profiles are frequent. In a shutdown with a 4.9 km trip, against the position inside the engine,
+profiles 1,000 s apart gave an error of 100 m on average and 260 m at most; 6,000 s apart, kilometres. With a gap (`folgaArea`)
+the pig goes slower than shown. Rules in `core/pigs.py`.
 `falha` in `sucessoAP.dat`) leave a gap and are counted above the chart. **Data** lists every case with its
 parameters and results, with CSV export. Rules in `core/parametric.py`.
 

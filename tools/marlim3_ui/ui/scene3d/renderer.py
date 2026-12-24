@@ -337,7 +337,9 @@ class Renderer:
             self.fitted = True
         radius = float(self.drawing.radius.max())
         self._load("marks", fittings.gas_marks(self.drawing, self.work.gas, gas, camera.eye, pixel, scene))
-        self._load("gaslift", fittings.gas_lift(self.drawing, self.work, gas, camera.eye, pixel, scene)
+        self._load("gaslift", np.concatenate((
+            fittings.gas_lift(self.drawing, self.work, gas, camera.eye, pixel, scene),
+            fittings.pigs(self.drawing, self.work, camera.eye, pixel, scene)))
                    if self.shown.equipment else np.empty((0, VERTEX), np.float32))
         self.gl.glDepthMask(False)  # flat: each over the one before
         self._set("fittings", uForward=1.6 * float(self.drawing.around()[2].max()),
