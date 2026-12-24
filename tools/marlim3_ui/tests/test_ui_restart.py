@@ -213,6 +213,19 @@ def test_a_state_that_does_not_fit_cannot_be_chosen(kw, key, well, qtbot):
     assert not d.ok.isEnabled() and d.said.text().startswith(tr(key).split("{")[0])
 
 
+def test_a_model_that_changed_after_its_run_says_so(well, qtbot):
+    import hashlib
+
+    from marlim3_ui.core.results import MANIFEST_FILE
+
+    manifest = well.parent / "well" / MANIFEST_FILE
+    manifest.write_text(json.dumps({"input": str(well), "inputHash": hashlib.sha256(well.read_bytes()).hexdigest()}))
+    assert dialog(well, qtbot).said.text() == ""
+    well.write_text(well.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    d = dialog(well, qtbot)
+    assert d.said.text() == tr("continue.changed") and d.ok.isEnabled()  # told, not refused
+
+
 def test_without_a_state_it_says_where_one_comes_from(well, qtbot):
     d = dialog(well, qtbot, well.parent / "none")
     assert not d.ok.isEnabled() and d.said.text() == tr("continue.none")

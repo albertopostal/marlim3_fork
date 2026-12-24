@@ -233,6 +233,7 @@
   "continue.browse": "Another state file…",
   "continue.browse.tip": "Choose a .snp file in another folder",
   "continue.cells": "The state has {state} cells and the model {model}: it is of another geometry, or of another division into cells.",
+  "continue.changed": "The model changed after the run that saved these states: it goes on from the state of before, with the values of now.",
   "continue.changes": "The clock of the new model starts at zero, and its values over time are moved to match. Still to change: {names}.",
   "continue.constant": "The clock of the new model starts at zero. Nothing changes over time after this state.",
   "continue.duration": "Simulate for another",

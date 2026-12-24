@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget,
 )
 
-from ..core import restart, templates, translation
+from ..core import case_model, restart, templates, translation
 from ..core import unit_system as us
 from ..core.i18n import tr
 from .components.icon_label import IconLabel
@@ -27,13 +27,15 @@ TIME = ("s", "tempo")
 
 class ContinueDialog(QDialog):
     """``model``: the one at ``path``, with Portuguese keys; ``english``: the file has English ones. ``folder``: the
-    results of its last run."""
+    results of its last run. ``edited``: ``model`` has changes that the file does not."""
 
     def __init__(self, path: Path, model: dict[str, Any], folder: Path | None, english: bool = False,
-                 parent: QWidget | None = None):
+                 parent: QWidget | None = None, edited: bool = False):
         super().__init__(parent)
         self.path, self.model, self.english = path, model, english
         self.created: Path | None = None
+        self.folder = folder
+        self.changed = edited or (folder is not None and case_model.load(folder, path).changed)
         self.state: restart.State | None = None
         self._own_name = False
         self.setWindowTitle(tr("continue.title"))
@@ -112,6 +114,8 @@ class ContinueDialog(QDialog):
         self.ok.setEnabled(not why)
         if why:
             self.said.set_message("warning" if not file else "error", why)
+        elif self.changed and Path(file).parent == self.folder:
+            self.said.set_message("info", tr("continue.changed"))
         else:
             self.said.clear()
         if self.state is not None and not self._own_name:

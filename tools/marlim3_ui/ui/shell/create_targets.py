@@ -51,7 +51,7 @@ class CreateTargets(_Window):
         model = model_of(tab.docs)
         if model is not None:
             self._continue(tab.path, model, tab.runs.result_folder() or tab.runs.destination(),
-                           tab.docs.language == "en")
+                           tab.docs.language == "en", tab.is_dirty_now())
 
     def continue_case(self, path: Path, folder: Path) -> None:
         """The same for the model at ``path``, whose results are in ``folder``."""
@@ -66,8 +66,9 @@ class CreateTargets(_Window):
         else:
             self._continue(path, model, folder, detect_language(json.loads(data)) == "en")
 
-    def _continue(self, path: Path, model: dict[str, Any], folder: Path | None, english: bool) -> None:
-        dialog = ContinueDialog(path, model, folder, english, self)
+    def _continue(self, path: Path, model: dict[str, Any], folder: Path | None, english: bool,
+                  edited: bool = False) -> None:
+        dialog = ContinueDialog(path, model, folder, english, self, edited)
         if dialog.exec() and dialog.created is not None:
             self.open_path(dialog.created)
         dialog.deleteLater()

@@ -233,6 +233,7 @@
   "continue.browse": "Outro arquivo de estado…",
   "continue.browse.tip": "Escolher um arquivo .snp de outra pasta",
   "continue.cells": "O estado tem {state} células e o modelo, {model}: ele é de outra geometria ou de outra divisão em células.",
+  "continue.changed": "O modelo mudou depois da simulação que salvou estes estados: ele continua do estado de antes, com os valores de agora.",
   "continue.changes": "O relógio do novo modelo começa em zero, e os valores ao longo do tempo foram adiantados para isso. Ainda mudam: {names}.",
   "continue.constant": "O relógio do novo modelo começa em zero. Nada mais muda ao longo do tempo depois deste estado.",
   "continue.duration": "Simular por mais",
