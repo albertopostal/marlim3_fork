@@ -354,7 +354,7 @@ of `perfilProducao`), the pipe is hatched, in the tint of its holdup. The legend
 - **Rock of the formation** (*Rocha da formação*) starts with *Automatic*: each formation of the well is a layer at its
   depth, drawn as the rock (sandstone, carbonate, salt or shale) whose usual thermal conductivity and density are the
   nearest to its `condutividade` and `massaEspecifica` (rules in `core/lithology.py`); sandstone where the model gives
-  none. The tip of the list says the properties read. Any of the four rocks can be chosen instead, for the whole
+  none. Under the list are the properties read. Any of the four rocks can be chosen instead, for the whole
   ground.
 - **Save image** (*Salvar imagem*) writes the view with its labels and legend, in twice the size of the screen.
 

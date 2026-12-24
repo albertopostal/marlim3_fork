@@ -128,7 +128,7 @@ def rock_note(layout: fs.Layout) -> str:
         known = ([us.measure(k, "W/(m.K)", "conductivity", 2)] if k is not None else []) + (
             [us.measure(rho, "kg/m3", "density", 0)] if rho is not None else [])
         lines.append(" · ".join([rock_name(bed.rock), *known]))
-    return "\n".join([tr("results.scene.rock.tip"), *(lines or [tr("results.scene.rock.none")])])
+    return "\n".join(dict.fromkeys(lines)) or tr("results.scene.rock.none")
 
 
 def readout(flow: fs.Flow, s: float, layout: fs.Layout | None = None) -> list[str]:
@@ -232,6 +232,8 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
             part.setChecked(prefs.get(key))
             part.toggled.connect(self._parts_changed)
         self.rock_label = QLabel(objectName="muted")
+        self.rock_note = Message(self, objectName="muted")  # why the automatic one is what it is
+        self.rock_note.setWordWrap(True)
         self.rocks = ElidingComboBox(self)  # stays for the next cases, as the ratios do
         for rock in ("", *lithology.ROCKS):
             self.rocks.addItem("", rock)
@@ -251,7 +253,7 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         lay.addLayout(case_row)
         for group in ((self.thickness,), (self.ratio,), (self.view_label, views),
                       (self.parts_label, *self.parts.values(), self.simple, self.simple_note),
-                      (self.rock_label, self.rocks), (self.hint,)):
+                      (self.rock_label, self.rocks, self.rock_note), (self.hint,)):
             column = QVBoxLayout()
             column.setSpacing(8)
             for w in group:
@@ -327,8 +329,9 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
                 "results.scene.rock.auto", rocks=", ".join(map(rock_name, taken))))
         self.rock_label.setText(tr("results.scene.rock"))
         self.rocks.setAccessibleName(tr("results.scene.rock"))
-        for w in (self.rock_label, self.rocks):
-            w.setToolTip(rock_note(layout))
+        self.rock_label.setToolTip(tr("results.scene.rock.tip"))
+        self.rock_note.setToolTip(tr("results.scene.rock.tip"))
+        self.rock_note.setText(rock_note(layout) if self.found is not None and not self.rocks.currentData() else "")
 
     # ---- the scales
 

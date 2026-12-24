@@ -473,16 +473,18 @@ def test_the_rock_follows_the_model_until_another_is_chosen(shown, tmp_path, qtb
     view = shown(write_case(tmp_path / "a", doc), write_case(tmp_path / "b"))
     salt, shale = tr("results.scene.rock.salt"), tr("results.scene.rock.shale")
     assert view.rocks.itemText(0) == tr("results.scene.rock.auto", rocks=salt) and view.rocks.currentIndex() == 0
-    assert "4.8 W/(m.K) · 2160 kg/m3" in view.rocks.toolTip() and view.canvas.scene.stage.beds[0][0] == "salt"
+    assert view.rock_note.text() == f"{salt} · 4.8 W/(m.K) · 2160 kg/m3" and view.canvas.scene.stage.beds[0][0] == "salt"
     view.go("well")
     camera = view.canvas.camera
     view.rocks.setCurrentIndex(view.rocks.findText(shale))
     assert view.canvas.scene.stage.beds[0][0] == "shale" and view.canvas.camera == camera
+    assert view.rock_note.isHidden()  # the model says nothing of a rock chosen here
     view.cases.setCurrentIndex(1)  # a model without properties: the choice stays
-    qtbot.waitUntil(lambda: tr("results.scene.rock.none") in view.rocks.toolTip(), timeout=5000)
+    qtbot.waitUntil(lambda: view.found.case.path.name == "b", timeout=5000)
     assert view.rocks.currentText() == shale and view.canvas.scene.stage.beds[0][0] == "shale"
     view.rocks.setCurrentIndex(0)
     assert view.canvas.scene.stage.beds[0][0] == "sandstone"
+    assert view.rock_note.text() == tr("results.scene.rock.none")
 
 
 def test_the_simple_drawing_can_be_chosen_and_says_when_it_was_not(shown, tmp_path, qtbot, monkeypatch):
