@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <placement><policy>Smart</policy><center>yes</center></placement>
+  <theme>
+    <name>Onyx</name><titleLayout>L</titleLayout><keepBorder>yes</keepBorder>
+    <font place="ActiveWindow"><name>Inter</name><size>15</size><weight>Normal</weight></font>
+    <font place="InactiveWindow"><name>Inter</name><size>15</size><weight>Normal</weight></font>
+  </theme>
+</openbox_config>
