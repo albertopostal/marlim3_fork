@@ -400,6 +400,23 @@ from the one of Profiles). Over them, dashed: a **hydrate curve** from the libra
 converted to the profiles' units) and a **constant temperature line** at the temperature typed, named as you
 like (by default WAT in English, TCD in Portuguese). The choices are remembered.
 
+**Measured data…** (*Dados medidos…*, over the charts of Trends and Profiles) compares the simulation with the field:
+
+![Measured data on the trends](docs/screenshots/light-measured.png)
+
+- The window takes a table pasted from a spreadsheet, typed, or of a CSV file: tabs, semicolons or commas, decimals
+  with a dot or a comma, units in the header. The first column is the time or **dates** (with the one that is the
+  instant 0 of the simulation), or, in Profiles, the length from the start of the line. Each other column is a
+  measurement: its variable, unit and trend point are proposed from its title. A column of a profile may have an
+  instant; with none, it is compared at the one shown (a steady state).
+- The points go on the chart in the colour of the curve they are compared with, and a table under it gives, for each
+  case, the **mean error** (simulated less measured), the absolute, RMS, largest and relative errors, and how many
+  points were within what was simulated. The check box hides the points; a double click draws the curve they belong to.
+- They are kept beside the model, in `<model>.measured.json`, so every run of it is compared with them: change a
+  `correction` factor, run, and read the new errors. A model that goes on from a saved state uses the data of the
+  first one, on the clock of the whole simulation. With several cases checked, each is compared with all the data.
+  Rules in `core/measured.py`.
+
 **Calculated variables** are in the variable lists of Trends and Profiles, marked with **ƒ**: they are drawn, put in
 the data table and saved to CSV as the ones the engine wrote.
 
