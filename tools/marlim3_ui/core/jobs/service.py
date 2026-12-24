@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
 from ..i18n import tr
-from ..results import LOG_FILES, MANIFEST_FILE, TERMINAL, assess, manifest_template, output_base, read_tail
+from ..case_model import flow_patterns
+from ..results import FLOW_PATTERNS, LOG_FILES, MANIFEST_FILE, TERMINAL, assess, manifest_template, output_base, read_tail
 from ..settings import Engine, host_to_wsl, wsl_target
 from .common import IS_WINDOWS, RunError, _now, overlaps, path_key, write_json_atomic
 from .history import Job, _Tail
@@ -548,7 +549,7 @@ class JobService:
                 "dependencies": [{"pointer": d.pointer, "source": str(d.source), "digest": d.digest}
                                  for d in case.dependencies],
                 "schemaWarnings": case.schema_warnings,
-                "startedAt": job.startedAt, "state": "running",
+                "startedAt": job.startedAt, "state": "running", FLOW_PATTERNS: flow_patterns(case.text),
             })
             write_json_atomic(output / MANIFEST_FILE, manifest)
             with open(output / "stdout.log", "wb") as out_f, open(output / "stderr.log", "wb") as err_f:

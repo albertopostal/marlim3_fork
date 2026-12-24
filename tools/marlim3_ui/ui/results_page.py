@@ -25,9 +25,11 @@ from PySide6.QtWidgets import (
 from .live import Retranslatable, Themed, UnitAware
 from ..app import preferences as pref
 from ..core import dat
+from ..core import flow_patterns as fp
 from ..core import results as results_mod
 from ..core import results_service as rs
 from ..core import unit_system as us
+from ..core.case_model import ModelStore, shown_patterns
 from ..core.i18n import tr
 from . import icons, tasks
 from .charts import KeptCurves, MultiAxisPlot, series_style
@@ -266,8 +268,10 @@ def _default_variable(names: list[str]) -> list[str]:
 
 
 VIEW_KEYS = (("trends", "results.tab.trends"), ("profiles", "results.tab.profiles"), ("pt", "results.tab.pt"),
-             ("summary", "results.tab.summary"),
+             ("flow3d", "results.tab.flow3d"), ("summary", "results.tab.summary"),
              ("parametric", "results.tab.parametric"), ("parametric-profiles", "results.tab.parametricProfiles"))
+
+WITH_INSTANT = ("profiles", "pt", "flow3d")  # they show one instant, marked on the timeline
 
 
 class _View:
@@ -305,6 +309,10 @@ def _make_view(key: str, ws: ResultsWorkspace) -> QWidget:
         return ProfilesView(ws)
     if key == "summary":
         return SummaryResultsView(ws)
+    if key == "flow3d":
+        from .results_3d import FlowSceneView
+
+        return FlowSceneView(ws)
     from .results_parametric import ParametricView  # they build on _ChartTab, below
     from .results_parametric_profiles import ParametricProfilesView
     from .results_pt import PTProfilesView
@@ -326,6 +334,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
     trends = _View()  # Tendências
     profiles = _View()  # Perfis
     pt = _View()  # Perfis pT
+    flow3d = _View()  # 3D
     summary = _View()  # Resumo permanente
     parametric = _View()  # Análise paramétrica
     parametric_profiles = _View()  # Perfis paramétricos
@@ -338,7 +347,8 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         self.mode = "linked" if linked else "folders"
         self.svc = services()
         self.results = rs.ResultSet()
-        self.store = rs.ProfileStore()  # Perfis and Perfis pT: each profile file read once, kept until it changes
+        self.store = rs.ProfileStore()  # Perfis, Perfis pT and 3D: each profile file read once, kept until it changes
+        self.models = ModelStore()  # the model of each case: what its flow pattern numbers mean
         self._auto_added: set[str] = set()
         self.defaulted_for: tuple = ()  # the cases the view was last chosen for (``_default_view``)
         lay = QVBoxLayout(self)
@@ -454,7 +464,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         if self.link is not None:
             self.link.start()
 
-    # ---- the views (Tendências · Perfis · Perfis pT · Resumo · Análise paramétrica · Perfis paramétricos)
+    # ---- the views (Tendências · Perfis · Perfis pT · 3D · Resumo · Análise paramétrica · Perfis paramétricos)
 
     def show_view(self, key: str) -> None:
         if key in dict(VIEW_KEYS) and self.current_view() != key:
@@ -464,8 +474,8 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         return VIEW_KEYS[max(0, self.tabs.currentIndex())][0]
 
     def _view_changed(self, _i: int) -> None:
-        if self.current_view() not in ("profiles", "pt"):
-            self.timeline.canvas.set_cursor(None)  # the instant mark belongs to Perfis and Perfis pT
+        if self.current_view() not in WITH_INSTANT:
+            self.timeline.canvas.set_cursor(None)
         self.update_views()
         self.viewChanged.emit(self.current_view())
 
@@ -536,7 +546,9 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         current = self.cases_list.currentItem().data(Qt.ItemDataRole.UserRole) if self.cases_list.currentItem() else None
         self.cases_list.clear()
         names = rs.case_names(self.results.cases)
-        self.store.retain(c.key for c in self.results.cases)  # the profiles of cases no longer here are forgotten
+        kept = [c.key for c in self.results.cases]  # what was read of cases no longer here is forgotten
+        self.store.retain(kept)
+        self.models.retain(kept)
         for n, case in enumerate(self.results.cases):
             text = f"{names[rs.case_key(case)]}\n{case.path}\n{tr('results.files', count=len(case.files))}"
             item = QListWidgetItem(swatch(n), text)  # the case's colour on the charts when cases are compared
@@ -715,8 +727,9 @@ def workspace_panes(ws: ResultsWorkspace) -> list[PaneRef]:
     if isinstance(view, _ChartTab):
         out += [(view.stack, k) for k in view.stack.panes]
         side = view.panes if view.panes is not None else view.split
-        out += [(side, k) for k in side.panes]
-    return out
+        return out + [(side, k) for k in side.panes]
+    split = getattr(view, "split", None)  # 3D: the scene stays, its controls hide
+    return out + ([(split, k) for k in split.panes] if isinstance(split, PaneSplitter) else [])
 
 
 def _save_state(splitter: PaneSplitter, key: str) -> None:
@@ -1483,6 +1496,8 @@ class TrendsView(_ChartTab):
         self.status.setText(tr("results.loading") if cases else tr("results.noneSelected"))
 
         def work():
+            for c in cases:
+                self.page.models.get(c)
             return {line: [rs.trend_positions(c, line) for c in cases] for line in LINES}
 
         def done(per_line) -> None:
@@ -1600,6 +1615,7 @@ class TrendsView(_ChartTab):
                 self._mark_positions(line)
         self.reset_plots(x_name or "Tempo")
         n = 0
+        patterns: list[fp.Shown] = []
         for line, pos, dss, matches in loaded:
             wanted = self.variables_at(line, _position_key(pos))
             multiple = len(wanted) > 1
@@ -1627,6 +1643,10 @@ class TrendsView(_ChartTab):
                     plot.add_curve(xs, ys, ds.columns[yi].unit, self.curve_name(line, parts), style.color,
                                    dashed="dash" if dashed else style.dash, symbol=self.symbol() or style.symbol)
                     n += 1
+                    if fp.is_pattern_column(var):
+                        patterns.append(shown_patterns(self.page.case_name(match.case),
+                                                       self.page.models.peek(match.case), ds, yi, match.length or 0.0))
+        self.plot.set_patterns(fp.legend(patterns))  # the engine writes them for the production line only
         self.finish_plots()
         drawn = self.enabled_lines()
         first = next((dss[0] for line, _p, dss, _m in loaded if dss and line in drawn), None)
@@ -1706,16 +1726,19 @@ def held_key(held: HeldRanges) -> tuple[Any, ...]:
     return tuple((id(plot), tuple(sorted(ranges.items()))) for plot, ranges in held.values())
 
 
-def show_instants(view: Any, req: int, picks: list[Pick], show: Callable[[list[dat.Dataset]], None]) -> None:
+def show_instants(view: Any, req: int, picks: list[Pick], show: Callable[[list[dat.Dataset]], None],
+                  notice: bool = True) -> None:
     """The instants of ``picks`` to ``show`` (``view``: a profile chart, its drawing ``req``): at once when their
-    files are in memory (``rs.ProfileStore``), else read in a worker, the slider following (``SliderFollow``)."""
+    files are in memory (``rs.ProfileStore``), else read in a worker, the slider following (``SliderFollow``);
+    ``notice``: its status says so meanwhile."""
     store = view.page.store
     ready = [store.peek(p.case, p.file, p.time) for p in picks]
     if all(ds is not None for ds in ready):
         view.follow.drawing(req, reading=False)
         show(ready)
         return
-    view.status.setText(tr("results.loading"))
+    if notice:
+        view.status.setText(tr("results.loading"))
     view.follow.drawing(req, reading=True)
 
     def work():
@@ -1792,6 +1815,8 @@ class ProfilesView(_ChartTab):
         self.status.setText(tr("results.indexing") if cases else tr("results.noneSelected"))
 
         def work():  # every profile file of both lines, read once (again only when it changes)
+            for c in cases:
+                self.page.models.get(c)
             return {line: [(c, store.profiles(c, line)) for c in cases] for line in LINES}
 
         def done(per_line) -> None:
@@ -1843,6 +1868,7 @@ class ProfilesView(_ChartTab):
     def _render(self, loaded, wanted_time, wanted, comparing) -> None:
         notes = []
         curves: list[tuple[Any, ...]] = []  # chart, xs, ys, unit, name, colour, dash, marker
+        patterns: list[fp.Shown] = []
         held: HeldRanges = {}
         for line, case, t, ds, ranges in loaded:
             variables = wanted.get(line, [])
@@ -1878,15 +1904,19 @@ class ProfilesView(_ChartTab):
                 curves.append((plot, xs, ys, unit, self.curve_name(line, parts), style.color,
                                "dash" if dashed else style.dash, self.symbol() or style.symbol))
                 hold_range(held, plot, unit, ranges.get(var))
+                if fp.is_pattern_column(var):
+                    patterns.append(shown_patterns(self.page.case_name(case), self.page.models.peek(case), ds, yi))
+        legend = fp.legend(patterns)
         layout = (self.stacked(), tuple(self.enabled_lines()), tr("results.lengthAxis"),
                   tuple((id(c[0]), MultiAxisPlot.axis_key(c[3], c[4]), *c[5:]) for c in curves),
-                  held_key(held))
+                  held_key(held), legend)
         if self.kept.same(layout):  # only the instant moved: the curves take its data
             self.kept.update([(xs, ys, name) for _p, xs, ys, _u, name, *_look in curves])
         else:
             self.reset_plots(tr("results.lengthAxis"), "m")
             drawn = [(plot, plot.add_curve(xs, ys, unit, name, color, dashed=dash, symbol=symbol))
                      for plot, xs, ys, unit, name, color, dash, symbol in curves]
+            self.plot.set_patterns(legend)  # the engine writes them for the production line only
             self.finish_plots()
             for plot, units in held.values():
                 plot.fix_y(units)

@@ -25,7 +25,7 @@ engine's at the repository root. Run it from `tools/`, so `marlim3_ui` is import
 cd tools
 uv run --project marlim3_ui python -m marlim3_ui [a.mr3 b.mr3 ...] [--theme system|dark|light] [--lang pt-BR|en]
 uv run --project marlim3_ui python -m marlim3_ui --add-to-batch a.mr3 b.mr3
-uv run --project marlim3_ui python -m marlim3_ui --smoke-test   # start, show the window, print the start-up times, quit (checks a build)
+uv run --project marlim3_ui python -m marlim3_ui --smoke-test   # start, print the start-up times, draw a 3D view, quit (checks a build)
 ```
 
 Portable Windows and Linux builds are produced by CI (see *Builds* below): unzip and run, nothing is
@@ -281,13 +281,13 @@ by the files it left. WSL engines (Windows only) run through `run-wsl.sh`.
 
 Two tabs: **Current case** (*Caso atual*), the results of the model open in Models, and **Multiple
 results** (*Múltiplos resultados*), which takes folders and files to compare cases. Both show **Trends**,
-**Profiles**, **pT profiles** (*Perfis pT*), **Steady-state summary**, **Parametric analysis** (*Análise paramétrica*) and **Parametric
-profiles** (*Perfis paramétricos*) (views that do not fit beside the tabs fold into a menu at the end), with
-**Refresh** and **Refresh automatically** (on by default: a transient run's results appear while it writes
-them). Trends keeps different variables per position; Profiles has a time slider marked on the timeline and
-a fixed scale over the whole run. The chart follows the slider while it moves (dragged or held with an arrow
-key), and the curves only take each instant's data: the axes, the legend and any zoom stay. Profiles and pT
-profiles read each profile file once and keep its numbers in memory until the file changes (1,000 instants of
+**Profiles**, **pT profiles** (*Perfis pT*), **3D**, **Steady-state summary**, **Parametric analysis** (*Análise
+paramétrica*) and **Parametric profiles** (*Perfis paramétricos*) (views that do not fit beside the tabs fold into
+a menu at the end), with **Refresh** and **Refresh automatically** (on by default: a transient run's results appear
+while it writes them). Trends keeps different variables per position; Profiles has a time slider marked on the
+timeline and a fixed scale over the whole run. The chart follows the slider while it moves (dragged or held with an arrow
+key), and the curves only take each instant's data: the axes, the legend and any zoom stay. Profiles, pT profiles
+and 3D read each profile file once and keep its numbers in memory until the file changes (1,000 instants of
 100 cells and ten variables: about a second, 12 MB): moving the slider reads nothing, and going back to the
 view, **Refresh** and a run writing on read only the files that are new or changed. Past 256 MB of numbers
 (about 800 MB of files), the instants shown longest ago are read again when shown. Steady-state cases open on
@@ -297,12 +297,55 @@ name, then its label, then its length (within half a metre); a case without it i
 `nan` values are gaps, a line cut by a run still writing is left out, and a trend point at a fractional length (whose header and data the engine
 writes to two files, `TENDP-864.dat` and `TENDP-864.175.dat`) is read as one. Right-click a case for TPL/PPL output, written beside the input `.mr3`.
 
+A chart that draws the flow pattern (the engine's *Phase pattern indicator*, model key `arra`) has its legend
+underneath, in the images of the chart too: the criterion that gave the numbers as the title (**Barnea**,
+simplified or complete, for the drift model and every transient run; else the correlation of the ducts,
+**Gomez**, **TUFFP**…), then what each number means beside a drawing of the pattern. The same number means
+different things under different criteria, so cases and lines that mix them get one list per numbering, with
+the cases and the lengths it holds for. The criterion is the run's own, kept in its manifest; without that
+record the legend reads the model found, and says when it was changed after the run. For the correlations 0 to
+15 engine 3.10.3 writes 1 in every cell whatever the pattern: the legend says that it is not recorded. Rules
+in `core/flow_patterns.py`.
+
 **pT profiles** draws each line's pressure against its temperature (both at the cell centres, else both at
 the boundaries) at the instant of the time slider, as Profiles does, production and service on one chart
 (service dotted) or stacked. The pressure axis keeps a fixed scale over the whole run (on by default, apart
 from the one of Profiles). Over them, dashed: a **hydrate curve** from the library (Library › Hydrate,
 converted to the profiles' units) and a **constant temperature line** at the temperature typed, named as you
 like (by default WAT in English, TCD in Portuguese). The choices are remembered.
+
+![3D view of a subsea well, its flowline and its riser](docs/screenshots/dark-results-3d.png)
+
+*3D: the production line at an instant, with the flow pattern of each stretch drawn inside the pipe.*
+
+**3D** draws the production line through the ground and the sea, and inside it the flow pattern of each stretch as
+its shape: the long bubbles of a slug flow, small bubbles, gas over the liquid (stratified), a film of liquid on the
+wall (annular or churn), one colour where a single phase flows. The liquid holdup shapes them (the length of the long
+bubbles, the level of the liquid). Where the run did not record the pattern, or its profile does not have it (`arra`
+of `perfilProducao`), the pipe is hatched, in the tint of its holdup. The legend of the charts is under the picture.
+
+- Two sliders set the scales. **Diameter : length** (*Diâmetro : comprimento*) is how many times larger the diameter
+  is drawn than the lengths are: at 1×, the true proportion, a line kilometres long would be a hair. **X : Y** is how
+  many times taller the line is drawn than it is wide: 1:1 is its true shape. Both start with a ratio that suits the
+  line, and the button beside each goes back to it; a ratio chosen stays for the next cases. The picture says both.
+- **Overview**, **Well**, **Flowline** and **Riser** go there. Drag to turn, with the right button (or Shift) to
+  move; the wheel comes closer to the pointer; a double click on the pipe goes there, and off it back to everything.
+  With the keyboard: arrows, Shift and arrows, + and −, Home, Space (plays).
+- The labels give the pressure and the temperature at the ends of the line, at the wellhead, at the choke and at the
+  trend positions with a label; the pointer over the pipe reads the length, the pattern, the holdup, the pressure,
+  the temperature and the superficial velocities there. All in the units shown.
+- A transient run has a time slider and a button that plays it, at a chosen speed or the whole run in 20 seconds. Only
+  recorded instants are shown, nothing in between.
+- **Save image** (*Salvar imagem*) writes the view with its labels and legend, in twice the size of the screen.
+
+The scenery (the ground, its layers, the sea, the platform) and the movement of the flow are illustrative: the
+movement follows the direction of the flow and how fast an instant is beside the fastest one of the run, not the real
+velocity. Both can be left out. The line, its diameters, the well (up to `master1`, or the end of the ducts in the
+formation) and the sea (ducts with `ambienteExterno` 1) come from the model of the results; without the model, or
+when its line no longer has the length of the profile, the lengths and elevations of the profile give the line, and
+the view says so. It is drawn with OpenGL 3.3, off the screen; without it, after the program closed while it used it,
+or with **Simple drawing** (*Desenho simples*), the same scene is drawn in plain shapes. Rules in
+`core/flow_scene.py`; the drawing is in `ui/scene3d/`.
 
 **Parametric analysis** shows the cases of a parametric-analysis run and is where such a case opens. A VFP run
 (`tipoAP` 1, any `vfp` format) is read from `tabelaGenericaAP.dat` (the swept parameters and the bottomhole
@@ -500,9 +543,10 @@ in CI shows it from the log.
 | Package | Role |
 |---|---|
 | `app/` | Qt without widgets: the `AppContext` composition root, `TaskManager` (background work with progress, cancel and locks), `Workspace` (windows, open documents, recent files), typed `Preferences` with migrations, the command table, services (settings, jobs, batch, the runs that did not start) and page view-models. |
-| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis results, VFP and standard (`parametric.py`), jobs (queue, staging, WSL), the engine's log as a report (`run_log.py`), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), library profiles (`library.py`). |
+| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis results, VFP and standard (`parametric.py`), jobs (queue, staging, WSL), the engine's log as a report (`run_log.py`), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), library profiles (`library.py`), flow pattern numbers and their criteria (`flow_patterns.py`), the model behind a case of results (`case_model.py`), the line and its flow as the 3D view draws them (`flow_scene.py`). |
 | `ui/` | Widgets: main window, document tabs, panes (`PaneSplitter`), charts (`PlotView` and its toolbar), one module per page; language and theme changes travel as events (`Retranslatable`, `Themed`). No module keeps mutable state. |
 | `ui/shell/` | The window's frame: command bar, status bar, activity, palette, start page, activity bar, case tabs, and the `MainWindow` mixins. |
+| `ui/scene3d/` | The 3D view of Results: the camera, the scenery, the drawing with OpenGL and the simple one, the labels, the widget with the picture and its controls. |
 | `ui/design/`, `ui/components/` | The design system (tokens, chart palette) and reusable widgets; `python -m marlim3_ui.gallery` shows them. |
 | `resources/` | Equipment SVGs, interface icons (Lucide, ISC licence), app icon, WSL launcher, converter adapter, translations. |
 | `devtools/` | Developer tools (screenshots, mypy ratchet), not bundled. |
@@ -521,7 +565,8 @@ PYTHONPATH=.. uv run --with import-linter==2.17 lint-imports
 ```
 
 On Linux without a display Qt also needs `libegl1`, `libgl1`, `libxkbcommon0`, `libfontconfig1` and
-`libdbus-1-3`. Besides behaviour, the tests check theme contrast (WCAG AA), the chart palette for
+`libdbus-1-3`. The tests of the drawing with OpenGL are left out where there is none: `xvfb-run -a uv run pytest`
+(with `xvfb`, `xauth` and `libgl1-mesa-dri`) runs them too. Besides behaviour, the tests check theme contrast (WCAG AA), the chart palette for
 colour-vision deficiencies, accessible names and focus rings, the window at 1366×768 and 1280×720, that
 no `ui/` class has more than 25 methods and that no module keeps mutable state. `core/` and `app/` pass
 `mypy --strict`; `ui/` is checked with a ratchet that fails when its remaining errors grow. import-linter

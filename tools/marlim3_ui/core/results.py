@@ -17,6 +17,7 @@ from typing import Any
 from .dat import read_header
 
 MANIFEST_FILE = ".marlim3-manifest.json"
+FLOW_PATTERNS = "flowPatterns"  # in the manifest: what chose the flow patterns (``flow_patterns``)
 LOG_FILES = ("simulacao.log", "stdout.log", "stderr.log")
 EVENT_LOGS = ("LogEvento.dat", "EventosExternos.dat")  # the engine's event logs, offered with the .log files
 EVENT_LOG = "LogEvento.dat"
@@ -258,7 +259,7 @@ def derive_status(inspection: FolderInspection, active_state: str | None = None)
 def manifest_template(job: dict[str, Any]) -> dict[str, Any]:
     keys = ("version", "jobId", "input", "inputHash", "engine", "args", "cwd", "dependencies",
             "pathRewrites", "schemaWarnings", "startedAt", "finishedAt", "state", "exitCode",
-            "signal", "error", "outputs", "failedCases")
+            "signal", "error", "outputs", "failedCases", FLOW_PATTERNS)
     lists = {"args", "dependencies", "pathRewrites", "schemaWarnings", "outputs"}
     out: dict[str, Any] = {"format": 1}
     for k in keys:

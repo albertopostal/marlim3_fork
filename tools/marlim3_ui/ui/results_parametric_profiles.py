@@ -11,6 +11,8 @@ parameters held at their first value.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
@@ -21,8 +23,11 @@ from PySide6.QtWidgets import (
 from ..app import preferences as pref
 from ..app.services import services
 from ..core import dat
+from ..core import flow_patterns as fp
 from ..core import parametric as pm
+from ..core.case_model import shown_patterns
 from ..core.i18n import tr
+from ..core.results_service import CaseFolder
 from . import tasks
 from .live import UnitAware
 from .results_page import _ChartTab, _form
@@ -156,11 +161,23 @@ class ParametricProfilesView(UnitAware, _ChartTab):
             self._set_table(None)
             return
 
+        case = self.case()
+
+        def work() -> pm.ParametricTable:
+            if case is not None:
+                self.page.models.get(case)
+            return pm.read(path)
+
         def done(table: pm.ParametricTable) -> None:
             if req == self._load and alive(self):  # ``_load``: the counter of ``next_load``
                 self._set_table(table)
 
-        tasks.run(lambda: pm.read(path), done, lambda e: self.status.setText(str(e)), owner=self)
+        tasks.run(work, done, lambda e: self.status.setText(str(e)), owner=self)
+
+    def case(self) -> CaseFolder | None:
+        """The case whose study is shown."""
+        folder = Path(self.file.currentData() or "").parent
+        return next((c for c in self.page.results.selected() if c.path == folder), None)
 
     def _set_table(self, table: pm.ParametricTable | None) -> None:
         same = (table is not None and self.table is not None
@@ -342,6 +359,7 @@ class ParametricProfilesView(UnitAware, _ChartTab):
         files = [(i, table.profiles.get(i, {}).get(line, {}).get(instant)) for i in self.drawn[:MAX_CURVES]]
         values = [{table.rows[i][k] for i in self.drawn} for k in range(len(table.parameters))]
         varying = {k for k, v in enumerate(values) if len(v) > 1}  # the legend names only what differs
+        owner = self.case()
         failed = sum(table.failed)
         self.status.setText(" · ".join([tr("parametric.cases", count=table.cases, format=tr("parametric.standard"))]
                                        + ([tr("parametric.failed", count=failed)] if failed else [])))
@@ -354,10 +372,14 @@ class ParametricProfilesView(UnitAware, _ChartTab):
                 return  # an older answer never replaces the current choice
             self.reset_plots(tr("results.lengthAxis"), "m")
             unit = ""
+            patterns: list[fp.Shown] = []
             for n, i, ds in loaded:
                 xy = profile_xy(ds, column)
                 if xy is None:
                     continue
+                if owner is not None and fp.is_pattern_column(column):  # one model: the same criteria for every case
+                    yi = ds.column_index(lambda name: name == column)
+                    patterns.append(shown_patterns("", self.page.models.peek(owner), ds, yi))
                 unit = ds.columns[ds.column_index(lambda name: name == column)].unit
                 style = self.curve_style(n, None, 0, False)
                 label = " · ".join(x for x in (f"#{i}", pm.case_label(table, i, only=varying)) if x)
@@ -366,6 +388,7 @@ class ParametricProfilesView(UnitAware, _ChartTab):
             if column:
                 self.plot.getPlotItem().setLabel("left", dat.variable_name(dat.Column(column, unit, "")),
                                                  units=unit or None)
+            self.plot.set_patterns(fp.legend(patterns))
             self.finish_plots()
             self._show_details()
 

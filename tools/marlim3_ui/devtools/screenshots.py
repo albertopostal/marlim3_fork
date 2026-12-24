@@ -146,7 +146,7 @@ def _screens(window, model: Path, results: Path | None = None) -> list[tuple[str
         ("simulation-model", page("simulation")),
         ("results-model", page("results")),
         *([("results-trends", results_view("trends")), ("results-profiles", results_view("profiles")),
-           ("simulation-log", simulation_log)] if results is not None else []),
+           ("results-3d", results_view("flow3d")), ("simulation-log", simulation_log)] if results is not None else []),
         ("generator", generator("cases")),
         ("ap", generator("ap")),
         ("vfp", generator("vfp")),

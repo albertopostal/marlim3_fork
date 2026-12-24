@@ -563,6 +563,8 @@ def test_the_smoke_test_starts_the_app_and_prints_the_start_up_times(tmp_path):
     assert marks["splash"] - marks["services"] < 0.6  # a second more before Splash skipped Qt's wait
     log = home / "data" / "Marlim3" / "Marlim 3" / "logs" / "marlim3-ui.log"
     assert line in log.read_text(encoding="utf-8")
+    drawn = next((t for t in done.stdout.splitlines() if t.startswith("3D view: ")), done.stdout)
+    assert drawn == "3D view: simple drawing" or drawn.startswith("3D view: OpenGL ")  # with a display that has it
 
 
 # ---------------------------------------------------------------- single instance

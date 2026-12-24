@@ -50,6 +50,35 @@ def _smoke_tplppl() -> bool:
         return False
 
 
+def _smoke_scene() -> bool:
+    """--smoke-test: the 3D view of Results, whose modules only load when it is first shown, draws a picture; which
+    drawing it used here goes to the log and to the console."""
+    from .core import flow_patterns as fp
+    from .core import flow_scene as fs
+
+    try:
+        from .ui.design.flow import scene_colors
+        from .ui.scene3d.canvas import Scene, SceneCanvas
+        from .ui.scene3d.scenery import build
+
+        drawing = fs.draw(fs.Layout((0.0, 1000.0), (0.0, 1000.0), (0.0, 0.0), (0.1,)))
+        stage = fs.stage(drawing)
+        flow = fs.Flow(0.0, (0.0, 500.0), (250.0, 750.0), (fp.SLUG, fp.BUBBLE), (0.5, 0.9))
+        canvas = SceneCanvas()
+        canvas.set_scene(Scene(drawing, stage, build(drawing, stage, scene_colors("dark"))))
+        canvas.set_flow(fs.stations(drawing, flow), (), 0.0)
+        drawn = canvas.image(320, 240, 1.0)
+        drawer = canvas.kept.drawer
+        device = drawer.device if drawer is not None else "nothing"
+        canvas.kept.drop()
+        logging.getLogger(LOGGER).info("smoke test: 3D view drawn with %s", device)
+        print(f"3D view: {device}", flush=True)
+        return len({drawn.pixel(x, 120) for x in range(0, 320, 4)}) > 10
+    except Exception:  # noqa: BLE001 - reported through the exit code
+        logging.getLogger(LOGGER).exception("smoke test: the 3D view failed")
+        return False
+
+
 def open_request(window, models: list[str], batch: list[str]) -> None:
     """Open ``models`` as tabs and add ``batch`` to the batch (start-up or a later launch)."""
     for m in models:
@@ -79,8 +108,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="do not hand the files over to a running Marlim 3 (the two windows then share the "
                              "run history without coordination: do not run the same model in both)")
     parser.add_argument("--smoke-test", action="store_true",
-                        help="start, show the window, print the start-up times and quit after a moment (exit "
-                             "code 0): checks a build")
+                        help="start, show the window, print the start-up times, draw a 3D view and quit after a "
+                             "moment (exit code 0): checks a build")
     args = parser.parse_args(argv)
     if args.smoke_test:  # no hand-over to a running app, no association offer, no restored session
         os.environ["MARLIM3_UI_NO_SINGLE_INSTANCE"] = os.environ["MARLIM3_UI_NO_ASSOCIATION"] = "1"
@@ -164,8 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     code = app.exec()
     if autosave is not None:
         autosave.stop()  # a normal end: no draft is kept
-    if args.smoke_test and code == 0 and not _smoke_tplppl():
-        code = 3
+    if args.smoke_test and code == 0:
+        code = 0 if _smoke_tplppl() and _smoke_scene() else 3
     if server is not None:
         server.close()
     ctx.tasks.shutdown()

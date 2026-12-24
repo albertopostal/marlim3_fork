@@ -33,7 +33,7 @@ SIZES = (16, 20, 24, 32, 48)
 #: semantic name → Lucide file. Code uses the left side; swapping the set means editing this table.
 SEMANTIC: dict[str, str] = {
     # actions
-    "run": "play", "stop": "circle-stop", "close": "x", "remove": "x", "add": "plus", "more": "ellipsis",
+    "run": "play", "pause": "pause", "stop": "circle-stop", "close": "x", "remove": "x", "add": "plus", "more": "ellipsis",
     "menu": "chevron-down", "expand": "chevron-down", "collapse": "chevron-up", "collapsed": "chevron-right",
     "collapse-left": "chevron-left", "collapse-right": "chevron-right",
     "collapse-all": "list-chevrons-down-up", "up-level": "corner-left-up", "panes": "panels-top-left",
@@ -42,7 +42,7 @@ SEMANTIC: dict[str, str] = {
     "command": "command", "object": "braces", "array": "brackets", "field": "type",
     "refresh": "refresh-cw", "search": "search", "filter": "funnel", "download": "download", "image": "image",
     "external": "external-link", "undo": "undo-2", "redo": "redo-2", "link": "link-2", "check": "check",
-    "table": "table", "settings": "settings",
+    "table": "table", "settings": "settings", "reset": "rotate-ccw",
     # chart toolbar (ui/plot_toolbar.py)
     "crosshair": "crosshair", "markers": "chart-scatter", "copy-data": "clipboard-copy",
     # commands (app/commands.py)

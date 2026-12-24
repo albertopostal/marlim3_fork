@@ -114,7 +114,7 @@ def _split(line: Line, s: float, before: str, after: str) -> list[Stretch]:
     return [_stretch(before, first), _stretch(after, [(seg, seg.length - length) for seg, length in first])]
 
 
-def _in_well(seg: Segment) -> bool:
+def in_well(seg: Segment) -> bool:
     """Whether the duct's environment is the well's: a rock formation, or the annulus around the column
     (``acoplamentoTermico``)."""
     formation = seg.config.get("idFormacao")
@@ -128,7 +128,7 @@ def wellhead(line: Line, accessories: list[equipment.Accessory], injector: bool)
     well_first = line.line == PRODUCTION and not injector
     valve = "master1" if line.line == PRODUCTION else "master2"
     at = next((a for a in accessories if a.key == valve), None)
-    well = [seg for seg in line.segments if _in_well(seg)]
+    well = [seg for seg in line.segments if in_well(seg)]
     edge = None if not well else well[-1].s_end if well_first else well[0].s_start
     return Wellhead(valve, at.pointer if at else None, at.s if at else None, edge, well_first)
 

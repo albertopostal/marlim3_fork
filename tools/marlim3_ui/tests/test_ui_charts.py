@@ -101,7 +101,8 @@ def test_past_six_series_the_line_changes_and_no_two_series_look_the_same():
 
 def test_no_module_keeps_a_palette_of_its_own():
     """Three or more hex colours in one statement outside the design system is a local palette."""
-    allowed = {UI / "design" / "tokens.py", UI / "design" / "charts.py", UI / "theme.py", UI / "icons.py"}
+    allowed = {UI / "design" / "tokens.py", UI / "design" / "charts.py", UI / "design" / "flow.py", UI / "theme.py",
+               UI / "icons.py"}
     found = []
     for path in sorted(UI.rglob("*.py")):
         if path in allowed:

@@ -11,8 +11,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 
 from ..core import unit_system as us
+from ..core.flow_patterns import Block
 from .live import Themed, UnitAware
 from .design import charts as design
+from .pattern_legend import PatternLegend
 from .plotting import PlotView, UnitAxis
 from .theme import tokens
 
@@ -90,6 +92,7 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
         self._views: dict[str, pg.ViewBox] = {}
         self._axes: list[pg.AxisItem] = []
         self._extra: list[pg.ViewBox] = []
+        self.patterns: PatternLegend | None = None  # under the chart while it draws flow patterns
         self.generation = 0  # counts the clearings (``reset``): curves kept from before one are gone
         pi.getViewBox().sigResized.connect(self._sync)
         self.apply_theme()
@@ -99,6 +102,8 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
 
     def apply_units(self) -> None:
         self.units.follow()
+        if self.patterns is not None:
+            self.patterns.refresh()
 
     def apply_theme(self) -> None:
         t = tokens()
@@ -110,6 +115,8 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
         self.legend.setLabelTextColor(t.muted)
         self.legend.setBrush(pg.mkBrush(t.raised))
         self.legend.setPen(pg.mkPen(t.separator))
+        if self.patterns is not None:
+            self.patterns.refresh()
 
     def _sync(self) -> None:
         main = self.getPlotItem().getViewBox()
@@ -130,6 +137,7 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
         pi.clear()
         self.legend.clear()
         self._views, self._axes, self._extra = {}, [], []
+        self.set_patterns(())
         pi.setLabel("bottom", x_label, units=x_unit or None)
         pi.setLabel("left", "", units=None)
 
@@ -221,6 +229,19 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
                 lo, hi = lo - 0.5, hi + 0.5
             vb.disableAutoRange(pg.ViewBox.YAxis)
             vb.setYRange(lo, hi, padding=0.05)
+
+    def set_patterns(self, blocks: tuple[Block, ...]) -> None:
+        """What the flow pattern numbers drawn mean, under the chart; without ``blocks`` there is no legend."""
+        pi = self.getPlotItem()
+        if self.patterns is not None:
+            pi.layout.removeItem(self.patterns)
+            pi.scene().removeItem(self.patterns)
+            self.patterns = None
+        if blocks:
+            self.patterns = PatternLegend()
+            self.patterns.set_blocks(blocks)
+            self.patterns.setVisible(self.legend.isVisible())  # Legenda, in the chart's menu, shows or hides both
+            pi.layout.addItem(self.patterns, 4, 0, 1, 3 + len(self._axes))
 
     def finish(self) -> None:
         for vb in self._extra:

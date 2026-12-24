@@ -46,9 +46,10 @@ def fit_y_visible(view) -> None:
 
 
 def set_legend(view, on: bool) -> None:
-    legend = view.getPlotItem().legend
-    if legend is not None:
-        legend.setVisible(on)
+    """The legend of the curves, and the one of the flow patterns under the chart."""
+    for legend in (view.getPlotItem().legend, getattr(view, "patterns", None)):
+        if legend is not None:
+            legend.setVisible(on)
 
 
 def check_action(menu: QMenu, text: str, checked: bool, slot) -> QAction:
