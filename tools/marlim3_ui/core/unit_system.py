@@ -61,8 +61,8 @@ _GAS = re.compile(r"g[aá]s", re.IGNORECASE)
 _DIAMETER = re.compile(r"di[aâ]metr|diameter|rugosidade|roughness|espessura|thickness", re.IGNORECASE)
 _EFFICIENCY = re.compile(r"(?<!co)eff?ic", re.IGNORECASE)  # eficiencia, eficLiq, efficiency; not coeficiente
 # names of temperature differences: subcooling (Subresfriamento), steps (miniTabDinDt, dT), deltas
-_DIFFERENCE = re.compile(r"subresfriamento|subcooling|superaquecimento|superheat|delta|Δ|diferen[cç]a|dindt"
-                         r"|(?:^|[^a-z])dt(?:$|[^a-z])", re.IGNORECASE)
+_DIFFERENCE = re.compile(r"subresfriamento|subcooling|superaquecimento|superheat|delta|Δ|diferen[cç]a|difference|dindt"
+                         r"|(?:^|[^a-z])(?:dt|margin|margem)(?:$|[^a-z])", re.IGNORECASE)
 _TYPED = re.compile(r"^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?)\s*((?:1/)?[^\d\s,;.+-].*?)?\s*$")
 
 

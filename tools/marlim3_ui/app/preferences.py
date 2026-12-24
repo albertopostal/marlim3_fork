@@ -88,6 +88,9 @@ RESULTS_PT_FIXED_RANGE = Key("results/pt/fixedRange", bool, True,
 RESULTS_PT_HYDRATE = Key("results/pt/hydrate", str, "", doc="Perfis pT: the hydrate curve drawn (a library file)")
 RESULTS_SUBCOOLING_FLOOR = Key("results/subcoolingFloor", float, -50.0,
                                doc="the lowest hydrate subcooling of Tendências and Perfis, °C")
+RESULTS_WAX_TEMPERATURE = Key("results/waxTemperature", float, 30.0,
+                              doc="the wax appearance temperature of the margin of Tendências and Perfis, °C")
+RESULTS_EROSIONAL_C = Key("results/erosionalC", float, 100.0, doc="the constant C of the erosional velocity, API RP 14E")
 RESULTS_PT_CONSTANT = Key("results/pt/constant", bool, False, doc="Perfis pT: a constant temperature line drawn")
 RESULTS_PT_CONSTANT_T = Key("results/pt/constantTemperature", float, 30.0, doc="Perfis pT: its temperature, °C")
 RESULTS_PT_CONSTANT_NAME = Key("results/pt/constantName", str, "",
@@ -124,6 +127,7 @@ KEYS: tuple[Key, ...] = (VERSION, THEME, FONT_SIZE, DENSITY, LANGUAGE, RESTORE_S
                          RESULTS_RECENT,
                          RESULTS_DISPLAY, UNIT_SYSTEM, UNIT_OVERRIDES,
                          RESULTS_PT_FIXED_RANGE, RESULTS_PT_HYDRATE, RESULTS_SUBCOOLING_FLOOR,
+                         RESULTS_WAX_TEMPERATURE, RESULTS_EROSIONAL_C,
                          RESULTS_PT_CONSTANT, RESULTS_PT_CONSTANT_T,
                          RESULTS_PT_CONSTANT_NAME, RESULTS_3D_DRAWING, RESULTS_3D_UNIT, RESULTS_3D_WATER,
                          RESULTS_3D_FORMATION, RESULTS_3D_EQUIPMENT, RESULTS_3D_LABELS, RESULTS_3D_MOVEMENT,

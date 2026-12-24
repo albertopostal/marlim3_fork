@@ -13,8 +13,8 @@ Portuguese label in parentheses the first time.
 
 | | |
 |---|---|
-| ![Start page, dark theme](docs/screenshots/dark-start.png) | ![Flowline view of a model, dark theme](docs/screenshots/dark-tramo.png) |
-| *Start page: recent files, demos, engine set-up.* | *Flowline: XY geometry and ambient conditions beside the tree, the editing table and the contextual help.* |
+| ![Start page, dark theme](docs/screenshots/dark-start.png) | ![Branch view of a model, dark theme](docs/screenshots/dark-tramo.png) |
+| *Start page: recent files, demos, engine set-up.* | *Branch: XY geometry and ambient conditions beside the tree, the editing table and the contextual help.* |
 
 ## Running it
 
@@ -100,7 +100,7 @@ Other behaviour:
   start that reopens three or six models takes under a second (three took almost three seconds). Tables
   measure a sample of 60 rows to fit their columns (Qt measured up to 1000 per column, set on the wrong header
   before). A model tab builds *Tramo* and *Tabela* when it opens and each other view (*Regime permanente*,
-  *Dutos*, *Resumo*, *Texto*, *Seções*, *Fluidos*, *Saída*, *Transientes*) the first time it is shown, which
+  *Dutos*, *Seções*, *Fluidos*, *Transientes*, *Saída*, *Resumo*, *Texto*) the first time it is shown, which
   halves both the time to open a model and the time to change the theme with models open. The parts of a tab
   are built in their place, the containers first: Qt styles a filled widget again, all of it, each time it
   moves into another parent (the application's style sheet), and putting the parts together one level at a
@@ -131,11 +131,10 @@ Other behaviour:
 
 ## Models
 
-Each model opens in its own tab on **Flowline** (*Tramo*). The views sit in the row under
-the open models: **Flowline**,
-**Steady state** (*Permanente*), **Ducts** (*Dutos*), **Table** (*Tabela*), **Summary** (*Resumo*), **Text** (*Texto*),
-**Cross-sections** (*Seções transversais*), **Fluids** (*Fluidos*), **Output** (*Saída*) and
-**Transients** (*Transientes*), then ▥ and ⋯ (sort by the schema,
+Each model opens in its own tab on **Branch** (*Tramo*): the well, the flowline and the riser. The views sit in the
+row under the open models: **Branch**, **Steady state** (*Permanente*), **Ducts** (*Dutos*), **Cross-sections**
+(*Seções transversais*), **Fluids** (*Fluidos*), **Transients** (*Transientes*), **Output** (*Saída*), **Summary**
+(*Resumo*), **Table** (*Tabela*) and **Text** (*Texto*), then ▥ and ⋯ (sort by the schema,
 open in an external editor, show in folder, copy path).
 
 The **Timeline** (*Linha do tempo*) runs along the top of every view: each change of the model over
@@ -156,7 +155,7 @@ reached; afterwards it reads *Last run completed in …* with the run's duration
 | ![Output view](docs/screenshots/light-output.png) | ![Transients view](docs/screenshots/light-transients.png) |
 | *Output: profile instants from a sampling plan, profile and trend variables, trend points.* | *Transients: every input that changes over time, one chart per unit.* |
 
-- **Flowline**: on the left the **XY** chart (projections, colouring, cell boundaries, PNG/SVG export) over
+- **Branch**: on the left the **XY** chart (projections, colouring, cell boundaries, PNG/SVG export) over
   the **Environmental conditions and walls** chart, with check boxes for the production and service lines and,
   in them, for the **well** and the **line** outside it (cut where *Summary* cuts them; *Well* is off when
   nothing in the model tells where it is); on the right the **Tree** (*Árvore*) and **Editing**
@@ -173,7 +172,7 @@ reached; afterwards it reads *Last run completed in …* with the run's duration
   labels the same way). Nothing stops a run: the engine is still the judge. Right-click › *Restore default
   value* writes the default.
 - **Ducts**: `dutosProducao` (or `dutosServico`, picked with *Production line* / *Service line*) in Editing's
-  table, beside the Flowline XY and ambient charts, which follow every edit. A row over the table holds the line's
+  table, beside the Branch XY and ambient charts, which follow every edit. A row over the table holds the line's
   **start** (`xProdInicio`/`yProdInicio`, or `xServInicio`/`yServInicio`), editable when the geometry comes
   from XY coordinates (`modoXY`), the only mode that reads it, and, on the service line, **Service line on**
   (`linhaGas`): off, its ducts are neither drawn nor simulated. A read-only **Length** column follows
@@ -182,7 +181,7 @@ reached; afterwards it reads *Last run completed in …* with the run's duration
   per member (`tempExterna`, `velExterna`…) and `discretizacao` as one column per field (`nCelulas`,
   `comprimento`), each cell the list of its groups' values (typing it needs one value per group). A double
   click on another nested object opens it in Table. Rules in `ui/edit/ducts_view.py`.
-- **Steady state**: the Flowline XY and ambient charts beside five sections. **Geometry**: service line
+- **Steady state**: the Branch XY and ambient charts beside five sections. **Geometry**: service line
   (`linhaGas`), XY mode (`modoXY`) and, in XY mode, the line origins. **Selected settings**: annulus–tubing
   coupling steps (`acopColAnulPermForte`), production time (`Formacao.TempoProducao`).
   **Fluids**: the fluid model, PVT file, fluid type and the production fluids (API, GOR, gas density,
@@ -338,12 +337,29 @@ the data table and saved to CSV as the ones the engine wrote.
   and the view says so. **Lowest subcooling** (*Menor subresfriamento*, −50 °C at first), below the curve in *Options*, is
   the least it shows, so that places far from the envelope do not flatten the chart. The engine's own `subResfria` has
   the opposite sign and the envelope of the model.
+- **Mixture density** (*Massa específica da mistura*) comes with it too: the densities of the liquid and of the gas, each
+  by the volume it takes in the pipe (`hol`, `rhol` and `rhog` have to be recorded). It is the engine's own `rhoMix`, for the
+  runs and the trends that did not record that one.
+- The others that come with it, each in the lists of the results that have its outputs:
+
+  | | |
+  |---|---|
+  | **Mixture velocity** | `usg + usl`, m/s |
+  | **Gas-liquid slip velocity** | `ug − ul`, m/s; blank where one of the phases is not there (the engine writes 0 for its velocity) |
+  | **Erosional velocity ratio** | The velocity of the mixture over the erosional velocity of API RP 14E, `C / √ρ` in ft/s and lb/ft³, with the no-slip density: over 1 is over the limit. **Erosional constant C** is in *Options*, 100 at first |
+  | **Total pressure gradient** | The hydrostatic and the friction terms (`hidro`, `fric`), kgf/cm²/km; the acceleration is not in them |
+  | **Friction share of the gradient** | The friction term over the two, in absolute values, % |
+  | **Fluid-ambient temperature difference** | The profiles only: the trends do not have the ambient temperature |
+  | **Temperature margin to WAT** | The temperature less the **Wax appearance temperature** of *Options*, 30 °C at first: negative where wax can form. It is apart from the constant line of pT profiles |
+  | **Gas-liquid ratio, standard** | Free and dissolved gas over dead oil and water, Sm³/Sm³ |
+
+  The line above the chart says the C and the wax appearance temperature in use.
 - **Calculated variables…** (*Variáveis calculadas…*, in *Options*) opens the window to write others: a name, a unit and an
   expression over the variables of the results, between brackets, such as
   `([Gas superficial velocity] + [Liquid superficial velocity]) * 3.6`. A double click on a variable of the open results
   inserts it; the names work in Portuguese and English, whatever the language of the run. There are `+ - * / ^`,
   comparisons, and `abs`, `sqrt`, `exp`, `ln`, `log10`, `sin`, `cos`, `tan`, `min`, `max`, `where(condition, a, b)` and
-  `hydrate_temperature(pressure)`. Pressures are taken in kgf/cm² and temperatures in °C, the others in the units of
+  `hydrate_temperature(pressure)`, and the numbers of *Options* are `wax_temperature` and `erosional_c`. Pressures are taken in kgf/cm² and temperatures in °C, the others in the units of
   the file, whatever units are shown. A variable at the boundaries used with one at the cell centres is averaged to
   the centres. A calculation is in the lists only of results with all its variables.
 

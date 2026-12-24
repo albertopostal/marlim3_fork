@@ -21,7 +21,7 @@ from __future__ import annotations
 import ast
 import json
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
@@ -39,14 +39,16 @@ if TYPE_CHECKING:  # numpy is imported where results are read: start-up never pa
 
 FILE, FORMAT = "calculos.json", 1  # in the library folder
 MARK = "ƒ "  # before the name of a calculated variable: no variable of the engine starts so
-SUBCOOLING = "subcooling"  # the key of the calculation the interface brings
+SUBCOOLING = "subcooling"  # the key of the hydrate subcooling: the one with a lowest value
 ENVELOPE = "hydrate_temperature"
 FLOOR = -50.0  # °C: the lowest subcooling, until the user chooses another
 #: name -> how many arguments it takes (at least, at most; None: any number)
 FUNCTIONS: dict[str, tuple[int, int | None]] = {
     "abs": (1, 1), "sqrt": (1, 1), "exp": (1, 1), "ln": (1, 1), "log10": (1, 1), "sin": (1, 1), "cos": (1, 1),
     "tan": (1, 1), "min": (2, None), "max": (2, None), "where": (3, 3), ENVELOPE: (1, 1)}
-CONSTANTS = {"pi": 3.141592653589793}
+CONSTANTS = {"pi": 3.141592653589793, "nan": float("nan")}
+WAX, EROSIONAL_C = "wax_temperature", "erosional_c"  # the names of what is chosen in Opções (``Calculator``)
+PARAMETERS = (WAX, EROSIONAL_C)
 LONGEST = 2000  # characters of an expression
 _VARIABLE = re.compile(r"\[([^\[\]]*)\]")
 _BAD_NAME = re.compile(r"[()\[\];\n\r]")
@@ -63,19 +65,40 @@ class Calculation:
     name: str
     unit: str
     expression: str
-    key: str = ""  # of the one the interface brings
+    key: str = ""  # of one the interface brings
 
     @property
     def title(self) -> str:
         """What its column is called, without the unit."""
-        return MARK + (tr("calc.subcooling") if self.key == SUBCOOLING else self.name.strip())
+        return MARK + (tr("calc." + self.key) if self.key else self.name.strip())
 
-    @property
-    def uses_envelope(self) -> bool:
-        return ENVELOPE in self.expression
+    def uses(self, name: str) -> bool:
+        """Whether it takes ``name``: a function, or one of ``PARAMETERS``."""
+        return re.search(rf"\b{name}\b", _VARIABLE.sub("", self.expression)) is not None
 
 
-BUILT_IN = Calculation("", "C", f"{ENVELOPE}([Pressure]) - [Temperature]", SUBCOOLING)
+_USG, _USL = "[Gas superficial velocity]", "[Liquid superficial velocity]"
+_UG, _UL = "[Gas velocity]", "[Liquid velocity]"
+_GRAVITY, _FRICTION = "[Hydrostatic term]", "[Friction term]"
+#: the ones the interface brings. The mixture is that of the engine (``MasEspGas`` and ``MasEspLiq``, by the volume each
+#: phase has in the pipe), for the trends and the runs that did not record it
+BUILT_INS = (
+    Calculation("", "C", f"{ENVELOPE}([Pressure]) - [Temperature]", SUBCOOLING),
+    Calculation("", "kg/m3", "[Liquid holdup] * [Liquid density] + (1 - [Liquid holdup]) * [Gas density]",
+                "mixtureDensity"),
+    Calculation("", "m/s", f"{_USG} + {_USL}", "mixtureVelocity"),
+    # the engine writes 0 for the velocity of a phase that is not there: no slip then
+    Calculation("", "m/s", f"where(({_UG} != 0) == ({_UL} != 0), {_UG} - {_UL}, nan)", "slipVelocity"),
+    # V / (1.22 C / sqrt(rho)), with rho V, of the no-slip mixture, as the mass flux: nothing is divided by V
+    Calculation("", "-", f"sqrt(abs(({_USG} + {_USL}) * ({_USG} * [Gas density] + {_USL} * [Liquid density])))"
+                         f" / (1.22 * {EROSIONAL_C})", "erosionalRatio"),
+    Calculation("", "kgf/cm2/km", f"({_GRAVITY} + {_FRICTION}) / 98.0665", "pressureGradient"),
+    Calculation("", "%", f"100 * abs({_FRICTION}) / (abs({_FRICTION}) + abs({_GRAVITY}))", "frictionShare"),
+    Calculation("", "C", "[Temperature] - [Ambient temperature]", "ambientDifference"),
+    Calculation("", "C", f"[Temperature] - {WAX}", "waxMargin"),
+    Calculation("", "Sm3/Sm3", "[Standard free + dissolved gas volumetric flow rate]"
+                               " / [Standard dead oil + water volumetric flow rate]", "gasLiquidRatio"),
+)
 
 
 # ---------------------------------------------------------------- the expression
@@ -128,7 +151,7 @@ def _check(node: ast.expr, variables: int) -> None:
             float(value)  # one too large for a float raises
             parts: Sequence[ast.expr] = ()
         case ast.Name(id=name):
-            if name not in CONSTANTS and not re.fullmatch(r"_v\d+", name):
+            if name not in CONSTANTS and name not in PARAMETERS and not re.fullmatch(r"_v\d+", name):
                 raise ExpressionError(tr("calc.error.name", name=name))
             parts = ()
         case ast.UnaryOp(op=ast.UAdd() | ast.USub(), operand=operand):
@@ -153,17 +176,18 @@ def _check(node: ast.expr, variables: int) -> None:
         _check(part, variables)
 
 
-def _work_out(node: ast.expr, values: Sequence[Array], envelope: Callable[[Array], Array]) -> Any:
+def _work_out(node: ast.expr, values: Sequence[Array], envelope: Callable[[Array], Array],
+              known: Mapping[str, float]) -> Any:
     import numpy as np
 
     def of(part: ast.expr) -> Any:
-        return _work_out(part, values, envelope)
+        return _work_out(part, values, envelope, known)
 
     match node:
         case ast.Constant(value=value):
             return np.float64(value)  # type: ignore[arg-type]  # _check let only numbers through
         case ast.Name(id=name):
-            return np.float64(CONSTANTS[name]) if name in CONSTANTS else values[int(name[2:])]
+            return np.float64(known[name]) if name in known else values[int(name[2:])]
         case ast.UnaryOp(op=op, operand=operand):
             return -of(operand) if isinstance(op, ast.USub) else of(operand)
         case ast.BinOp(left=left, op=op, right=right):
@@ -228,11 +252,14 @@ class _Found:
 @dataclass(frozen=True)
 class Calculator:
     """The calculations in use, the hydrate envelope chosen (°C, kgf/cm²) and the lowest subcooling given (°C): far from
-    the hydrates how far does not matter, and it would flatten the chart. Two that are equal give the same."""
+    the hydrates how far does not matter, and it would flatten the chart. ``wax`` is the wax appearance
+    temperature (°C) and ``erosional_c`` the constant C of API RP 14E. Two that are equal give the same."""
 
     calculations: tuple[Calculation, ...] = ()
     envelope: tuple[tuple[float, float], ...] = ()
     floor: float = FLOOR
+    wax: float = 30.0
+    erosional_c: float = 100.0
     _titles: dict[str, Calculation] = field(init=False, repr=False, compare=False, default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -283,7 +310,9 @@ class Calculator:
                 v = np.append((v[:-1] + v[1:]) / 2, v[-1])
             given.append(v)
         with np.errstate(all="ignore"):
-            out = np.asarray(_work_out(found.program.tree, given, lambda p: envelope_temperature(self.envelope, p)), float)
+            out = np.asarray(_work_out(
+                found.program.tree, given, lambda p: envelope_temperature(self.envelope, p),
+                {**CONSTANTS, WAX: self.wax, EROSIONAL_C: self.erosional_c}), float)
         if found.calculation.key == SUBCOOLING:
             out = np.maximum(out, self.floor)  # NaN stays
         return np.where(np.isfinite(out), out, np.nan)
@@ -349,7 +378,7 @@ def problem(calculation: Calculation, others: Sequence[Calculation] = ()) -> str
         return tr("calc.error.badName")
     if calculation.unit.count("(") != calculation.unit.count(")"):
         return tr("calc.error.badName")
-    if any(dat.fold(calculation.title) == dat.fold(other.title) for other in (BUILT_IN, *others)):
+    if any(dat.fold(calculation.title) == dat.fold(other.title) for other in (*BUILT_INS, *others)):
         return tr("calc.error.sameName", name=name)
     try:
         read(calculation.expression)

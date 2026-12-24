@@ -8,7 +8,8 @@ one Perfis pT draws.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -16,7 +17,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit,
-    QPushButton, QVBoxLayout, QWidget,
+    QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from ..app import preferences as pref
@@ -40,7 +41,27 @@ if TYPE_CHECKING:
 
 NAME = Qt.ItemDataRole.UserRole
 DIFFERENCE = "delta T"  # tells ``core.unit_system`` a difference from a temperature
-FLOORS = (-500.0, 0.0)  # °C: what the lowest subcooling can be
+
+
+@dataclass(frozen=True)
+class Parameter:
+    """A number of Opções that calculations use: its preference, its range, and its unit with a hint for the units
+    shown."""
+
+    key: pref.Key
+    least: float
+    most: float
+    unit: str = ""
+    hint: str = ""
+
+    def shown(self, value: float) -> float:
+        return float(us.display_value(value, self.unit, self.hint))
+
+
+#: by the key of its texts, ``results.calc.<key>``
+PARAMETERS = {"floor": Parameter(pref.RESULTS_SUBCOOLING_FLOOR, -500.0, 0.0, "C", DIFFERENCE),
+              "wax": Parameter(pref.RESULTS_WAX_TEMPERATURE, -50.0, 200.0, "C"),
+              "erosion": Parameter(pref.RESULTS_EROSIONAL_C, 1.0, 1000.0)}
 
 
 def library_folder() -> Path:
@@ -74,29 +95,35 @@ def refresh_calculator(ws: ResultsWorkspace) -> None:
             envelope = tuple(lib.load_profile(Path(path)).points())
         except (OSError, ValueError) as e:
             problems.append(tr("results.pt.hydrateError", error=str(e)))
-    ws.store.calculator = calc.Calculator((calc.BUILT_IN, *own), envelope,
-                                          services().prefs.get(pref.RESULTS_SUBCOOLING_FLOOR))
+    titles = {dat.fold(c.title) for c in own}  # written before the interface brought one with its name: it stays
+    brought = [c for c in calc.BUILT_INS if dat.fold(c.title) not in titles]
+    ws.store.calculator = calc.Calculator(
+        (*brought, *own), envelope, *(float(services().prefs.get(p.key)) for p in PARAMETERS.values()))
     ws.calculator_problem = "; ".join(problems)
 
 
 def notes(ws: ResultsWorkspace, drawn: Iterable[tuple[str, dat.Dataset]]) -> list[str]:
-    """What is missing for the calculated variables among ``drawn`` (column, its file)."""
+    """What is missing for the calculated variables among ``drawn`` (column, its file), and what was assumed."""
     out = [ws.calculator_problem] if ws.calculator_problem else []
     calculator = ws.store.calculator
     for name, ds in drawn:
         found = calculator.of(name)
-        if found is None or not found.uses_envelope:
+        if found is None:
             continue
-        if len(calculator.envelope) < 2:
-            return [*out, tr("results.calc.noHydrate")]
-        if calculator.outside(ds):
+        if found.uses(calc.ENVELOPE) and len(calculator.envelope) < 2:
+            out.append(tr("results.calc.noHydrate"))
+        elif found.uses(calc.ENVELOPE) and calculator.outside(ds):
             pressures = [p for _t, p in calculator.envelope]
-            return [*out, tr("results.calc.outside", low=f"{min(pressures):g}", high=f"{max(pressures):g}")]
-    return out
+            out.append(tr("results.calc.outside", low=f"{min(pressures):g}", high=f"{max(pressures):g}"))
+        if found.uses(calc.WAX):
+            out.append(tr("results.calc.waxUsed", value=us.measure(calculator.wax, "C", "", 1)))
+        if found.uses(calc.EROSIONAL_C):
+            out.append(tr("results.calc.erosionUsed", value=f"{calculator.erosional_c:g}"))
+    return list(dict.fromkeys(out))
 
 
 class CalculatedOptions(Retranslatable, UnitAware, QWidget):
-    """The rows of Opções: the hydrate curve, the lowest subcooling, and the button that opens the calculations."""
+    """The rows of Opções: the hydrate curve, the numbers of ``PARAMETERS``, and the button that opens the calculations."""
 
     changed = Signal()
 
@@ -107,38 +134,50 @@ class CalculatedOptions(Retranslatable, UnitAware, QWidget):
         self.hydrate = ElidingComboBox(self)
         self.hydrate.currentIndexChanged.connect(self._chosen)
         self.label.setBuddy(self.hydrate)
-        self.floor_label = QLabel(objectName="muted")
-        self.floor = DecimalBox(self)  # a difference of temperatures, in the unit shown; saved in °C
-        self.floor.setDecimals(1)
-        self.floor.setKeyboardTracking(False)  # once typed, not at each key
-        self.floor.valueChanged.connect(self._floor_changed)
-        self.floor_label.setBuddy(self.floor)
+        self.boxes = {key: DecimalBox(self) for key in PARAMETERS}  # in the unit shown; saved as the engine has it
+        self.box_labels = {key: QLabel(objectName="muted") for key in PARAMETERS}
+        form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        for key, box in self.boxes.items():
+            box.setDecimals(1)
+            box.setSizePolicy(QSizePolicy.Policy.Expanding, box.sizePolicy().verticalPolicy())  # all as wide
+            box.setKeyboardTracking(False)  # once typed, not at each key
+            box.valueChanged.connect(partial(self._typed, key))
+            self.box_labels[key].setBuddy(box)
+            form.addRow(self.box_labels[key], box)
         self.button = QPushButton()
         self.button.clicked.connect(self.edit)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        for w in (self.label, self.hydrate, self.floor_label, self.floor, self.button):
-            lay.addWidget(w)
+        lay.addWidget(self.label)
+        lay.addWidget(self.hydrate)
+        lay.addLayout(form)
+        lay.addWidget(self.button)
         self.fill()
         self.retranslate()
 
     def fill(self) -> None:
         """The curves in the library, and what is chosen, maybe in another view; the units may have changed too."""
         fill_hydrates(self.hydrate)
-        self.floor.blockSignals(True)
-        self.floor.setRange(*(us.display_value(t, "C", DIFFERENCE) for t in FLOORS))
-        self.floor.setSuffix(" " + units.label(us.current().display_unit("C", DIFFERENCE) or "C"))
-        self.floor.setValue(us.display_value(services().prefs.get(pref.RESULTS_SUBCOOLING_FLOOR), "C", DIFFERENCE))
-        self.floor.blockSignals(False)
+        for key, box in self.boxes.items():
+            p = PARAMETERS[key]
+            box.blockSignals(True)
+            box.setRange(p.shown(p.least), p.shown(p.most))
+            if p.unit:
+                box.setSuffix(" " + units.label(us.current().display_unit(p.unit, p.hint) or p.unit))
+            box.setValue(p.shown(services().prefs.get(p.key)))
+            box.blockSignals(False)
 
     def apply_units(self) -> None:
         self.fill()
 
-    def _floor_changed(self, value: float) -> None:
-        floor = us.engine_number(repr(value), "C", DIFFERENCE)
-        if floor is not None:
-            services().prefs.set(pref.RESULTS_SUBCOOLING_FLOOR, float(floor))
+    def _typed(self, key: str, value: float) -> None:
+        p = PARAMETERS[key]
+        stored = us.engine_number(repr(value), p.unit, p.hint)
+        if stored is not None:
+            services().prefs.set(p.key, float(stored))
             self.changed.emit()
 
     def _chosen(self, _i: int) -> None:
@@ -166,20 +205,21 @@ class CalculatedOptions(Retranslatable, UnitAware, QWidget):
         self.hydrate.setToolTip(tr("results.calc.hydrate.tip"))
         if self.hydrate.count():
             self.hydrate.setItemText(0, tr("results.pt.hydrateNone"))
-        self.floor_label.setText(tr("results.calc.floor"))
-        self.floor.setToolTip(tr("results.calc.floor.tip"))
+        for key, label in self.box_labels.items():
+            label.setText(tr(f"results.calc.{key}"))
+            self.boxes[key].setToolTip(tr(f"results.calc.{key}.tip"))
         self.button.setText(tr("results.calc.edit"))
         self.button.setToolTip(tr("results.calc.edit.tip"))
 
 
 class CalculationsDialog(QDialog):
-    """The calculations: the one of the interface, to be read, and those of the user, to be changed."""
+    """The calculations: those of the interface, to be read, and those of the user, to be changed."""
 
     def __init__(self, own: Iterable[calc.Calculation], names: list[str], parent: QWidget | None = None):
         super().__init__(parent)
         self.setWindowTitle(tr("results.calc.title"))
         self.resize(920, 680)
-        self.rows = [calc.BUILT_IN, *own]
+        self.rows = [*calc.BUILT_INS, *own]
         self.known = {calc.key_of(dat.variable_name(dat.make_column(name))) for name in names}
         if names:  # in every file, and in no list
             self.known |= {calc.key_of("Length"), calc.key_of("Time")}
@@ -277,7 +317,7 @@ class CalculationsDialog(QDialog):
 
     def remove(self, *_a: Any) -> None:
         i = self.list.currentRow()
-        if i > 0:
+        if i >= 0 and not self.rows[i].key:
             del self.rows[i]
             self.list.takeItem(i)
 
@@ -319,7 +359,9 @@ class CalculationsDialog(QDialog):
             self.said.set_message("error", problem)
             return
         unknown = [v for v in calc.read(self.rows[i].expression).variables if calc.key_of(v) not in self.known]
-        if self.rows[i].key:
+        if unknown and self.known and self.rows[i].key:
+            self.said.set_message("warning", tr("results.calc.unrecorded", names=", ".join(f"[{v}]" for v in unknown)))
+        elif self.rows[i].key:
             self.said.set_message("info", tr("results.calc.builtIn"))
         elif unknown and self.known:
             self.said.set_message("warning", tr("results.calc.unknown", names=", ".join(f"[{v}]" for v in unknown)))

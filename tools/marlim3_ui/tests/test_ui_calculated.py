@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QDialog  # noqa: E402
 from marlim3_ui.app import preferences as pref  # noqa: E402
 from marlim3_ui.app.services import services  # noqa: E402
 from marlim3_ui.core import calculated as calc  # noqa: E402
-from marlim3_ui.core import dat  # noqa: E402
+from marlim3_ui.core import dat, i18n  # noqa: E402
 from marlim3_ui.core import library as lib  # noqa: E402
 from marlim3_ui.core import results_service as rs  # noqa: E402
 from marlim3_ui.core import unit_system as us  # noqa: E402
@@ -60,7 +60,7 @@ def column(ds: dat.Dataset, start: str) -> list[float]:
 def test_the_subcooling_is_the_envelope_at_the_pressure_of_the_point_less_its_temperature(tmp_path):
     folder = profile(tmp_path / "case")
     store = rs.ProfileStore()
-    store.calculator = calc.Calculator((calc.BUILT_IN,), ENVELOPE)
+    store.calculator = calc.Calculator((calc.BUILT_INS[0],), ENVELOPE)
     case = rs.ResultSet().add_folder(folder)[0]
     ps = store.profiles(case, "production")
     values = column(store.get(case, ps.where[0.0], 0.0), TITLE)
@@ -68,12 +68,98 @@ def test_the_subcooling_is_the_envelope_at_the_pressure_of_the_point_less_its_te
     name = f"{TITLE} (C) C"
     assert name in ps.columns and ps.ranges[name] == pytest.approx((-5, 11))  # over the whole run
     reads = store.reads
-    store.calculator = calc.Calculator((calc.BUILT_IN,), ENVELOPE, floor=-2)
+    store.calculator = calc.Calculator((calc.BUILT_INS[0],), ENVELOPE, floor=-2)
     store.profiles(case, "production")
     assert column(store.get(case, ps.where[0.0], 0.0), TITLE) == pytest.approx([-2, 1, 11]) and store.reads == reads
     assert calc.envelope_temperature(ENVELOPE, np.array([1.0, 400.0])).tolist() == [0, 20]
     text = trend(tmp_path / "t") / "TENDP-10.dat"
     assert column(store.calculator.trend(dat.read_trend(text)), TITLE) == pytest.approx([1, -2])  # in English
+
+
+def test_the_mixture_density_weighs_each_phase_by_its_volume_in_the_pipe():
+    names = "Tempo (s);Holdup de liquido (-);Massa Especifica do Gas (kg/m3);Massa Especifica do Liquido (kg/m3);"
+    ds = calc.Calculator(calc.BUILT_INS).trend(dat.parse(f"{names}\n0;0.25;100;900;\n1;0;80;900;\n", "TENDP-1.dat"))
+    assert column(ds, "ƒ Massa específica da mistura (kg/m3)") == pytest.approx([300, 80])
+    assert ds.column_index(lambda name: name.startswith(TITLE)) < 0  # no pressure, no subcooling
+
+
+HEAD = ("Tempo (s);Temperatura (C);Temperatura Ambiente (C);Velocidade superficial do gas (m/s);"
+        "Velocidade superficial do liquido (m/s);Velocidade do gas (m/s);Velocidade do liquido (m/s);"
+        "Massa Especifica do Gas (kg/m3);Massa Especifica do Liquido (kg/m3);Termo Hidrostatico (Pa/m);Termo Friccao (Pa/m);"
+        "Vazao volumetrica standard de oleo morto + agua (Sm3/d);"
+        "Vazao volumetrica standard de gas livre + dissolvido (Sm3/d);")
+
+
+def test_the_calculations_that_come_with_the_interface():
+    rows = ("0;40;4;3;1;6;2;100;800;5000;-1000;500;75000;", "1;25;4;0;2;0;2;100;800;0;0;0;0;",
+            "2;25;4;0;0;0;0;100;800;0;0;0;0;")
+    text = "\n".join((HEAD, *rows)) + "\n"
+    ds = calc.Calculator(calc.BUILT_INS).trend(dat.parse(text, "TENDP-1.dat"))
+
+    def of(key: str) -> list:
+        """Its values; None for a blank."""
+        title = next(c.title for c in calc.BUILT_INS if c.key == key)
+        assert "calc." not in title
+        return [None if v != v else pytest.approx(v) for v in column(ds, title + " (")]
+
+    assert of("mixtureVelocity") == [4, 2, 0]
+    assert of("slipVelocity") == [4, None, 0]  # there is no gas in the second: its 0 is no velocity
+    limit = 1.22 * 100 / (1100 / 4) ** 0.5  # 14E with the no-slip density, (3 x 100 + 1 x 800) / 4
+    assert of("erosionalRatio") == [4 / limit, 2 / (122 / 800 ** 0.5), 0]
+    assert of("pressureGradient")[0] == 4000 / 98066.5 * 1000
+    assert of("frictionShare") == [100 / 6, None, None]
+    assert of("ambientDifference") == [36, 21, 21] and of("waxMargin") == [10, -5, -5]
+    assert of("gasLiquidRatio") == [150, None, None]
+    ds = calc.Calculator(calc.BUILT_INS, wax=20, erosional_c=200).trend(dat.parse(text, "TENDP-1.dat"))
+    assert of("waxMargin")[0] == 20 and of("erosionalRatio")[0] == 2 / limit
+    for language in ("en", "pt-BR"):  # °F without the 32, in both
+        i18n.set_language(language)
+        assert all(us.is_difference("C", c.title) for c in calc.BUILT_INS if c.unit == "C")
+
+
+def test_what_a_calculation_takes_from_the_options_is_there_and_is_said(window, library, tmp_path, qtbot):  # noqa: F811
+    folder = tmp_path / "case"
+    folder.mkdir()
+    (folder / "TENDP-10.dat").write_text(
+        f"{HEAD}\n0;40;4;3;1;6;2;100;800;5000;1000;500;75000;\n1;25;4;3;1;6;2;100;800;5;1;5;7;\n")
+    window.show_results([folder])
+    ws = window.results.folders
+    ws.show_view("trends")
+    view = ws.trends
+    qtbot.waitUntil(lambda: bool(view.plot.named_curves()), timeout=5000)
+
+    def drawn() -> list:
+        return [float(v) for v in view.plot.named_curves()[0].getData()[1]]
+
+    choose(view, "production", "ƒ Margem de temperatura")
+    qtbot.waitUntil(lambda: drawn() == pytest.approx([10, -5]), timeout=5000)
+    view.calculated.boxes["wax"].setValue(35)
+    qtbot.waitUntil(lambda: drawn() == pytest.approx([5, -10]), timeout=5000)
+    assert "35" in view.status.text() and services().prefs.get(pref.RESULTS_WAX_TEMPERATURE) == 35
+    choose(view, "production", "ƒ Razão de velocidade erosional")
+    qtbot.waitUntil(lambda: "C = 100" in view.status.text(), timeout=5000)
+    before = drawn()
+    view.calculated.boxes["erosion"].setValue(125)
+    qtbot.waitUntil(lambda: "C = 125" in view.status.text(), timeout=5000)
+    assert drawn() == pytest.approx([v * 0.8 for v in before])
+
+
+def test_the_window_says_what_to_record_for_a_calculation_of_the_interface(window, qtbot):  # noqa: F811
+    dialog = ui.CalculationsDialog((), ["Holdup de liquido (-) C", "Pressao (kgf/cm2) C", "Temperatura (C) C"], window)
+    qtbot.addWidget(dialog)
+    dialog.list.setCurrentRow(0)
+    assert dialog.said.text() == tr("results.calc.builtIn")
+    dialog.list.setCurrentRow(1)  # the mixture density
+    assert dialog.said.text() == tr("results.calc.unrecorded", names="[Liquid density], [Gas density]")
+    assert not dialog.remove_btn.isEnabled() and dialog.calculations() == []
+
+
+def test_a_calculation_of_the_user_with_the_name_of_a_new_one_of_the_interface_stays(window, library, tmp_path):  # noqa: F811
+    own = calc.Calculation("Massa específica da mistura", "kg/m3", "[Massa Especifica do Liquido]")
+    calc.save(library, [own])
+    ws = window.results.folders
+    ui.refresh_calculator(ws)
+    assert ws.store.calculator.calculations == (calc.BUILT_INS[0], *calc.BUILT_INS[2:], own)
 
 
 def test_other_calculations_read_no_file_again(tmp_path):
@@ -115,7 +201,7 @@ def test_functions_and_what_cannot_be_worked_out(tmp_path):
 
 
 def test_the_user_s_calculations_are_a_file_of_the_library(tmp_path):
-    own = calc.Calculation("Velocidade da mistura", "m/s", "[Velocidade superficial de gas] * 2")
+    own = calc.Calculation("Dobro da velocidade", "m/s", "[Velocidade superficial de gas] * 2")
     assert calc.load(tmp_path) == ()
     calc.save(tmp_path / "nova", [own])
     assert calc.load(tmp_path / "nova") == (own,) and not calc.problem(own)
@@ -160,7 +246,7 @@ def test_profiles_and_trends_draw_the_subcooling_with_the_curve_chosen(window, l
     assert view.selected_variables("production") == [f"{TITLE} (C) C"]  # still chosen
     assert list(view.plot.named_curves()[0].getData()[1]) == pytest.approx([-4, 1, 11])
     assert list(view.plot._views) == ["C|Δ"]  # a difference of temperatures: no 32 when shown in °F
-    view.calculated.floor.setValue(-3)
+    view.calculated.boxes["floor"].setValue(-3)
     qtbot.waitUntil(lambda: list(view.plot.named_curves()[0].getData()[1]) == pytest.approx([-3, 1, 11]), timeout=5000)
     assert services().prefs.get(pref.RESULTS_SUBCOOLING_FLOOR) == -3
     ws.show_view("trends")
@@ -169,10 +255,10 @@ def test_profiles_and_trends_draw_the_subcooling_with_the_curve_chosen(window, l
     choose(trends, "production", TITLE)
     qtbot.waitUntil(lambda: bool(trends.plot.named_curves())
                     and list(trends.plot.named_curves()[0].getData()[1]) == pytest.approx([1, -2]), timeout=5000)
-    assert trends.calculated.floor.value() == -3 and outside not in trends.status.text()
+    assert trends.calculated.boxes["floor"].value() == -3 and outside not in trends.status.text()
     us.set_current(us.UnitSystem(overrides={"temperature": "F"}))
     trends.calculated.apply_units()
-    assert trends.calculated.floor.value() == pytest.approx(-5.4)  # a difference: no 32
+    assert trends.calculated.boxes["floor"].value() == pytest.approx(-5.4)  # a difference: no 32
     us.set_current(us.UnitSystem())
     ws.show_view("pt")  # the same curve there
     assert ws.pt.hydrate.currentText() == "Gás"

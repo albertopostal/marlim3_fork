@@ -11,7 +11,7 @@ Layout (Tramo)::
     │                      ││ Ajuda Contextual  │
     └──────────────────────┘└───────────────────┘
 
-The view switcher (Tramo · Permanente · Tabela · Resumo · Texto · Seções, ▥ and ⋯) is ``view_bar``: the
+The view switcher (Tramo · Permanente · Dutos · Seções…, ▥ and ⋯) is ``view_bar``: the
 first row of the tab, under the line of open models. Running, the run state and the results live in the
 window's command bar.
 
