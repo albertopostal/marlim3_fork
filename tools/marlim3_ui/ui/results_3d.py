@@ -59,6 +59,8 @@ LINE, SERVICE = "production", "service"  # the engine writes the flow pattern of
 SAMPLED = 60  # instants of a run read to know what they have in common
 PACE = 0.5  # slug units a second, at the fastest instant of the run
 GAS_PACE = 1.6  # and marks of the gas in the annulus
+LIFT_TYPES = {ft.ORIFICE: "results.scene.lift.orifice", ft.CALIBRATED: "results.scene.lift.calibrated",
+              ft.VENTURI: "results.scene.lift.venturi"}
 TOGETHER = 1.0  # s: the two lines at instants farther apart than this are said to be
 #: the buttons that go to a part of the line: how much of it is seen, in radii of the pipe, and from what height
 VIEWS = {"well": (20.0, 2.0), "line": (22.0, 16.0), "riser": (26.0, -2.0)}
@@ -289,6 +291,7 @@ class FittingList(Retranslatable, QListWidget):
         for fitting, state in work.fittings:
             text = ": ".join(part for part in (fitting_name(fitting), state_text(state)) if part)
             tip = [tr(f"results.scene.kit.{fitting.key}{'.' + fitting.role if fitting.role else ''}.tip")]
+            tip += [tr(LIFT_TYPES[of])] if (of := fitting.raw.get("tipoValvula")) in LIFT_TYPES else []
             tip += [pressures_text(state)] if state.annulus is not None else []
             tip += [tr("results.scene.notDrawn")] if fitting.s is None else []
             rows.append((colour(fitting, state, colors), text, "\n".join([text, *tip])))  # the row may be cut short

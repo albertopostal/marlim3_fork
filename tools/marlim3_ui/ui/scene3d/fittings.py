@@ -5,9 +5,10 @@ eye and is painted in the order it comes (a shine under 0 says so):
 
 * ``gas_marks``: darts that go along the annulus as the gas does, farther apart where it is faster, and none where it
   stands still;
-* ``gas_lift``: a gas-lift valve is a pocket on the side of the tubing, cut open. Open, it is blue, its plug is up and
-  the gas is seen going through the port and up the tubing as bubbles. Closed, it is dark, with its plug across the
-  port and no gas.
+* ``gas_lift``: a calibrated gas-lift valve is a pocket on the side of the tubing, cut open. Open, it is blue, its plug
+  is up and the gas is seen going through the port and up the tubing as bubbles. Closed, it is dark, with its plug
+  across the port and no gas. An orifice and a Venturi have no plug: they are only a passage through a small block on
+  the wall of the tubing, straight or with a throat, in the same colours, with a bar across it when no gas passes.
 
 The other valves are two cones that meet, as on a flow diagram: green when open, red when closed and the orange of
 Marlim 3 in between. Everything is a few radii of the pipe large, whatever its true size, and never less than some
@@ -348,8 +349,13 @@ def gas_lift(drawing: fs.Drawing, work: ft.Work, shift: float, eye: np.ndarray, 
             continue
         place = _Place.of(drawing, fitting.s)
         size = max(place.radius, LEAST * pixel * float(np.linalg.norm(eye - place.at)))
-        reach = max(float(np.interp(fitting.s, drawing.s, outer)) / size, place.radius / size + 1.1)
-        out += _pocket(_Sheet.of(place.at, place.way, eye), size, place.radius / size, reach, state, down, shift, colors)
+        sheet, wall, casing = _Sheet.of(place.at, place.way, eye), place.radius / size, float(
+            np.interp(fitting.s, drawing.s, outer)) / size
+        if fitting.raw.get("tipoValvula") == ft.CALIBRATED:
+            out += _pocket(sheet, size, wall, max(casing, wall + 1.1), state, down, shift, colors)
+        else:
+            out += _passage(sheet, size, wall, min(max(0.6 * (casing - wall), 0.5), 0.8), state,
+                            fitting.raw.get("tipoValvula") == ft.VENTURI, down, shift, colors)
     return np.concatenate(out) if out else _NONE
 
 
@@ -383,9 +389,36 @@ def _pocket(sheet: _Sheet, size: float, wall: float, reach: float, state: ft.Sta
     fill(_disc((middle, seat), 0.27), colors.steel if state.word != ft.UNKNOWN else colors.unknown)
     if not is_open:
         return out
-    # down the annulus, through the port and up the tubing
-    outside = reach + 0.40
-    way = np.array([(outside, 2.4 * down), (outside, 0.45 * down), (reach, 0.0), (wall, 0.0), (0.35 * wall, 0.7),
+    return out + _jet(sheet, size, wall, reach, reach + 0.40, down, shift, colors)
+
+
+def _passage(sheet: _Sheet, size: float, wall: float, wide: float, state: ft.State, venturi: bool, down: float,
+             shift: float, colors: SceneColors) -> list[np.ndarray]:
+    """An orifice or a Venturi: a block ``wide`` on the wall of the tubing, above and below its passage."""
+    is_open, body = state.word == ft.OPEN, _lift_colour(state, colors)
+    left, right = wall - 0.14, wall + wide
+    middle, mouth, throat = (left + right) / 2, 0.72 if venturi else 0.22, 0.13 if venturi else 0.22
+    out = [sheet.fill([(left - 0.10, -1.2), (right + 0.10, -1.2), (right + 0.10, 1.2), (left - 0.10, 1.2)],
+                      colors.lift_edge, size),
+           sheet.fill([(left - 0.10, -mouth), (right + 0.10, -mouth), (right + 0.10, mouth), (left - 0.10, mouth)],
+                      colors.port if is_open else colors.lift_edge, size)]
+    for side in (-1.0, 1.0):
+        for grow, color in ((0.09, colors.lift_edge), (0.0, body)):
+            out.append(sheet.fill([(left - grow, side * (mouth - grow)), (middle, side * (throat - grow)),
+                                   (right + grow, side * (mouth - grow)), (right + grow, side * (1.10 + grow)),
+                                   (left - grow, side * (1.10 + grow))], color, size))
+    if is_open:
+        return out + _jet(sheet, size, wall, right, right + 0.12, down, shift, colors, 0.7)
+    out.append(sheet.fill([(middle - 0.09, -0.42), (middle + 0.09, -0.42), (middle + 0.09, 0.42), (middle - 0.09, 0.42)],
+                          colors.steel if state.word == ft.CLOSED else colors.unknown, size))
+    return out
+
+
+def _jet(sheet: _Sheet, size: float, wall: float, reach: float, outside: float, down: float, shift: float,
+         colors: SceneColors, small: float = 1.0) -> list[np.ndarray]:
+    """The gas: down the annulus at ``outside``, in through the valve from ``reach`` to ``wall``, and up the tubing."""
+    out: list[np.ndarray] = []
+    way = np.array([(outside, 2.4 * down * small), (outside, 0.45 * down), (reach, 0.0), (wall, 0.0), (0.35 * wall, 0.7),
                     (0.05 * wall, 2.4), (0.0, 5.0)])
     along = np.concatenate(([0.0], np.cumsum(np.hypot(*np.diff(way, axis=0).T))))
     enters = float(along[3])
@@ -393,15 +426,16 @@ def _pocket(sheet: _Sheet, size: float, wall: float, reach: float, state: ft.Sta
         at = (k + shift % 1.0) / JET * float(along[-1])
         u, v = (float(np.interp(at, along, way[:, j])) for j in range(2))
         if at < enters:
+            thin = small if at < along[1] else small**3  # the passage of an orifice is to be seen around it
             ahead = [float(np.interp(at + 0.2, along, way[:, j])) for j in range(2)]
-            out += _dart(sheet, (u * size, v * size), (ahead[0] - u, ahead[1] - v), 0.30 * size, 0.85 * size,
-                         colors.lift, colors.lift_edge, 0.07 * size)
+            out += _dart(sheet, (u * size, v * size), (ahead[0] - u, ahead[1] - v), 0.30 * size * thin,
+                         0.85 * size * thin, colors.lift, colors.lift_edge, 0.07 * size)
         else:
             gone = (at - enters) / (float(along[-1]) - enters)
-            grown = min(0.42 * wall, 0.42) * math.sin(math.pi * min(0.25 + 0.75 * gone, 1.0)) ** 0.5
+            grown = small * min(0.42 * wall, 0.42) * math.sin(math.pi * min(0.25 + 0.75 * gone, 1.0)) ** 0.5
             for radius, color in ((grown + 0.07, colors.lift_edge), (grown, colors.lift), (0.55 * grown, colors.port)):
                 if grown > 0.03:
-                    fill(_disc((u, v), radius), color)
+                    out.append(sheet.fill(_disc((u, v), radius), color, size))
     return out
 
 
