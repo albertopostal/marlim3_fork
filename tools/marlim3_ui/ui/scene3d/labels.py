@@ -44,6 +44,7 @@ class Label:
     reach: float = 0.0  # how far from the place it goes there, in the scene: past what is drawn on that side
     near: float = 0.0  # and on the other sides
     color: str = ""  # of its dot: what a piece of equipment does
+    clear: float = 0.0  # around the place, in the scene: kept free of the other plates
 
 
 @dataclass(frozen=True)
@@ -104,14 +105,20 @@ def place(labels: Sequence[Label], camera: Camera, width: int, height: int, font
     used = list(taken)
     line = QFontMetricsF(fonts.strong).height() + 2 * PAD_Y
     room = QRectF(0, 0, width, height).adjusted(MARGIN, MARGIN, -MARGIN, -MARGIN)
+    kept = {}
+    for label, (x, y, depth) in zip(labels, at):
+        if label.clear and depth > 0:
+            free = label.clear / (camera.pixel(height) * float(depth))
+            kept[label] = QRectF(float(x) - free, float(y) - free, 2 * free, 2 * free)
     for label, (x, y, depth) in zip(labels, at):
         if depth <= 0 or not (0 <= x <= width and 0 <= y <= height):
             continue
         anchor = QPointF(float(x), float(y))
         wide = _width(_parts(label, fonts)) + 2 * PAD_X + (SWATCH if label.color else 0.0)
         pixel = camera.pixel(height) * float(depth)
+        blocked = [*used, *(rect for other, rect in kept.items() if other is not label)]
         plate = next((rect for rect in _candidates(label, anchor, wide, line, pixel, room) if room.contains(rect)
-                      and not any(rect.adjusted(-APART, -APART, APART, APART).intersects(u) for u in used)), None)
+                      and not any(rect.adjusted(-APART, -APART, APART, APART).intersects(u) for u in blocked)), None)
         if plate is not None:
             used.append(plate)
         out.append(Placed(label, anchor, plate))

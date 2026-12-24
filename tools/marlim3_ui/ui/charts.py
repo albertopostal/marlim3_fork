@@ -222,13 +222,13 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
         self.legend.rename(curve, name)
 
     def fix_y(self, ranges: dict[str, tuple[float, float]]) -> None:
-        """Hold each unit's Y axis at ``ranges[unit]`` (min, max), padded a little, instead of fitting the
-        curves shown. On a log axis only positive ranges can be held."""
+        """Hold each Y axis at the range of its key (``axis_key``), or else of its unit, padded a little, instead of
+        fitting the curves shown. On a log axis only positive ranges can be held."""
         for key, vb in self._views.items():
-            unit = key.split("|")[0]
-            if unit not in ranges:
+            span = ranges.get(key, ranges.get(key.split("|")[0]))
+            if span is None:
                 continue
-            lo, hi = ranges[unit]
+            lo, hi = span
             if not (math.isfinite(lo) and math.isfinite(hi)):
                 continue
             if self.log_y:

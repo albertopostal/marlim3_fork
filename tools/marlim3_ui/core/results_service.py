@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import dat
+from .calculated import Calculator, written
 from .results import find_dat_files
 
 PROFILE_MEMORY = 256 * 2**20  # bytes of profile values kept (1,000 instants of 100 cells x 16 columns: 13 MB)
@@ -291,13 +292,14 @@ def profile_ranges(path: Path) -> dict[str, tuple[float, float]]:
 @dataclass
 class _Read:
     """A profile file as last read: its stamp then (``file_stamp``), index and spans, and its numbers while they
-    are kept in memory (``ProfileStore``)."""
+    are kept in memory (``ProfileStore``), with the variables that ``calculator`` adds."""
 
     path: Path
     stamp: tuple[int, int]
     index: dat.ProfileIndex
     ranges: dict[str, tuple[float, float]]
     values: dat.ProfileValues | None
+    calculator: Calculator
 
 
 @dataclass
@@ -370,6 +372,7 @@ class ProfileStore:
 
     def __init__(self, memory: int = PROFILE_MEMORY):
         self.memory = memory
+        self.calculator = Calculator()  # the calculated variables added to every file; set it to change them
         self.reads = 0  # files read so far
         self._files: dict[tuple[str, str], _Read] = {}
         self._kept: OrderedDict[tuple[str, str], int] = OrderedDict()  # files with their numbers, oldest use first
@@ -393,19 +396,33 @@ class ProfileStore:
     def _profiles(self, case: CaseFolder, line: str) -> ProfileSet:
         stamps = _stamps(case.path)
         wanted = [(f, self._key(case, f), stamps.get(f.name) or file_stamp(f)) for f in case.of("profile", line)]
-        signature = tuple((key[1], stamp) for _f, key, stamp in wanted)
+        calculator = self.calculator
+        signature = (calculator, *((key[1], stamp) for _f, key, stamp in wanted))
         with self._lock:
             known = self._sets.get((case.key, line))
             if known is not None and known[0] == signature:
                 return known[1]
             stale = [(f, key, stamp) for f, key, stamp in wanted
-                     if key not in self._files or self._files[key].stamp != stamp]
+                     if key not in self._files or self._files[key].stamp != stamp
+                     or (self._files[key].calculator != calculator and self._files[key].values is None)]
             self.reads += len(stale)
+            again = [(key, self._files[key]) for _f, key, _s in wanted if key in self._files
+                     and self._files[key].calculator != calculator and key not in {k for _g, k, _t in stale}]
+        for key, read in again:  # other calculations over the numbers in memory: nothing is read
+            old = read.values
+            if old is None:  # given back meanwhile, for the room of another file
+                old = dat.read_profile_values(read.path)
+            pv = calculator.profiles(written(old))
+            with self._lock:
+                self._drop(key)
+                self._files[key] = made = _Read(read.path, read.stamp, pv.index, pv.ranges, pv, calculator)
+                self._keep(key, made)
         if stale:
-            for (f, key, stamp), pv in zip(stale, self._read([f for f, _k, _s in stale])):
+            for (f, key, stamp), plain in zip(stale, self._read([f for f, _k, _s in stale])):
+                pv = calculator.profiles(plain)
                 with self._lock:
                     self._drop(key)
-                    self._files[key] = read = _Read(f, stamp, pv.index, pv.ranges, pv)
+                    self._files[key] = read = _Read(f, stamp, pv.index, pv.ranges, pv, calculator)
                     self._keep(key, read)
         with self._lock:
             ps = ProfileSet.of([self._files[key] for _f, key, _s in wanted if key in self._files])
@@ -453,11 +470,14 @@ class ProfileStore:
         key = self._key(case, path)
         pv = self._values(key)
         if pv is None:
-            pv = dat.read_profile_values(path)
+            with self._lock:
+                read = self._files.get(key)
+            calculator = read.calculator if read is not None else self.calculator
+            pv = calculator.profiles(dat.read_profile_values(path))
             with self._lock:
                 self.reads += 1
                 read = self._files.get(key)
-                if read is not None and read.values is None:
+                if read is not None and read.values is None and read.calculator == calculator:
                     read.values = pv
                     self._keep(key, read)
         return dat.instant_dataset(path, pv, time)

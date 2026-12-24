@@ -22,6 +22,7 @@ from marlim3_ui.app import preferences as pref  # noqa: E402
 from marlim3_ui.core import dat  # noqa: E402
 from marlim3_ui.core import fittings as ft  # noqa: E402
 from marlim3_ui.core import flow_scene as fs  # noqa: E402
+from marlim3_ui.core import pigs  # noqa: E402
 from marlim3_ui.core.i18n import tr  # noqa: E402
 from marlim3_ui.tests.test_ui_flow_scene import (  # noqa: E402, F401 (fixtures)
     OFFSHORE_CELLS, drawing_of, flow_at, gas_lifted, layout_of, offshore, scene_of,
@@ -29,7 +30,7 @@ from marlim3_ui.tests.test_ui_flow_scene import (  # noqa: E402, F401 (fixtures)
 from marlim3_ui.tests.test_ui_results import prefs, window  # noqa: E402, F401 (fixtures)
 from marlim3_ui.tests.test_ui_results_3d import shown, write_case  # noqa: E402, F401 (fixtures)
 from marlim3_ui.ui.design.flow import flow_colors, scene_colors  # noqa: E402
-from marlim3_ui.ui.scene3d import fittings  # noqa: E402
+from marlim3_ui.ui.scene3d import fittings, labels  # noqa: E402
 from marlim3_ui.ui.scene3d.scenery import VERTEX, Shown, rgb  # noqa: E402
 
 LOWER, UPPER = 350.0, 650.0  # m from the bottom: the two gas-lift valves, at 3150 and 2850 m of the gas line
@@ -266,3 +267,63 @@ def test_a_line_without_equipment_has_no_list(shown, tmp_path):  # noqa: F811 - 
     view = shown(write_case(tmp_path / "caso"))
     assert view.fittings.isHidden() == (view.fittings.count() == 0)
     assert not view.fittings.findItems("VGL", Qt.MatchFlag.MatchContains)
+
+
+# ---------------------------------------------------------------- the pigs
+
+
+def pigged(**over) -> dict:
+    return offshore(pig=[{"ativo": True, "id": 0, "lancador": 1000, "recebedor": 3000, "tempo": 100, "folgaArea": 0.0,
+                          "deltaPressao": 0.1, "cdPig": 0.84, **over}])
+
+
+def trips_of(doc: dict, gas: float = 3.0, times=(0, 100, 300, 2000)):
+    flows = [replace(flow_at(OFFSHORE_CELLS, 2, gas=gas), time=float(t)) for t in times]
+    return pigs.trips(ft.find(doc, layout_of(doc)), flows)
+
+
+def test_a_pig_goes_as_fast_as_the_mixture_from_its_launcher_to_its_receiver():
+    (trip,) = trips_of(pigged())  # 3 m/s of gas and 1 of liquid
+    start, end = trip.start, trip.end
+    assert trip.at(50) == (pigs.WAITING, start) and trip.arrived and not trip.leaks
+    word, s = trip.at(200)
+    assert word == pigs.MOVING and s == pytest.approx(start + 400, abs=1)
+    assert trip.times[-1] == pytest.approx(100 + (end - start) / 4, abs=1) and trip.at(1999) == (pigs.ARRIVED, end)
+    assert trip.gap == 1700  # s without a profile
+    (stopped,) = trips_of(pigged(folgaArea=0.1), gas=-1.0)
+    assert stopped.at(2000) == (pigs.MOVING, start) and not stopped.arrived and stopped.leaks
+    assert trips_of(pigged(tempo=5000)) == () and trips_of(offshore()) == ()  # after the run; no pig
+
+
+def test_the_pig_is_drawn_where_it_is_while_it_travels():
+    doc = pigged()
+    drawing, found = fs.draw(layout_of(doc)), trips_of(doc)
+    eye = np.array((0.0, 0.0, 3.0))
+    for time, there in ((50, False), (200, True), (1999, False)):
+        work = ft.Work(pigs.travelling(found, time))
+        picture = fittings.pigs(drawing, work, eye, 1e-6, COLORS)
+        assert bool(len(picture)) == there
+        assert not len(fittings.solids(drawing, work, COLORS, ("#000000", "#ffffff")))
+        if there:
+            s = found[0].at(time)[1]
+            assert np.abs(picture[:, :3].mean(0) - drawing.at(s)).max() < 2 * drawing.radius.max()
+
+
+def test_the_view_says_where_the_pig_is_and_that_it_is_an_estimate(shown, tmp_path, qtbot):  # noqa: F811
+    view = shown(write_case(tmp_path / "case", pigged(), instants=(0, 200, 2000)))
+
+    def row() -> str:
+        texts = [view.fittings.item(i).text() for i in range(view.fittings.count())]
+        return next(t for t in texts if t.startswith(tr("results.scene.kit.pig.traveller") + ":"))
+
+    assert row().endswith(tr("results.scene.state.waiting")) and not view.status.text()
+    view.time.slider.setValue(1)
+    qtbot.waitUntil(lambda: "≈" in row(), timeout=5000)
+    assert "200" in view.status.text() or "1800" in view.status.text()
+    pig = next(label for label in view.canvas.labels if "≈" in label.strong)
+    placed = labels.place(view.canvas.labels, view.canvas.camera, 800, 600, labels.Fonts.of_window())
+    where = next(item.anchor for item in placed if item.label is pig)
+    assert not any(item.plate is not None and item.plate.contains(where) for item in placed)  # the pig is seen
+    view.time.slider.setValue(2)
+    qtbot.waitUntil(lambda: row().endswith(tr("results.scene.state.arrived")), timeout=5000)
+    assert not view.status.text()

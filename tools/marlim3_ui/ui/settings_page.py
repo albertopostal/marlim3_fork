@@ -318,6 +318,7 @@ class SettingsPage(Retranslatable, QWidget):
         self.language.currentIndexChanged.connect(self.changed)
         self.parallelism.valueChanged.connect(self.changed)
         self.confirm_replace.toggled.connect(self.changed)
+        self.confirm_save.toggled.connect(self.changed)
         self.svc.draftChanged.connect(self._external_draft)
         self.svc.settingsChanged.connect(self._external_draft)
         self.load(self.svc.draft())
@@ -358,7 +359,10 @@ class SettingsPage(Retranslatable, QWidget):
         self.parallelism_note = QLabel(objectName="muted", wordWrap=True)
         self.confirm_replace = QCheckBox()
         self.confirm_replace_note = QLabel(objectName="muted", wordWrap=True)
-        for w in (self.parallelism_note, self.confirm_replace, self.confirm_replace_note):
+        self.confirm_save = QCheckBox()
+        self.confirm_save_note = QLabel(objectName="muted", wordWrap=True)
+        for w in (self.parallelism_note, self.confirm_save, self.confirm_save_note, self.confirm_replace,
+                  self.confirm_replace_note):
             ex.addWidget(w)
 
         for name, attr in (("python", "python"), ("mr2", "mr2")):
@@ -416,6 +420,7 @@ class SettingsPage(Retranslatable, QWidget):
             self.python.setText(s.python)
             self.mr2.setText(s.mr2Executable)
             self.confirm_replace.setChecked(s.confirmReplace)
+            self.confirm_save.setChecked(s.confirmSave)
             self._hide_panel_on_focus = s.hidePanelOnFocus  # kept in the JSON, not shown
             self._set_engines(s.engines)
         finally:
@@ -435,7 +440,8 @@ class SettingsPage(Retranslatable, QWidget):
         return prefs_vm.normalized(Settings(
             self.language.currentData(), [r.value() for r in self.rows], self.output.text().strip(),
             self.parallelism.value(), self.python.text().strip() or "python", self.mr2.text().strip(),
-            getattr(self, "_hide_panel_on_focus", True), self.confirm_replace.isChecked()))
+            getattr(self, "_hide_panel_on_focus", True), self.confirm_replace.isChecked(),
+            self.confirm_save.isChecked()))
 
     def changed(self, *_a) -> None:
         if self._loading:
@@ -561,6 +567,7 @@ class SettingsPage(Retranslatable, QWidget):
             self.assoc_note: "settings.associate.note", self.output_label: "engine.output",
             self.parallelism_label: "settings.parallelism", self.parallelism_note: "settings.parallelism.note",
             self.confirm_replace: "settings.confirmReplace", self.confirm_replace_note: "settings.confirmReplace.note",
+            self.confirm_save: "settings.confirmSave", self.confirm_save_note: "settings.confirmSave.note",
             self.python_label: "settings.python", self.python_note: "settings.python.note",
             self.mr2_label: "settings.mr2", self.mr2_note: "settings.mr2.note",
             self.engines_guide: "settings.engines.guide", self.add_btn: "settings.engine.add",

@@ -263,6 +263,7 @@ class Sketch:
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if not dry:
             _flats(p, view, fittings.gas_lift(self.drawing, self.work, gas, eye, pixel, self.colors))
+            _flats(p, view, fittings.pigs(self.drawing, self.work, eye, pixel, self.colors))
 
     def _line(self, p: QPainter, tube: _Tube, shift: float) -> None:
         assert self.drawing is not None and self.stage is not None and self.stations is not None

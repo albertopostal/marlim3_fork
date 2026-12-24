@@ -27,10 +27,10 @@ from ..core import results_service as rs
 from ..core import unit_system as us
 from ..core.i18n import tr
 from . import tasks
+from .calculated import fill_hydrates, library_folder
 from .charts import KeptCurves, MultiAxisPlot, pen_style
 from .components.number_field import DecimalBox
 from .design import charts as design
-from .library_page import default_library
 from .live import UnitAware
 from .results_parts import no_instants, profiles_unread, unread_notes
 from .results_page import (
@@ -41,11 +41,6 @@ from .widgets import ElidingComboBox, alive
 
 HYDRATE_P, HYDRATE_T = lib.KINDS["hydrate"].unit, "C"  # the units of a library hydrate curve
 CONSTANT_RANGE = (-100.0, 400.0)  # °C
-
-
-def library_folder() -> Path:
-    value = services().prefs.get(pref.LIBRARY_FOLDER)
-    return Path(value) if value else default_library()
 
 
 def constant_name(text: str) -> str:
@@ -173,14 +168,7 @@ class PTProfilesView(UnitAware, _ChartTab):
 
     def fill_hydrates(self) -> None:
         """The library's hydrate curves (read again with the cases: a curve saved meanwhile appears)."""
-        current = self.hydrate.currentData() if self.hydrate.count() else services().prefs.get(pref.RESULTS_PT_HYDRATE)
-        self.hydrate.blockSignals(True)
-        self.hydrate.clear()
-        self.hydrate.addItem(tr("results.pt.hydrateNone"), "")
-        for path in lib.profile_files(library_folder(), "hydrate"):
-            self.hydrate.addItem(path.stem, str(path))
-        self.hydrate.setCurrentIndex(max(0, self.hydrate.findData(current)))
-        self.hydrate.blockSignals(False)
+        fill_hydrates(self.hydrate)
 
     # ---- loading
 

@@ -7,7 +7,8 @@ diameter, so two sliders set the scales of the drawing: how many times larger th
 and how many times taller than its width the line is. The picture says both.
 
 The equipment of the model is on the line, in the colour of what it does at the instant, and the gas goes down the
-annulus and through the gas-lift valves that are open (``core.fittings``).
+annulus and through the gas-lift valves that are open (``core.fittings``). A pig goes along the line from its launcher
+to its receiver, where the recorded velocities take it (``core.pigs``: an estimate, and said to be one).
 
 The scenery and the speed of the flow are illustrative: the results are the patterns, the liquid holdup that shapes
 them and the numbers of the labels. The time slider, and its button that plays the simulation, only show recorded
@@ -17,7 +18,7 @@ instants.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 
 import numpy as np
@@ -34,7 +35,7 @@ from ..core import dat
 from ..core import fittings as ft
 from ..core import flow_patterns as fp
 from ..core import flow_scene as fs
-from ..core import lithology
+from ..core import lithology, pigs
 from ..core import results_service as rs
 from ..core import unit_system as us
 from ..core.case_model import CaseModel, ModelStore, read_model, shown_patterns
@@ -80,6 +81,7 @@ class Found:
     service: rs.ProfileSet  # the profiles of the gas line; without instants when there are none
     fittings: tuple[ft.Fitting, ...] = ()
     fastest: float = 0.0  # the highest speed of the gas in the annulus over the run
+    trips: tuple[pigs.Trip, ...] = ()  # of the pigs
 
 
 def read_case(store: rs.ProfileStore, models: ModelStore, case: rs.CaseFolder) -> Found | None:
@@ -102,7 +104,22 @@ def read_case(store: rs.ProfileStore, models: ModelStore, case: rs.CaseFolder) -
     gases = [ft.gas_of(store.get(case, service.where[t], t), t)
              for t in service.times[::max(1, len(service.times) // SAMPLED)]]
     fastest = max((gas.fastest(layout) for gas in gases if gas is not None), default=0.0)
-    return Found(case, profiles, model, layout, fs.run_of(flows), service, ft.find(doc, layout), fastest)
+    fittings = ft.find(doc, layout)
+    return Found(case, profiles, model, layout, fs.run_of(flows), service, fittings, fastest,
+                 read_trips(store, case, profiles, model, fittings))
+
+
+def read_trips(store: rs.ProfileStore, case: rs.CaseFolder, profiles: rs.ProfileSet, model: CaseModel,
+               fittings: tuple[ft.Fitting, ...]) -> tuple[pigs.Trip, ...]:
+    """The way of each pig, through every instant recorded since the first one is launched."""
+    waiting = pigs.launched(fittings)
+    if not waiting:
+        return ()
+    first = min(float(launcher.raw["tempo"]) for launcher, _end in waiting)
+    before = [t for t in profiles.times if t <= first][-1:]
+    flows = [fs.flow_of(store.get(case, profiles.where[t], t), model.criteria, t)
+             for t in (*before, *(t for t in profiles.times if t > first))]
+    return pigs.trips(fittings, [flow for flow in flows if flow is not None])
 
 
 # ---------------------------------------------------------------- texts
@@ -137,6 +154,8 @@ def state_text(state: ft.State, value: bool = True) -> str:
     numbers = []
     if value and state.value is not None and state.word != ft.OFF:
         numbers = [us.measure(state.value, state.unit, "gas" if state.unit == "Sm3/d" else "", 1)]
+        if state.word == pigs.MOVING:  # a place, and only an estimate of it
+            numbers = ["≈ " + us.measure(state.value, state.unit, "length", 0)]
     if value and state.passing is not None and state.passing_unit:
         numbers = [us.measure(state.passing, state.passing_unit, "gas", 0 if "3/" in state.passing_unit else 3)]
     return " · ".join(text for text in (word, *numbers) if text)
@@ -159,15 +178,19 @@ def fitting_labels(drawing: fs.Drawing, work: ft.Work, colors: SceneColors) -> t
     out, marks = [], {mark.kind for mark in drawing.layout.marks}
     past = 2.2 * float(drawing.radius.max())
     placed = [(fitting, state, at) for (fitting, state), at in zip(work.fittings, anchors(drawing, work))]
-    for fitting, state, at in sorted(placed, key=lambda item: item[0].kind != ft.GAS_LIFT):
+    for fitting, state, at in sorted(placed, key=lambda item: item[0].kind not in (ft.GAS_LIFT, ft.TRAVELLER)):
         if at is None or not state.word or _MARKED.get(fitting.key) in marks:
             continue
+        if fitting.kind == ft.TRAVELLER and state.word != pigs.MOVING:
+            continue  # it is in a trap
         layout = drawing.layout
         upright = fitting.beside or (layout.well is not None and layout.well[0] <= (fitting.s or 0.0) <= layout.well[1])
         reach = 1.6 * past if fitting.kind == ft.GAS_LIFT else past
-        out.append(Label(at, fitting_name(fitting), state_text(state, value=False), "",
+        said = state_text(state, value=fitting.kind == ft.TRAVELLER)
+        out.append(Label(at, fitting_name(fitting), said, "",
                          LEFT if fitting.beside else RIGHT if upright else ABOVE, reach, reach,
-                         colour(fitting, state, colors)))
+                         colour(fitting, state, colors),
+                         2.0 * float(drawing.radius.max()) if fitting.kind == ft.TRAVELLER else 0.0))
     return tuple(out)
 
 
@@ -252,6 +275,15 @@ def describe(view: FlowSceneView, s: float) -> list[str]:
     layout, work = view.found.layout, view.canvas.work if view.canvas.shown.equipment else ft.Work()
     return [*readout(view.flow, s, layout), *annulus_readout(view.gas, layout, s),
             *fitting_readout(view.canvas.scene.drawing, work, s)]
+
+
+def trip_notes(found: Found, time: float) -> list[str]:
+    """That the place of a pig on its way is an estimate, and what it depends on."""
+    moving = [trip for trip in found.trips if trip.at(time)[0] == pigs.MOVING]
+    if not moving:
+        return []
+    return [tr("results.scene.pig.estimate", gap=us.measure(max(trip.gap for trip in moving), "s", "time", 0))
+            + (" " + tr("results.scene.pig.leaks") if any(trip.leaks for trip in moving) else "")]
 
 
 def part_of(layout: fs.Layout, view: str) -> tuple[float, float] | None:
@@ -545,6 +577,9 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         self.flow = flow
         self.gas = ft.gas_of(datasets[1], service_time) if service_time is not None else None
         work = ft.work(scene.drawing, found.fittings, flow, self.gas, found.fastest)
+        travelling = pigs.travelling(found.trips, flow.time)  # in the list right after the traps
+        after = max((i for i, (f, _s) in enumerate(work.fittings, 1) if f.kind == ft.PIG), default=0)
+        work = replace(work, fittings=(*work.fittings[:after], *travelling, *work.fittings[after:]))
         self.canvas.set_flow(fs.stations(scene.drawing, flow, found.run.holdup), self._labels(work),
                              PACE * fs.movement(flow, found.run), work, GAS_PACE * work.pace)
         self.fittings.show_work(self.canvas.work)
@@ -557,6 +592,7 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
             missing.append(tr("results.scene.noService"))
         elif found.layout.annulus and self.gas is not None and self.gas.speeds is None:
             missing.append(tr("results.scene.noGasRate"))
+        missing += trip_notes(found, flow.time)
         unread = [note + "." for note in unread_notes([*found.profiles.unread, *found.service.unread])]
         self.status.setText(" ".join(missing + ([] if found.layout.from_model else [tr("results.scene.noModel")])
                                      + unread))
