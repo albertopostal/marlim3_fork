@@ -74,7 +74,9 @@ def refresh_calculator(ws: ResultsWorkspace) -> None:
             envelope = tuple(lib.load_profile(Path(path)).points())
         except (OSError, ValueError) as e:
             problems.append(tr("results.pt.hydrateError", error=str(e)))
-    ws.store.calculator = calc.Calculator((calc.BUILT_IN, *own), envelope,
+    titles = {dat.fold(c.title) for c in own}  # written before the interface brought one with its name: it stays
+    brought = [c for c in calc.BUILT_INS if dat.fold(c.title) not in titles]
+    ws.store.calculator = calc.Calculator((*brought, *own), envelope,
                                           services().prefs.get(pref.RESULTS_SUBCOOLING_FLOOR))
     ws.calculator_problem = "; ".join(problems)
 
@@ -173,13 +175,13 @@ class CalculatedOptions(Retranslatable, UnitAware, QWidget):
 
 
 class CalculationsDialog(QDialog):
-    """The calculations: the one of the interface, to be read, and those of the user, to be changed."""
+    """The calculations: those of the interface, to be read, and those of the user, to be changed."""
 
     def __init__(self, own: Iterable[calc.Calculation], names: list[str], parent: QWidget | None = None):
         super().__init__(parent)
         self.setWindowTitle(tr("results.calc.title"))
         self.resize(920, 680)
-        self.rows = [calc.BUILT_IN, *own]
+        self.rows = [*calc.BUILT_INS, *own]
         self.known = {calc.key_of(dat.variable_name(dat.make_column(name))) for name in names}
         if names:  # in every file, and in no list
             self.known |= {calc.key_of("Length"), calc.key_of("Time")}
@@ -277,7 +279,7 @@ class CalculationsDialog(QDialog):
 
     def remove(self, *_a: Any) -> None:
         i = self.list.currentRow()
-        if i > 0:
+        if i >= 0 and not self.rows[i].key:
             del self.rows[i]
             self.list.takeItem(i)
 
@@ -319,7 +321,9 @@ class CalculationsDialog(QDialog):
             self.said.set_message("error", problem)
             return
         unknown = [v for v in calc.read(self.rows[i].expression).variables if calc.key_of(v) not in self.known]
-        if self.rows[i].key:
+        if unknown and self.known and self.rows[i].key:
+            self.said.set_message("warning", tr("results.calc.unrecorded", names=", ".join(f"[{v}]" for v in unknown)))
+        elif self.rows[i].key:
             self.said.set_message("info", tr("results.calc.builtIn"))
         elif unknown and self.known:
             self.said.set_message("warning", tr("results.calc.unknown", names=", ".join(f"[{v}]" for v in unknown)))

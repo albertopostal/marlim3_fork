@@ -39,7 +39,7 @@ if TYPE_CHECKING:  # numpy is imported where results are read: start-up never pa
 
 FILE, FORMAT = "calculos.json", 1  # in the library folder
 MARK = "ƒ "  # before the name of a calculated variable: no variable of the engine starts so
-SUBCOOLING = "subcooling"  # the key of the calculation the interface brings
+SUBCOOLING, MIXTURE_DENSITY = "subcooling", "mixtureDensity"  # the keys of the calculations the interface brings
 ENVELOPE = "hydrate_temperature"
 FLOOR = -50.0  # °C: the lowest subcooling, until the user chooses another
 #: name -> how many arguments it takes (at least, at most; None: any number)
@@ -63,19 +63,25 @@ class Calculation:
     name: str
     unit: str
     expression: str
-    key: str = ""  # of the one the interface brings
+    key: str = ""  # of one the interface brings
 
     @property
     def title(self) -> str:
         """What its column is called, without the unit."""
-        return MARK + (tr("calc.subcooling") if self.key == SUBCOOLING else self.name.strip())
+        return MARK + (tr("calc." + self.key) if self.key else self.name.strip())
 
     @property
     def uses_envelope(self) -> bool:
         return ENVELOPE in self.expression
 
 
-BUILT_IN = Calculation("", "C", f"{ENVELOPE}([Pressure]) - [Temperature]", SUBCOOLING)
+#: the ones the interface brings. The mixture is that of the engine (``MasEspGas`` and ``MasEspLiq``, by the volume each
+#: phase has in the pipe), for the trends and the runs that did not record it
+BUILT_INS = (
+    Calculation("", "C", f"{ENVELOPE}([Pressure]) - [Temperature]", SUBCOOLING),
+    Calculation("", "kg/m3", "[Liquid holdup] * [Liquid density] + (1 - [Liquid holdup]) * [Gas density]",
+                MIXTURE_DENSITY),
+)
 
 
 # ---------------------------------------------------------------- the expression
@@ -349,7 +355,7 @@ def problem(calculation: Calculation, others: Sequence[Calculation] = ()) -> str
         return tr("calc.error.badName")
     if calculation.unit.count("(") != calculation.unit.count(")"):
         return tr("calc.error.badName")
-    if any(dat.fold(calculation.title) == dat.fold(other.title) for other in (BUILT_IN, *others)):
+    if any(dat.fold(calculation.title) == dat.fold(other.title) for other in (*BUILT_INS, *others)):
         return tr("calc.error.sameName", name=name)
     try:
         read(calculation.expression)

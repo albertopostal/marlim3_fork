@@ -337,6 +337,9 @@ the data table and saved to CSV as the ones the engine wrote.
   and the view says so. **Lowest subcooling** (*Menor subresfriamento*, −50 °C at first), below the curve in *Options*, is
   the least it shows, so that places far from the envelope do not flatten the chart. The engine's own `subResfria` has
   the opposite sign and the envelope of the model.
+- **Mixture density** (*Massa específica da mistura*) comes with it too: the densities of the liquid and of the gas, each
+  by the volume it takes in the pipe (`hol`, `rhol` and `rhog` have to be recorded). It is the engine's own `rhoMix`, for the
+  runs and the trends that did not record that one.
 - **Calculated variables…** (*Variáveis calculadas…*, in *Options*) opens the window to write others: a name, a unit and an
   expression over the variables of the results, between brackets, such as
   `([Gas superficial velocity] + [Liquid superficial velocity]) * 3.6`. A double click on a variable of the open results

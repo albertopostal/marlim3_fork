@@ -60,7 +60,7 @@ def column(ds: dat.Dataset, start: str) -> list[float]:
 def test_the_subcooling_is_the_envelope_at_the_pressure_of_the_point_less_its_temperature(tmp_path):
     folder = profile(tmp_path / "case")
     store = rs.ProfileStore()
-    store.calculator = calc.Calculator((calc.BUILT_IN,), ENVELOPE)
+    store.calculator = calc.Calculator((calc.BUILT_INS[0],), ENVELOPE)
     case = rs.ResultSet().add_folder(folder)[0]
     ps = store.profiles(case, "production")
     values = column(store.get(case, ps.where[0.0], 0.0), TITLE)
@@ -68,12 +68,37 @@ def test_the_subcooling_is_the_envelope_at_the_pressure_of_the_point_less_its_te
     name = f"{TITLE} (C) C"
     assert name in ps.columns and ps.ranges[name] == pytest.approx((-5, 11))  # over the whole run
     reads = store.reads
-    store.calculator = calc.Calculator((calc.BUILT_IN,), ENVELOPE, floor=-2)
+    store.calculator = calc.Calculator((calc.BUILT_INS[0],), ENVELOPE, floor=-2)
     store.profiles(case, "production")
     assert column(store.get(case, ps.where[0.0], 0.0), TITLE) == pytest.approx([-2, 1, 11]) and store.reads == reads
     assert calc.envelope_temperature(ENVELOPE, np.array([1.0, 400.0])).tolist() == [0, 20]
     text = trend(tmp_path / "t") / "TENDP-10.dat"
     assert column(store.calculator.trend(dat.read_trend(text)), TITLE) == pytest.approx([1, -2])  # in English
+
+
+def test_the_mixture_density_weighs_each_phase_by_its_volume_in_the_pipe():
+    names = "Tempo (s);Holdup de liquido (-);Massa Especifica do Gas (kg/m3);Massa Especifica do Liquido (kg/m3);"
+    ds = calc.Calculator(calc.BUILT_INS).trend(dat.parse(f"{names}\n0;0.25;100;900;\n1;0;80;900;\n", "TENDP-1.dat"))
+    assert column(ds, "ƒ Massa específica da mistura (kg/m3)") == pytest.approx([300, 80])
+    assert ds.column_index(lambda name: name.startswith(TITLE)) < 0  # no pressure, no subcooling
+
+
+def test_the_window_says_what_to_record_for_a_calculation_of_the_interface(window, qtbot):  # noqa: F811
+    dialog = ui.CalculationsDialog((), ["Holdup de liquido (-) C", "Pressao (kgf/cm2) C", "Temperatura (C) C"], window)
+    qtbot.addWidget(dialog)
+    dialog.list.setCurrentRow(0)
+    assert dialog.said.text() == tr("results.calc.builtIn")
+    dialog.list.setCurrentRow(1)
+    assert dialog.said.text() == tr("results.calc.unrecorded", names="[Liquid density], [Gas density]")
+    assert not dialog.remove_btn.isEnabled() and dialog.calculations() == []
+
+
+def test_a_calculation_of_the_user_with_the_name_of_a_new_one_of_the_interface_stays(window, library, tmp_path):  # noqa: F811
+    own = calc.Calculation("Massa específica da mistura", "kg/m3", "[Massa Especifica do Liquido]")
+    calc.save(library, [own])
+    ws = window.results.folders
+    ui.refresh_calculator(ws)
+    assert ws.store.calculator.calculations == (calc.BUILT_INS[0], own)
 
 
 def test_other_calculations_read_no_file_again(tmp_path):
