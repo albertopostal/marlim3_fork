@@ -27,8 +27,11 @@ working branch, ask the owner whether to put the same version there. Pull reques
 
 ## Branches
 
+- The fork keeps two branches: `main` and `desktop-ui-pyside6`, the only one for the interface until upstream
+  merges its pull request.
 - **Working branch**: the `claude/...` branch that the session was given, or a new one when it has none. All
-  development happens there, whatever the subject.
+  development happens there, whatever the subject. It is temporary: once its work is in a pull request branch
+  or in `main`, offer the owner to delete it, and delete it only when the owner agrees.
 - **`main`** follows upstream's `main`. Push to it only when the owner asks. A push there builds and tests the
   engine on three systems, so a commit that changes only this file or `.claude/` has `[skip ci]` in its
   message.
@@ -76,8 +79,8 @@ imported here:
 This section limits only changes to the interface (`tools/marlim3_ui`). Any other work edits the files it
 needs, in whatever folder they are.
 
-- The interface isn't on `main` until upstream merges its pull request: start from the newest `claude/...`
-  branch that has it (today `claude/determined-planck-fud5ke`).
+- The interface isn't on `main` until upstream merges its pull request: start the working
+  branch from `desktop-ui-pyside6`, which has no `CLAUDE.md`: these instructions still hold there.
 - Keep the files touched outside `tools/marlim3_ui` to a minimum, and tell the owner when a change adds one to
   this list. They go to the pull request branch together with the folder:
   - `.github/workflows/ui.yml` and `.github/workflows/ui-installer.yml`;
