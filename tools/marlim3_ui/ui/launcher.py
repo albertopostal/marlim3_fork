@@ -1,6 +1,6 @@
 """Start simulations for one or more cases × engines.
 
-1. Unsaved open models among the inputs: ask to save; refusing cancels.
+1. Unsaved open models among the inputs: ask to save, unless told always to; refusing cancels.
 2. Plan every case × engine in the background (engine checked once).
 3. Show blocking errors; schema warnings never block.
 4. One confirmation lists every destination whose results would be replaced.
@@ -11,17 +11,18 @@ What keeps a case from starting is told until it is put right (``app/blocked_run
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtWidgets import QCheckBox, QMessageBox, QWidget
 
 from ..core import jobs as jobs_mod
 from ..core import schema as schema_mod
 from ..core.i18n import tr
 from ..core.jsondoc import parse
-from ..core.settings import Engine
+from ..core.settings import Engine, SettingsError
 from ..app.blocked_runs import RUN
 from ..app.context import context
 from . import tasks
@@ -33,9 +34,34 @@ def _same(a: Path, b: Path) -> bool:
 
 
 def _save_first(window: QWidget, name: str) -> bool:
-    return QMessageBox.question(window, tr("run.title"), tr("dialog.saveBeforeRun.named", name=name),
-                                QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel,
-                                QMessageBox.StandardButton.Save) == QMessageBox.StandardButton.Save
+    """Whether to save ``name`` and go on: asked, unless the user chose always to save (Preferências › Execução)."""
+    if not services().settings.confirmSave:
+        return True
+    box = QMessageBox(QMessageBox.Icon.Question, tr("run.title"), tr("dialog.saveBeforeRun.named", name=name),
+                      QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel, window)
+    box.setInformativeText(tr("dialog.saveBeforeRun.cancel"))
+    box.setDefaultButton(QMessageBox.StandardButton.Save)
+    box.button(QMessageBox.StandardButton.Save).setText(tr("dialog.saveBeforeRun.save"))
+    always = QCheckBox(tr("dialog.saveBeforeRun.always"), box)
+    always.setToolTip(tr("dialog.saveBeforeRun.always.tip"))
+    box.setCheckBox(always)
+    if box.exec() != QMessageBox.StandardButton.Save:
+        return False
+    if always.isChecked():
+        _always_save()
+    return True
+
+
+def _always_save() -> None:
+    """Not to be asked again; what is being changed in Preferências and not applied yet stays there."""
+    svc = services()
+    draft = svc.draft() if svc.has_draft else None
+    try:
+        svc.apply_settings(replace(svc.settings, confirmSave=False))
+        if draft is not None:
+            svc.save_draft(replace(draft, confirmSave=False))
+    except (SettingsError, OSError) as e:  # this run goes on; the next one asks again
+        svc.problem.emit(SETTINGS, str(e))
 
 
 def _save_dirty(window: QWidget, inputs: list[Path]) -> bool:

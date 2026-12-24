@@ -17,9 +17,12 @@ pytest.importorskip("pytestqt")
 
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
+from marlim3_ui.app.services import services  # noqa: E402
 from marlim3_ui.core import ap_input as ap  # noqa: E402
+from marlim3_ui.core import settings as settings_mod  # noqa: E402
 from marlim3_ui.core.i18n import tr  # noqa: E402
 from marlim3_ui.tests.test_ui_ap import AP, REPO, VFP, window  # noqa: E402,F401  (fixtures)
+from marlim3_ui.ui import launcher  # noqa: E402
 
 DEMO = REPO / "demos" / "VFP-parallel" / "VFP-parallel.mr3"
 
@@ -163,7 +166,7 @@ def test_a_run_asks_about_the_unsaved_vfp_file_its_model_reads(window, case, mon
     assert not page.history.dirty
     asked = []
     answer = QMessageBox.StandardButton.Cancel
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or answer)
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: asked.append(box.text()) or answer)
     assert not launcher._save_dirty(window, [case])
     assert page.history.dirty and len(asked) == 1 and "VFP.json" in asked[0]
     answer = QMessageBox.StandardButton.Save
@@ -259,3 +262,31 @@ def test_the_vfp_rules_of_the_files_keys():
             ("/FonteLiquido/0/vazLiq", []), ("/psep/pressao", []), ("/RGO-fluido0/RGO", []), ("/BSW-fluido0/BSW", [])]
     assert ap.lift_of(VFP) is None and ap.lift_of({"BCS": [], "FonteGas": []}) == "FonteGas"
     assert ap.is_vfp(VFP) and not ap.is_vfp(AP) and ap.as_vfp(AP) == VFP and not ap.is_vfp([])
+
+
+# ---------------------------------------------------------------- the question before a run
+
+
+def test_the_question_before_a_run_can_be_asked_for_the_last_time(window, monkeypatch):  # noqa: F811
+    boxes = []
+
+    def answer(button: QMessageBox.StandardButton, always: bool):
+        def exec_(box: QMessageBox) -> int:
+            boxes.append(box.text())
+            assert box.checkBox().text() == tr("dialog.saveBeforeRun.always")
+            box.checkBox().setChecked(always)
+            return button
+
+        monkeypatch.setattr(QMessageBox, "exec", exec_)
+
+    svc = services()
+    svc.save_draft(settings_mod.Settings(python="outro"))  # being changed in Preferências
+    answer(QMessageBox.StandardButton.Cancel, True)
+    assert not launcher._save_first(window, "a.mr3") and svc.settings.confirmSave  # cancelled: nothing kept
+    answer(QMessageBox.StandardButton.Save, False)
+    assert launcher._save_first(window, "a.mr3") and svc.settings.confirmSave
+    answer(QMessageBox.StandardButton.Save, True)
+    assert launcher._save_first(window, "a.mr3") and len(boxes) == 3
+    assert launcher._save_first(window, "b.mr3") and len(boxes) == 3  # no longer asked
+    assert not settings_mod.load(svc.settings_path).confirmSave
+    assert svc.draft().python == "outro" and not svc.draft().confirmSave

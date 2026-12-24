@@ -55,6 +55,7 @@ class Settings:
     mr2Executable: str = ""
     hidePanelOnFocus: bool = True
     confirmReplace: bool = True  # ask before a run removes the previous run's results from its folder
+    confirmSave: bool = True  # ask before a run saves the unsaved files it reads; off: they are saved
 
     def default_engine(self) -> Engine | None:
         enabled = [e for e in self.engines if e.enabled]
@@ -194,6 +195,9 @@ def from_json(data: Any) -> Settings:
     if "confirmReplace" in s:
         _require(isinstance(s["confirmReplace"], bool), "confirmReplace must be a boolean")
         out.confirmReplace = s["confirmReplace"]
+    if "confirmSave" in s:
+        _require(isinstance(s["confirmSave"], bool), "confirmSave must be a boolean")
+        out.confirmSave = s["confirmSave"]
     engines = s.get("engines", [])
     _require(isinstance(engines, list), "engines must be a list")
     _require(len(engines) <= MAX_ENGINES, f"At most {MAX_ENGINES} engines")

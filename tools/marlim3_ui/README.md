@@ -260,7 +260,8 @@ stay in their folders.
 
 A run:
 
-1. asks to save unsaved inputs, the AP or VFP file of the model included. Results go to a folder named after the case: beside the model, inside the
+1. asks to save unsaved inputs, the AP or VFP file of the model included; with *Don't ask again: always save and run*
+   it saves them from then on without asking (*Preferences › Execution* turns the question back on). Results go to a folder named after the case: beside the model, inside the
    relative folder set in *Preferences › Execution* (from the model's folder), or, with an absolute one, inside
    `<folder>/<model's folder name>`, so that no model writes over another's results;
 2. checks the engine once (`-h` must list `-i -d -o -p`), the JSON, the dependencies (recursively through
