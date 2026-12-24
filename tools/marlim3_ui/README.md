@@ -340,12 +340,26 @@ the data table and saved to CSV as the ones the engine wrote.
 - **Mixture density** (*Massa específica da mistura*) comes with it too: the densities of the liquid and of the gas, each
   by the volume it takes in the pipe (`hol`, `rhol` and `rhog` have to be recorded). It is the engine's own `rhoMix`, for the
   runs and the trends that did not record that one.
+- The others that come with it, each in the lists of the results that have its outputs:
+
+  | | |
+  |---|---|
+  | **Mixture velocity** | `usg + usl`, m/s |
+  | **Gas-liquid slip velocity** | `ug − ul`, m/s; blank where one of the phases is not there (the engine writes 0 for its velocity) |
+  | **Erosional velocity ratio** | The velocity of the mixture over the erosional velocity of API RP 14E, `C / √ρ` in ft/s and lb/ft³, with the no-slip density: over 1 is over the limit. **Erosional constant C** is in *Options*, 100 at first |
+  | **Total pressure gradient** | The hydrostatic and the friction terms (`hidro`, `fric`), kgf/cm²/km; the acceleration is not in them |
+  | **Friction share of the gradient** | The friction term over the two, in absolute values, % |
+  | **Fluid-ambient temperature difference** | The profiles only: the trends do not have the ambient temperature |
+  | **Temperature margin to WAT** | The temperature less the **Wax appearance temperature** of *Options*, 30 °C at first: negative where wax can form. It is apart from the constant line of pT profiles |
+  | **Gas-liquid ratio, standard** | Free and dissolved gas over dead oil and water, Sm³/Sm³ |
+
+  The line above the chart says the C and the wax appearance temperature in use.
 - **Calculated variables…** (*Variáveis calculadas…*, in *Options*) opens the window to write others: a name, a unit and an
   expression over the variables of the results, between brackets, such as
   `([Gas superficial velocity] + [Liquid superficial velocity]) * 3.6`. A double click on a variable of the open results
   inserts it; the names work in Portuguese and English, whatever the language of the run. There are `+ - * / ^`,
   comparisons, and `abs`, `sqrt`, `exp`, `ln`, `log10`, `sin`, `cos`, `tan`, `min`, `max`, `where(condition, a, b)` and
-  `hydrate_temperature(pressure)`. Pressures are taken in kgf/cm² and temperatures in °C, the others in the units of
+  `hydrate_temperature(pressure)`, and the numbers of *Options* are `wax_temperature` and `erosional_c`. Pressures are taken in kgf/cm² and temperatures in °C, the others in the units of
   the file, whatever units are shown. A variable at the boundaries used with one at the cell centres is averaged to
   the centres. A calculation is in the lists only of results with all its variables.
 
