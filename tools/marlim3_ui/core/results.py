@@ -44,11 +44,13 @@ def event_duration(folder: Path | str) -> float | None:
 
 
 _MAX_SCAN_ENTRIES = 20_000
+PARTIAL_EXIT = 5  # the engine's exit code when the run went on without a case or a branch that failed
 
 JOB_STATES = ("queued", "preparing", "running", "stopping", "completed", "failed", "cancelled")
 TERMINAL = ("completed", "failed", "cancelled")
 
-DAT_RE = re.compile(r"^(TENDP|TENDG|PERFISP|PERFISG|resumoPermanente|tabelaGenericaAP|relacaoAP)(?:-.*)?\.dat$", re.IGNORECASE)
+DAT_RE = re.compile(r"^(?:Tramo\d+-R-\d+-)?(TENDP|TENDG|PERFISP|PERFISG|resumoPermanente|tabelaGenericaAP|relacaoAP)"
+                    r"(?:-.*)?\.dat$", re.IGNORECASE)
 
 FAILURE_RES = (
     re.compile(r"\bFALHA\b", re.IGNORECASE),
@@ -140,7 +142,7 @@ def judge(folder: Path, texts: list[str], paths: list[Path],
     ``paths`` (the model, the folder). A case that failed (``falha no caso``) fails that case only, not the run."""
     texts = [t for t in texts if t]
     verdict = None
-    count = 0
+    count = partial = 0
     for name in names:
         try:
             if not (folder / name).is_file():
@@ -151,6 +153,7 @@ def judge(folder: Path, texts: list[str], paths: list[Path],
         log = run_log.read(folder / name) if name == RUN_LOG else None
         if log is not None:
             verdict = log.failed
+            partial = int(log.partial)
             count += failed_cases(tail)
         elif tail:
             texts.append(tail)
@@ -162,7 +165,7 @@ def judge(folder: Path, texts: list[str], paths: list[Path],
     failed = any(failure_evidence(_without_paths(t, paths)) for t in texts)
     if verdict and not count:  # it says "falha" for the whole run when only a case failed
         failed = True
-    return failed, count
+    return failed, max(count, partial)
 
 
 def output_base(input_file: Path, setting: str | None) -> Path:
@@ -274,7 +277,7 @@ def derive_status(inspection: FolderInspection, active_state: str | None = None)
         if state == "cancelled":
             return "cancelled"
         exit_code = m.get("exitCode")
-        nonzero = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code != 0
+        nonzero = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code not in (0, PARTIAL_EXIT)
         if state in ("failed", "failure") or nonzero or m.get("signal"):
             return "failed"
         if inspection.log_failure:

@@ -12,6 +12,7 @@ from ..live import Retranslatable, say
 from ...core import jsonpointer as jp
 from ...core.i18n import tr
 from ...core.jsondoc import Node
+from ...core.network import is_network
 from ...core.presentation import format_cell
 from ..tree_icons import icon_for
 from ..components.search_field import SearchField
@@ -183,8 +184,10 @@ class TreePanel(Retranslatable, Panel):
         # right click: the root's menu (add from the schema at the root, add a key, paste), as on the tree
         self.root_btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.root_btn.customContextMenuRequested.connect(self._root_menu)
+        self.add_btn = icon_button("add-equipment", key="equip.title")  # connected by the page
         self.collapse_btn = icon_button("collapse-all", key="tree.collapseAll")
         self.collapse_btn.clicked.connect(self.collapse_all)
+        self.add_action(self.add_btn)
         self.add_action(self.root_btn)
         self.add_action(self.collapse_btn)
 
@@ -233,6 +236,7 @@ class TreePanel(Retranslatable, Panel):
         self._expanded.clear()  # a new document starts collapsed
 
     def _on_doc_changed(self) -> None:
+        self.add_btn.setHidden(is_network(self.controller.value))
         scroll = self.view.verticalScrollBar().value()
         self.model.rebuild()
         self._syncing = True

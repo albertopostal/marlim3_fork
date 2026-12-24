@@ -37,6 +37,7 @@ class Breadcrumb(QWidget):
         while self._lay.count():
             w = self._lay.takeAt(0).widget()
             if w is not None:
+                w.hide()  # until it goes, it would show under the new ones
                 w.deleteLater()
         for i, label in enumerate(labels):
             if i:

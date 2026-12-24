@@ -177,8 +177,8 @@ class ParametricProfilesView(UnitAware, _ChartTab):
 
     def case(self) -> CaseFolder | None:
         """The case whose study is shown."""
-        folder = Path(self.file.currentData() or "").parent
-        return next((c for c in self.page.results.selected() if c.path == folder), None)
+        path = Path(self.file.currentData() or "")
+        return next((c for c in self.page.results.selected() if path in c.files), None)
 
     def _set_table(self, table: pm.ParametricTable | None) -> None:
         same = (table is not None and self.table is not None

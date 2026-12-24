@@ -46,7 +46,8 @@ SEMANTIC: dict[str, str] = {
     # chart toolbar (ui/plot_toolbar.py)
     "crosshair": "crosshair", "markers": "chart-scatter", "copy-data": "clipboard-copy",
     # commands (app/commands.py)
-    "reopen": "history", "new-window": "app-window", "save-as": "file-down", "save-all": "save-all",
+    "reopen": "history", "new-window": "app-window", "new-model": "file-plus", "add-equipment": "circle-plus",
+    "network": "network", "save-as": "file-down", "save-all": "save-all",
     "reload": "rotate-ccw", "move-window": "square-arrow-out-up-right", "quit": "log-out",
     "sort": "arrow-down-a-z", "theme-system": "sun-moon", "theme-dark": "moon", "theme-light": "sun", "contrast": "sun-moon",
     "language": "languages", "explorer": "panel-left", "inspector": "panel-right",

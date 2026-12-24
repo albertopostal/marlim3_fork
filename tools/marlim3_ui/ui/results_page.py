@@ -604,7 +604,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         case = self._case(item.data(Qt.ItemDataRole.UserRole))
         if case is None:
             return None
-        model = case_model(case.path)
+        model = case.model or case_model(case.path)
         menu = QMenu(self)
         shown = item.checkState() == Qt.CheckState.Checked
         menu.addAction(tr("results.menu.hide") if shown else tr("results.menu.show"),
@@ -836,6 +836,8 @@ class _CaseSource(QObject):
         item = ws.cases_list.currentItem() or (ws.cases_list.item(0) if ws.cases_list.count() else None)
         case = ws._case(item.data(Qt.ItemDataRole.UserRole)) if item is not None else None
         model, self.job = (None, None) if case is None else case_run(case.path)
+        if case is not None and case.model is not None:  # a network's branch: the run is the network's
+            model = case.model
         self.model.load(model)
         ws.timeline.update_run()
 

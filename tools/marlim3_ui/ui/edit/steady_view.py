@@ -147,7 +147,7 @@ class NumberField(QLineEdit):
 # ---------------------------------------------------------------- Geometria, Configurações selecionadas
 
 
-class SettingsSection(Retranslatable, Panel):
+class SettingsSection(Retranslatable, UnitAware, Panel):
     """A form of ``configuracaoInicial`` keys, ``(path, kind)`` as in ``st.GEOMETRY`` and ``st.SELECTED``."""
 
     def __init__(self, docs, title_key: str, settings: tuple[tuple[str, str], ...], parent: QWidget | None = None):
@@ -162,6 +162,9 @@ class SettingsSection(Retranslatable, Panel):
                 box = QCheckBox()
                 box.clicked.connect(lambda on, p=pointer: self._flag(p, on))
                 field: QWidget = box
+            elif kind == "choice":  # 0 or 1, each with its name
+                field = QComboBox()
+                field.activated.connect(lambda i, p=pointer: self._flag(p, i))
             else:
                 field = NumberField(docs, pointer, integer=kind == "int")
             self.labels[path], self.fields[path] = QLabel(), field
@@ -171,10 +174,14 @@ class SettingsSection(Retranslatable, Panel):
         self.body_layout.addWidget(holder)
         self.retranslate()
 
-    def _flag(self, pointer: str, on: bool) -> None:
+    def _flag(self, pointer: str, on: bool | int) -> None:
         model = model_of(self.docs)
         if model is not None:
             write(self.docs, st.set_changes(model, pointer, on))
+
+    def _default(self, path: str) -> Any:
+        help_ = self.docs.help_for(st.setting_pointer(path))
+        return {"true": True, "false": False}.get((help_.default_text or "").lower()) if help_ is not None else None
 
     def refresh(self, model: dict[str, Any]) -> None:
         service = st.value(model, st.setting_pointer(st.SERVICE_LINE)) is True
@@ -183,13 +190,18 @@ class SettingsSection(Retranslatable, Panel):
             v = st.value(model, st.setting_pointer(path))
             field = self.fields[path]
             if isinstance(field, QCheckBox):
-                field.setChecked(v is True)
+                field.setChecked(v is True or (v is None and self._default(path) is True))
+            elif isinstance(field, QComboBox):
+                field.setCurrentIndex(v if v in (0, 1) else -1)
             elif isinstance(field, NumberField):
                 field.show_value(v)
             line = next((ln for ln, keys in st.START.items() if path in keys), None)  # a line's origin
             visible = line is None or (xy and (line == geometry.PRODUCTION or service))
             field.setVisible(visible)
             self.labels[path].setVisible(visible)
+
+    def apply_units(self) -> None:
+        self.retranslate()
 
     def retranslate(self) -> None:
         self.title.setText(tr(self.title_key))
@@ -203,6 +215,11 @@ class SettingsSection(Retranslatable, Panel):
             self.labels[path].setToolTip(tip)
             self.fields[path].setToolTip(tip)
             field = self.fields[path]
+            if isinstance(field, QComboBox):
+                now = field.currentIndex()
+                field.clear()
+                field.addItems([tr(f"steady.s.{path}.{v}") for v in (0, 1)])
+                field.setCurrentIndex(now)
             if isinstance(field, NumberField):  # a key the model does not have: its default, greyed
                 field.setPlaceholderText(help_.default_text or "" if help_ is not None else "")
 

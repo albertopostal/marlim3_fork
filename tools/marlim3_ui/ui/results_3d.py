@@ -91,6 +91,8 @@ def read_case(store: rs.ProfileStore, models: ModelStore, case: rs.CaseFolder) -
         return None
     model = models.get(case)
     flows, layout, doc = [], None, read_model(model.path)
+    if case.joined and doc is not None:  # its line goes on in another branch: neither choke nor separator
+        doc = {k: v for k, v in doc.items() if k not in ("chokeSup", "separador")}
     for t in profiles.times[::max(1, len(profiles.times) // SAMPLED)]:
         ds = store.get(case, profiles.where[t], t)
         if layout is None:
@@ -100,6 +102,8 @@ def read_case(store: rs.ProfileStore, models: ModelStore, case: rs.CaseFolder) -
             flows.append(flow)
     if layout is None or not flows:
         return None
+    if case.joined:
+        layout = replace(layout, marks=tuple(replace(m, kind=fs.END) if m.kind == fs.TOP else m for m in layout.marks))
     service = store.profiles(case, SERVICE) if layout.annulus else rs.ProfileSet()
     gases = [ft.gas_of(store.get(case, service.where[t], t), t)
              for t in service.times[::max(1, len(service.times) // SAMPLED)]]

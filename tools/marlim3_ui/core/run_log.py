@@ -26,7 +26,7 @@ from .i18n import tr
 
 ERROR, WARNING, INFO = "error", "warning", "info"
 KINDS = {"FALHA": ERROR, "AVISO": WARNING}  # the others tell a step done
-CODES = ("1000", "1001", "1002", "1003", "1004")  # what a failure or a warning is about (``logs.code.*``)
+CODES = ("1000", "1001", "1002", "1003", "1004", "1008")  # what a failure or a warning is about (``logs.code.*``)
 STEPS = {  # the steps the engine tells, as it writes them (``logs.step.*``)
     "Verificar formato JSON": "json",
     "Validar MRT x Schema-MRT": "schema",
@@ -69,6 +69,7 @@ class RunLog:
     version: str
     failed: bool
     entries: tuple[Entry, ...]
+    partial: bool = False  # it went on without a case or a branch that failed
 
     def count(self, kind: str) -> int:
         return sum(e.times for e in self.entries if e.kind == kind)
@@ -128,6 +129,7 @@ def parse(text: str) -> RunLog | None:
         date=f"{year:04d}-{month:02d}-{day:02d} {hour:02d}:{minute:02d}" if m else str(result.get("data", "")),
         version=re.sub(r"\s+-\s+", " ", str(data.get("versao", ""))),
         failed=result.get("status") == "falha",
+        partial=result.get("status") == "parcial",
         entries=tuple(replace(e, times=n) for e, n in seen.items()),
     )
 

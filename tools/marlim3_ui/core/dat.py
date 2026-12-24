@@ -22,7 +22,8 @@ if TYPE_CHECKING:  # numpy is imported where profiles are read: start-up never p
     import numpy as np
     from numpy.typing import NDArray
 
-NAME_RE = re.compile(r"^(?:(TEND|PERFIS)([PG])|(resumoPermanente)|(tabelaGenericaAP|relacaoAP))(?:-(.*))?\.dat$",
+NAME_RE = re.compile(r"^(?:Tramo(\d+)-R-(\d+)-)?(?:(TEND|PERFIS)([PG])|(resumoPermanente)|"
+                     r"(tabelaGenericaAP|relacaoAP))(?:-(.*))?\.dat$",
                      re.IGNORECASE)
 NUMBER_RE = re.compile(r"^[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eEdD][-+]?\d+)?$")
 METRIC_RE = re.compile(
@@ -36,6 +37,7 @@ class Identity:
     kind: str  # trend | profile | summary | parametric
     line: str  # production | service | unknown
     suffix: str
+    branch: tuple[int, int] | None = None  # of a network: the internal network and the branch in it (both from 0)
 
 
 @dataclass
@@ -146,13 +148,14 @@ def classify(file_name: str | Path) -> Identity | None:
     m = NAME_RE.match(Path(str(file_name).replace("\\", "/")).name)
     if not m:
         return None
-    suffix = m.group(5) or ""
-    if m.group(3):
-        return Identity("summary", "unknown", suffix)
-    if m.group(4):  # a parametric analysis's table (VFP) or cases (standard): ``core.parametric``
-        return Identity("parametric", "unknown", suffix)
-    return Identity("trend" if m.group(1).upper() == "TEND" else "profile",
-                    "production" if m.group(2).upper() == "P" else "service", suffix)
+    branch = (int(m.group(2)), int(m.group(1))) if m.group(1) else None
+    suffix = m.group(7) or ""
+    if m.group(5):
+        return Identity("summary", "unknown", suffix, branch)
+    if m.group(6):  # a parametric analysis's table (VFP) or cases (standard): ``core.parametric``
+        return Identity("parametric", "unknown", suffix, branch)
+    return Identity("trend" if m.group(3).upper() == "TEND" else "profile",
+                    "production" if m.group(4).upper() == "P" else "service", suffix, branch)
 
 
 def natural_key(text: str) -> tuple[Any, ...]:

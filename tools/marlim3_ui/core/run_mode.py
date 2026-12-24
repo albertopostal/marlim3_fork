@@ -19,6 +19,7 @@ from typing import Any
 
 from . import jsonpointer as jp
 from .model import is_injector, is_obj
+from .network import is_network
 
 CONFIG = "configuracaoInicial"
 TRANSIENT = "transiente"
@@ -39,8 +40,8 @@ def _config(doc: Any) -> dict[str, Any] | None:
 
 
 def regime(doc: Any) -> str | None:
-    """``"transient"`` or ``"steady"``; ``None`` for anything that is not a model object."""
-    if not is_obj(doc):
+    """``"transient"`` or ``"steady"``; ``None`` for anything that is not a model object, or a network."""
+    if not is_obj(doc) or is_network(doc):
         return None
     cfg = _config(doc) or {}
     return "transient" if cfg.get(TRANSIENT) is True else "steady"
@@ -48,8 +49,8 @@ def regime(doc: Any) -> str | None:
 
 def fluid(doc: Any) -> str | None:
     """``"table"``, ``"compositional"`` or ``"blackoil"`` as the engine reads the flags; ``None`` for an
-    injector or anything that is not a model object."""
-    if not is_obj(doc) or is_injector(doc):
+    injector, a network or anything that is not a model object."""
+    if not is_obj(doc) or is_injector(doc) or is_network(doc):
         return None
     cfg = _config(doc) or {}
     if cfg.get(TABLE_FLAG) is True:

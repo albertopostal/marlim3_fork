@@ -15,7 +15,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QTimer
 
-from ..core import geometry, i18n, model_checks, translation
+from ..core import geometry, i18n, model_checks, network, translation
 from ..core.jobs.plan import file_issues
 from ..core.jsondoc import Issue
 from . import tasks
@@ -40,9 +40,23 @@ def _find_in_model(model: Any, lines: list[geometry.Line]) -> list[Issue]:
     """What the schema cannot say: the geometry of the lines, repeated or dangling ids, implausible values."""
     if not isinstance(model, dict):
         return []
+    if network.is_network(model):
+        return network.structure(model)
     checks = model_checks.check(model)
     told = {i.pointer for i in checks if i.severity == "error"}  # a section or an id, said once
     return [i for built in lines for i in built.diagnostics if i.pointer not in told] + checks
+
+
+def _files(model: Any, folder: Path) -> list[Issue]:
+    """What is wrong with the files the model names; of a network, also how its branches fit together."""
+    fit = network.misfits(model, network.infos(model, folder)) if network.is_network(model) else []
+    return file_issues(model, folder) + fit
+
+
+def _keys(value: Any, english: bool) -> list[Issue]:
+    """The engine reads a network's keys in Portuguese only."""
+    return [Issue("", i18n.tr("network.err.english"), "error", network.SOURCE)] \
+        if english and network.is_network(value) else []
 
 
 def schema_issues(ctl: DocumentController) -> list[Issue]:
@@ -66,9 +80,9 @@ def problems(ctl: DocumentController) -> list[Issue]:
         return []
     out = list(doc.parsed.issues)
     if doc.visual_ok:
-        out += schema_issues(ctl) + _model_issues(ctl)
+        out += schema_issues(ctl) + _keys(ctl.value, ctl.language == "en") + _model_issues(ctl)
         if doc.path is not None:
-            out += _to_doc(ctl.value, ctl.language == "en", file_issues(ctl.model, doc.path.parent))
+            out += _to_doc(ctl.value, ctl.language == "en", _files(ctl.model, doc.path.parent))
     return out
 
 
@@ -126,7 +140,7 @@ class _BackgroundCheck(QObject):
             if in_model is None:
                 lines = [geometry.build_line(model, which) for which in (geometry.PRODUCTION, geometry.SERVICE)]
                 in_model = _to_doc(value, english, _find_in_model(model, lines))
-            files = _to_doc(value, english, file_issues(model, folder)) if folder is not None else []
+            files = _to_doc(value, english, _files(model, folder)) if folder is not None else []
             return by_schema, in_model, files
 
         def done(found: tuple[list[Issue], list[Issue], list[Issue]]) -> None:
@@ -137,7 +151,7 @@ class _BackgroundCheck(QObject):
                 return
             cached(ctl, "issues", lambda _doc: found[0])
             cached(ctl, key, lambda _doc: found[1])
-            self.result = (parsed, list(parsed.issues) + found[0] + found[1] + found[2])
+            self.result = (parsed, list(parsed.issues) + found[0] + _keys(value, english) + found[1] + found[2])
             ctl.checked.emit()
 
         def failed(e: BaseException) -> None:

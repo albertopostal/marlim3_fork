@@ -41,13 +41,15 @@ from ..core import jsonpointer as jp
 from ..core.i18n import tr
 from .controller import DocumentController, nearest
 from .document_parts import (  # noqa: F401 - VIEW_KEYS, DEFAULT_SIZES and reveal_in_folder are imported from here
-    DEFAULT_SIZES, PANEL_KEYS, VIEW_KEYS, VIEW_PANES, VIEWS, FileActions, LayoutMemory, TabMessages, ViewBar,
+    DEFAULT_SIZES, PANEL_KEYS, VIEW_KEYS, VIEW_PANES, VIEWS, DocumentKind, FileActions, LayoutMemory, TabMessages, ViewBar,
     reveal_in_folder,
 )
 from .edit.text_view import TextView
 from .edit.ducts_view import DuctsView, line_of
 from .edit.fluids_view import FluidsView
 from .edit.timeline import TimelineBar, with_timeline
+from .edit.equipment_dialog import open_equipment
+from .edit.network_view import NetworkView
 from .edit.output_view import OutputView
 from .edit.steady_view import SteadyView
 from .edit.transients_view import TransientsView
@@ -132,6 +134,7 @@ def _tree(tab) -> TreePanel:
     tree = TreePanel(tab.docs)
     tree.setMinimumWidth(200)
     tree.menu_provider = lambda ptr: build_menu(tab, tab.docs, ptr, overview=False, goto_text=tab.goto_text)
+    tree.add_btn.clicked.connect(lambda: open_equipment(tab.docs, tab.window()))
     return tree
 
 
@@ -148,9 +151,10 @@ def open_xy_item(tab, pointer: str) -> None:
         tab.open_table(pointer)
 
 
-LAZY_VIEWS = ("steady", "ducts", "summary", "text", "sections", "fluids", "output", "transients")
+LAZY_VIEWS = ("steady", "ducts", "summary", "text", "sections", "fluids", "output", "transients", "network")
 _VIEW_OF_PART = {"text_tree": "text", "text_split": "text", "fluids_main": "fluids", "fluids_split": "fluids",
-                 "output_split": "output", "transients_split": "transients"}
+                 "output_split": "output", "transients_split": "transients",
+                 "network_left": "network", "network_right": "network"}
 
 
 class _LazyPart:
@@ -188,6 +192,10 @@ def _build_parts(tab, name: str) -> tuple[dict, dict]:  # noqa: ANN001 - a Docum
     if name == "transients":
         transients = TransientsView(docs, open_table, views)  # Transientes: inputs over time
         return {"transients": transients, "transients_split": transients.split}, {"transients": transients.split}
+    if name == "network":
+        network = NetworkView(docs, tab.runs, tab.kind.open_branch, views)
+        return ({"network": network, "network_left": network.left, "network_right": network.right},
+                {"network": network.split, "network_left": network.left, "network_right": network.right})
     if name == "fluids":
         fluids = FluidsView(docs, open_table, views)
         return ({"fluids": fluids, "fluids_main": fluids.main, "fluids_split": fluids.split},
@@ -232,6 +240,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
     # the views other than Tramo and Tabela (and their parts), built when first shown or used
     steady, ducts, summary, sections, fluids, fluids_main, fluids_split = (_LazyPart() for _ in range(7))
     text, text_tree, text_split, output, output_split, transients, transients_split = (_LazyPart() for _ in range(7))
+    network, network_left, network_right = (_LazyPart() for _ in range(3))
     titleChanged = Signal()  # name, unsaved marker or path changed
     textCursorMoved = Signal()  # in Texto, once it is built
     remember = Signal(object)  # Path to add to the recent files
@@ -243,6 +252,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.prefs = Preferences.of(prefs) if prefs is not None else None
         self.docs = DocumentController(self)
         self.runs = RunController(self.docs, self)
+        self.kind = DocumentKind(self)
         self.files = FileActions(self)
 
         lay = QVBoxLayout(self)
@@ -312,12 +322,14 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         self.memory.restore()
         self.overview.retranslate()
         self.tramo = TramoLayout(self)
+        self.view_bar.set_ends()
         self.view_group.idClicked.connect(self.show_view_index)
         self.show_view(DEFAULT_VIEW)
 
         self.messages = TabMessages(self)
         self.docs.pathChanged.connect(self.titleChanged)
         self.docs.selectionChanged.connect(self._selection)
+        self.docs.changed.connect(self.kind.look)
         self.retranslate()
 
     # ---- identity
@@ -346,7 +358,7 @@ class DocumentTab(Retranslatable, Themed, QWidget):
         return getattr(self, {"table": "table_view", "text": "text_split"}.get(name, name))
 
     def show_view(self, name: str) -> None:
-        self.show_view_index(VIEWS.index(name))
+        self.show_view_index(VIEWS.index(name if name in self.kind.views else self.kind.views[0]))
 
     def show_view_index(self, index: int) -> None:
         self.docs.flush()  # drafts of the view being left are consolidated first

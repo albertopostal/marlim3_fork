@@ -19,7 +19,7 @@ from pathlib import Path
 pkg = Path(SPECPATH).resolve().parent
 tools = pkg.parent
 sys.path.insert(0, str(tools))
-from marlim3_ui.resources import ENGINE_BUILD_ICONS, ENGINE_DIRS, ENGINE_FILES, REPO_ROOT, ui_version  # noqa: E402
+from marlim3_ui.resources import ENGINE_BUILD_ICONS, ENGINE_DIRS, ENGINE_FILES, REPO_ROOT, ui_demos_dir, ui_version  # noqa: E402
 
 datas = [
     (str(pkg / "resources"), "marlim3_ui/resources"),
@@ -93,12 +93,11 @@ exe = EXE(
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="Marlim3-UI")
 
 # Demo models beside the executable (Arquivo › Demos): each demo folder's files, without results.
-demos_src = REPO_ROOT / ENGINE_DIRS[0]
-if demos_src.is_dir():
-    demos_dest = Path(DISTPATH) / "Marlim3-UI" / "demos"
-    if demos_dest.exists():
-        shutil.rmtree(demos_dest)
-    demos_dest.mkdir(parents=True)
+demos_dest = Path(DISTPATH) / "Marlim3-UI" / "demos"
+if demos_dest.exists():
+    shutil.rmtree(demos_dest)
+demos_dest.mkdir(parents=True)
+for demos_src in (d for d in (REPO_ROOT / ENGINE_DIRS[0], ui_demos_dir()) if d.is_dir()):
     for item in demos_src.iterdir():
         if item.is_file():
             shutil.copy2(item, demos_dest / item.name)

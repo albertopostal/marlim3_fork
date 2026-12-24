@@ -21,6 +21,7 @@ from pathlib import Path
 from types import ModuleType
 
 from ..resources import marlim3_tools_dir, marlim3_version
+from . import dat
 
 _module: ModuleType | None = None
 _module_lock = threading.Lock()
@@ -112,6 +113,24 @@ class Conversion:
         shutil.rmtree(self.staging, ignore_errors=True)
 
 
+def _of_each_branch(source: Path, tmp: Path) -> list[Path]:
+    """The folder to convert; of a network's, one per branch, with its files under the names the converter knows
+    (it gives each output the name of the branch's model, from the files' header)."""
+    branches: dict[tuple[int, int], list[Path]] = {}
+    for f in sorted(source.iterdir()):
+        ident = dat.classify(f.name) if f.is_file() else None
+        if ident is not None and ident.branch is not None:
+            branches.setdefault(ident.branch, []).append(f)
+    out = []
+    for (net, i), files in branches.items():
+        folder = tmp / f"{net}-{i}"
+        folder.mkdir()
+        for f in files:
+            shutil.copy2(f, folder / f.name.removeprefix(f"Tramo{i}-R-{net}-"))
+        out.append(folder)
+    return out or [source]
+
+
 def convert(source: Path, cancel: threading.Event | None = None, use_olga_names: bool = True,
             destination: Path | None = None) -> Conversion:
     """Convert ``source`` into a staging folder, for ``publish`` into ``destination`` (``source`` when None).
@@ -122,7 +141,11 @@ def convert(source: Path, cancel: threading.Event | None = None, use_olga_names:
     staging = Path(tempfile.mkdtemp(prefix=".conversion-", dir=target))  # owned area in the destination
     conv = Conversion(source, staging, destination=target)
     try:
-        module.convert_to_ppl_tpl(str(source), str(staging), use_olga_names=use_olga_names)
+        with tempfile.TemporaryDirectory(prefix="marlim3-ui-") as tmp:
+            for folder in _of_each_branch(source, Path(tmp)):
+                if cancel is not None and cancel.is_set():
+                    raise Cancelled()
+                module.convert_to_ppl_tpl(str(folder), str(staging), use_olga_names=use_olga_names)
         if cancel is not None and cancel.is_set():
             raise Cancelled()
         conv.files = sorted(p.name for p in staging.iterdir()

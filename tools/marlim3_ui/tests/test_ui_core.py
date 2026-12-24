@@ -1392,7 +1392,7 @@ def test_an_english_model_s_run_finds_its_files_and_its_kind(fake_engine, tmp_pa
     assert "/initialConfig/pvtFile (fluid.tab)" in plan.errors[0]  # with the model's own keys
     (path.parent / "fluid.tab").write_text("pvt")
     plan = svc.plan(path, fake_engine, "")
-    assert plan.ok and plan.case.injector and [d.value for d in plan.case.dependencies] == ["fluid.tab"]
+    assert plan.ok and plan.case.system == "INJETOR" and [d.value for d in plan.case.dependencies] == ["fluid.tab"]
 
 
 def test_a_plan_can_look_at_changes_not_saved_yet(fake_engine, case, tmp_path):

@@ -1,8 +1,6 @@
 """What the commands run: the methods ``app/commands.py`` names, and ``state()`` they are enabled by.
 
-``CommandTargets`` (``FileTargets``, ``RunTargets`` and ``AppTargets``) is a mixin of
-``MainWindow``: every menu item, shortcut and toolbar button
-calls one of these methods on the window (see ``ui/command_actions.py``).
+``CommandTargets`` is a mixin of ``MainWindow``: every menu item, shortcut and toolbar button calls one of its methods.
 """
 
 from __future__ import annotations
@@ -21,6 +19,7 @@ from .. import errors, live, theme
 from ..busy import busy
 from ..document_tab import DocumentTab
 from ..live import broadcast_theme
+from .create_targets import CreateTargets
 from .host import Window as _Window
 from .palette import CommandPalette
 
@@ -208,6 +207,7 @@ class AppTargets(_Window):
         edited = side.history if side is not None else doc
         return AppState(
             has_tab=tab is not None, has_doc=doc is not None, has_path=bool(tab is not None and tab.path),
+            is_branch=bool(doc and doc.visual_ok and tab.docs.schema and not tab.kind.is_network),
             side_file=side is not None, can_go_back=bool(self._trail.past),
             dirty=side.is_dirty_now() if side is not None else bool(tab is not None and tab.is_dirty_now()),
             any_dirty=any(t.is_dirty_now() for t in [*self.documents.all_tabs(), *self.side_editors()]),
@@ -295,5 +295,5 @@ class AppTargets(_Window):
         QMessageBox.about(self, tr("menu.about"), about_html())  # the tools' version, not the configured engine's
 
 
-class CommandTargets(FileTargets, RunTargets, AppTargets):
+class CommandTargets(CreateTargets, FileTargets, RunTargets, AppTargets):
     """Every method a command names."""

@@ -22,7 +22,9 @@ from typing import Any, TYPE_CHECKING
 
 from ..i18n import tr
 from ..case_model import flow_patterns
-from ..results import FLOW_PATTERNS, MANIFEST_FILE, RUN_LOG, TERMINAL, judge, manifest_template, output_base
+from ..results import (
+    FLOW_PATTERNS, MANIFEST_FILE, PARTIAL_EXIT, RUN_LOG, TERMINAL, judge, manifest_template, output_base,
+)
 from ..settings import Engine, host_to_wsl, wsl_target
 from .common import IS_WINDOWS, RunError, _now, overlaps, path_key, write_json_atomic
 from .history import Job, _Tail
@@ -528,8 +530,8 @@ class JobService:
             else:
                 engine_args = [engine.executable, "-i", str(staged), "-d", str(output) + os.sep,
                                "-o", str(output / "simulacao.log"), "-p", str(deps_dir) + os.sep]
-            if case.injector:
-                engine_args += ["-s", "INJETOR"]
+            if case.system:
+                engine_args += ["-s", case.system]
             args = engine_args
             if engine.kind == "wsl":
                 base = _wsl_base(dist)
@@ -597,7 +599,7 @@ class JobService:
                 state, error = "cancelled", tr("run.err.stopUnconfirmed") if unconfirmed else None
             elif sig:
                 state, error = "failed", tr("run.err.signal", signal=sig)
-            elif code != 0:
+            elif code not in (0, PARTIAL_EXIT) or code and not cases:
                 state, error = "failed", tr("run.err.exit", code=code)
             elif sink_error:
                 state, error = "failed", tr("run.err.output", error=sink_error)

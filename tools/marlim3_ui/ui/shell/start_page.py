@@ -4,7 +4,7 @@
 
         Marlim 3
         Abra um modelo .mr3 ou arraste arquivos para esta janela.
-        [Abrir modelo…] [Adicionar pasta de resultados…]
+        [Abrir modelo…] [Novo modelo…] [Adicionar pasta de resultados…]
 
     ┌Recentes──────────────────────────────┐  ┌Demos──────────────────┐
     │ ▣ model.mr3    ~/casos/poço   12/03 📌│  │ [card] [card]         │
@@ -108,6 +108,8 @@ class StartPage(Retranslatable, Themed, QWidget):
         self.title = QLabel(objectName="startTitle")
         self.subtitle = QLabel(objectName="emptyHint")
         self.subtitle.setWordWrap(True)
+        self.new_btn = QPushButton()
+        self.new_btn.clicked.connect(window.new_model)
         self.open_btn = QPushButton()
         self.open_btn.setProperty("role", "primary")
         self.open_btn.clicked.connect(window.open_dialog)
@@ -115,6 +117,7 @@ class StartPage(Retranslatable, Themed, QWidget):
         self.results_btn.clicked.connect(window.add_results_dialog)
         buttons = QHBoxLayout()
         buttons.addWidget(self.open_btn)
+        buttons.addWidget(self.new_btn)
         buttons.addWidget(self.results_btn)
         buttons.addStretch(1)
         outer.addWidget(self.title)
@@ -260,6 +263,7 @@ class StartPage(Retranslatable, Themed, QWidget):
         self.title.setText(tr("start.title"))
         self.subtitle.setText(tr("start.subtitle"))
         self.open_btn.setText(tr("app.openButton"))
+        self.new_btn.setText(tr("menu.newModel").replace("&", ""))
         self.results_btn.setText(tr("start.addResults"))
         self.recent_title.setText(tr("start.recent"))
         self.no_recent.setText(tr("start.noRecent"))
