@@ -24,11 +24,12 @@ from PySide6.QtOpenGL import (
 )
 
 from ...core import flow_scene as fs
+from ...core import lithology
 from ..design.flow import FlowColors, SceneColors
 from . import shaders
 from .camera import Camera
 from .drawer import Unavailable
-from .scenery import CASING, RING_SPACING, VERTEX, Scenery, rgb
+from .scenery import CASING, RING_SPACING, VERTEX, Scenery, Shown, rgb
 
 log = logging.getLogger(__name__)
 
@@ -73,6 +74,7 @@ class Renderer:
             "particles": (shaders.PARTICLE_VERTEX, shaders.PARTICLE),
             "ropes": (shaders.RIBBON_VERTEX, shaders.ROPE),
             "casing": (shaders.RIBBON_VERTEX, shaders.CASING),
+            "collars": (shaders.RIBBON_VERTEX, shaders.COLLAR),
             "pipe": (shaders.RIBBON_VERTEX, shaders.PIPE),
         }.items()}
         self.meshes: dict[str, _Mesh] = {}
@@ -82,7 +84,7 @@ class Renderer:
         self.targets: tuple[QOpenGLFramebufferObject, ...] = ()  # what stands still, the frame, the frame to read
         self.drawing: fs.Drawing | None = None
         self.stage: fs.Stage | None = None
-        self.with_scenery = True
+        self.shown = Shown()
         self.still: tuple[object, ...] | None = None  # what the first of the targets holds
         self.version = 0  # of everything that stands still
         log.info("3D view: %s", self.device)
@@ -94,14 +96,16 @@ class Renderer:
         self.version += 1
         colors: dict[str, dict[str, str]] = {
             "backdrop": {"uTop": scene.sky_top, "uBottom": scene.sky_bottom},
-            "ground": {"uSand": scene.sand, "uSandDark": scene.sand_dark, "uSalt": scene.salt_shade,
-                       "uGrain": scene.grain, "uFog": scene.water_deep,
-                       **{f"uStrata[{i}]": c for i, c in enumerate(scene.strata)}},
+            "ground": {"uSand": scene.sand, "uSandDark": scene.sand_dark, "uFog": scene.water_deep,
+                       **{f"uRock[{i}]": c for i, (c, _shade) in enumerate(scene.rocks)},
+                       **{f"uRockShade[{i}]": c for i, (_color, c) in enumerate(scene.rocks)}},
             "solid": {"uFog": scene.water_deep},
             "water": {"uTop": scene.water_top, "uMiddle": scene.water_middle, "uDeep": scene.water_deep,
                       "uWaveLight": scene.wave_light, "uWaveDark": scene.wave_dark},
             "ropes": {"uColor": scene.mooring},
-            "casing": {"uLight": scene.casing_light, "uDark": scene.casing_dark},
+            "casing": {"uLight": scene.casing_light, "uDark": scene.casing_dark, "uCement": scene.cement,
+                       "uGas": flow.gas},
+            "collars": {"uColor": scene.collar},
             "pipe": {"uLiquid": flow.liquid, "uGas": flow.gas, "uWall": flow.wall, "uGlow": scene.glow,
                      "uJoint": scene.joint},
         }
@@ -120,18 +124,23 @@ class Renderer:
         for field in fields(scenery):
             self._load(field.name, getattr(scenery, field.name))
         surface = stage.surface if stage.surface is not None else -100.0
-        for name in ("ground", "solid"):
-            self._set(name, uSea=QVector3D(surface, stage.back, 0.0))
         layout = drawing.layout
-        lowest = float(drawing.y[drawing.between(layout.well)].min()) if layout.well else stage.bottom + 0.05
-        self._set("ground", uBlock=QVector4D(stage.left, stage.right, lowest, stage.bottom))
+        beds = stage.beds[:shaders.MOST_BEDS]
+        self._set("ground", uBottom=float(stage.bottom), uBeds=len(beds), **{
+            f"{name}[{i}]": float(value) for i, (rock, top) in enumerate(beds)
+            for name, value in (("uKind", lithology.ROCKS.index(rock)), ("uTop", min(top, 100.0)))})
         self._set("water", uSpan=QVector3D(float(stage.ground_y.min()), surface, stage.back))
         head = drawing.at(layout.well[0] if layout.top_first else layout.well[1]) if layout.well else (0.0, 0.0, 0.0)
-        self._set("casing", uHead=float(np.interp(head[0], stage.ground_x, stage.ground_y)))
+        end = max((a.end for a in layout.annulus), default=0.0) if layout.top_first else min(
+            (a.start for a in layout.annulus), default=0.0)
+        self._set("casing", uHead=float(np.interp(head[0], stage.ground_x, stage.ground_y)),
+                  uPacker=float(np.interp(end, drawing.s, drawing.along)))
         well = drawing.along[drawing.between(layout.well)]
         radius = float(drawing.radius.mean())
         ends = (float(well[0]), float(well[-1])) if len(well) else (-2.0, -1.0)
-        self._set("pipe", uWell=QVector4D(*ends, RING_SPACING * radius, 0.16), uLength=float(drawing.along[-1]))
+        well_ends = QVector4D(*ends, RING_SPACING * radius, 0.16)
+        self._set("pipe", uWell=well_ends, uLength=float(drawing.along[-1]))
+        self._set("collars", uWell=well_ends)
 
     def set_stations(self, found: fs.Stations) -> None:
         """What is inside the pipe, replaced."""
@@ -153,10 +162,10 @@ class Renderer:
             self.stations = texture
         self.stations.setData(QOpenGLTexture.PixelFormat.RGBA, QOpenGLTexture.PixelType.Float32, rows.tobytes())
 
-    def set_scenery(self, shown: bool) -> None:
-        """The pipe with everything around it, or alone."""
-        if shown != self.with_scenery:
-            self.with_scenery = shown
+    def set_shown(self, shown: Shown) -> None:
+        """What is drawn around the line."""
+        if shown != self.shown:
+            self.shown = shown
             self.version += 1
 
     def _load(self, name: str, vertices: np.ndarray) -> None:
@@ -185,6 +194,8 @@ class Renderer:
         for uniform, value in values.items():
             if isinstance(value, float):
                 program.setUniformValue1f(uniform, value)
+            elif isinstance(value, int):
+                program.setUniformValue1i(uniform, value)
             else:
                 program.setUniformValue(uniform, value)
         program.release()
@@ -203,12 +214,12 @@ class Renderer:
         view = QMatrix4x4(*(float(v) for v in camera.matrix(width / height).ravel()))
         eye = camera.eye
         at = QVector3D(*(float(v) for v in eye))
-        for name in ("ground", "solid", "water", "particles", "ropes", "casing", "pipe"):
+        for name in ("ground", "solid", "water", "particles", "ropes", "casing", "collars", "pipe"):
             self._set(name, uView=view)
-        for name in ("solid", "water", "ropes", "casing", "pipe"):
+        for name in ("solid", "water", "ropes", "casing", "collars", "pipe"):
             self._set(name, uEye=at)
-        for name, spread in (("ropes", 1.0), ("casing", 1.0), ("pipe", 1.07)):
-            least = _LEAST["pipe"] * CASING if name == "casing" else _LEAST[name]
+        for name, spread in (("ropes", 1.0), ("casing", 1.0), ("collars", 1.0), ("pipe", 1.07)):
+            least = _LEAST["pipe"] * CASING if name in ("casing", "collars") else _LEAST[name]
             self._set(name, uPixel=camera.pixel(height), uLeast=least, uSpread=spread)
         self._set("particles", uDot=float(dot))
         inside = (bool(eye[0] > self.stage.left), bool(eye[0] < self.stage.right))
@@ -256,31 +267,43 @@ class Renderer:
         gl.glDrawArrays(_TRIANGLES, 0, 3)
         self.empty.release()
         gl.glEnable(_DEPTH_TEST)
-        if not self.with_scenery:
-            return
-        self._draw("ground", "ground")
-        self._set("water", uClear=1.0)
-        self._draw("water", "water")
-        for name, seen in zip(("left", "right"), inside):
-            if seen:
-                self._draw("water", name)
-        self._draw("solid", "solid")
+        assert self.stage is not None
+        deep = self.shown.water and self.stage.surface is not None  # what is far in the water is dimmer
+        surface = self.stage.surface if deep and self.stage.surface is not None else -100.0
+        for name in ("ground", "solid"):
+            self._set(name, uSea=QVector3D(surface, self.stage.back, 0.0))
+        if self.shown.formation:
+            self._draw("ground", "ground")
+            self._draw("solid", "stones")
+        if self.shown.water:
+            self._set("water", uClear=1.0)
+            self._draw("water", "water")
+            for name, seen in zip(("left", "right"), inside):
+                if seen:
+                    self._draw("water", name)
+        self._draw("solid", "head")
+        if self.shown.unit:
+            self._draw("solid", "unit")
 
     def _move(self, shift: float, inside: tuple[bool, bool], camera: Camera) -> None:
         gl = self.gl
         gl.glEnable(_DEPTH_TEST)
         gl.glEnable(_BLEND)
-        if self.with_scenery:
+        if self.shown.unit:
             self._draw("ropes", "ropes")
+        gl.glDepthMask(False)  # the pipe is inside them
         self._draw("casing", "casing", _STRIP)
+        self._draw("casing", "annulus", _STRIP)
+        gl.glDepthMask(True)
         assert self.stations is not None and self.drawing is not None
         self.stations.bind(0)
         self._set("pipe", uShift=float(shift))
         self._draw("pipe", "pipe", _STRIP)
         self.stations.release()
+        self._draw("collars", "collars")
         if float(self.drawing.radius.mean()) / camera.distance > 0.004:
             self._draw("solid", "rings")
-        if self.with_scenery:
+        if self.shown.water:
             gl.glDepthMask(False)
             self._draw("water", "waves")
             self._set("water", uClear=0.16)

@@ -38,6 +38,7 @@ from marlim3_ui.ui.results_3d import ratio_text, thickness_text  # noqa: E402
 from marlim3_ui.ui.results_page import built_view, workspace_panes  # noqa: E402
 from marlim3_ui.ui.scene3d import drawer  # noqa: E402
 from marlim3_ui.ui.scene3d.controls import WHOLE_RUN, RatioSlider  # noqa: E402
+from marlim3_ui.ui.scene3d.scenery import Shown  # noqa: E402
 
 PATTERNS = [1] * 5 + [2] * 5 + [-1] * 20 + [2] * 6  # bubble and slug in the well, stratified on the sea bed
 
@@ -96,11 +97,12 @@ def test_the_tab_draws_the_line_of_a_case_with_its_patterns_and_places(shown, tm
 def test_the_pointer_reads_the_results_at_a_place_of_the_pipe(shown, tmp_path):
     view = shown(write_case(tmp_path / "caso", holdup=0.42))
     assert view.canvas.describe(700) == [
-        f"700 m · {tr('pattern.slug')}", tr("results.scene.holdup", value="0.42"), "187 kgf/cm2 · 56.8 °C",
+        f"700 m · {tr('pattern.slug')}", tr("results.scene.holdup", value="0.42"),
+        tr("results.scene.diameter", value="0.1 m"), "187 kgf/cm2 · 56.8 °C",
         tr("results.scene.velocities", gas="3 m/s", liquid="1 m/s")]
     unit_prefs.choose(services().prefs, us.UnitSystem(us.FIELD))
     try:
-        assert view.canvas.describe(700)[0].startswith("2296.6 ft") and "psi" in view.canvas.describe(700)[2]
+        assert view.canvas.describe(700)[0].startswith("2296.6 ft") and "psi" in view.canvas.describe(700)[3]
         assert "psi" in view.canvas.labels[0].strong and "°F" in view.canvas.labels[0].plain
     finally:
         unit_prefs.choose(services().prefs, us.UnitSystem(us.ENGINE))
@@ -449,15 +451,40 @@ def test_the_options_leave_things_out_and_are_remembered(shown, tmp_path, window
     view = shown(write_case(tmp_path / "caso"))
     canvas = view.canvas
     view.parts[pref.RESULTS_3D_LABELS].click()
-    view.parts[pref.RESULTS_3D_SCENERY].click()
-    assert not canvas.with_labels and not canvas.with_scenery
+    assert canvas.shown == Shown(unit=False, water=True, formation=True)  # the production unit is asked for
+    whole = canvas.camera
+    view.parts[pref.RESULTS_3D_UNIT].click()
+    assert canvas.shown.unit and canvas.whole and canvas.camera != whole  # there is room for it
+    view.parts[pref.RESULTS_3D_WATER].click()
+    view.parts[pref.RESULTS_3D_FORMATION].click()
+    assert not canvas.with_labels and canvas.shown == Shown(True, False, False)
     kept = services().prefs
-    assert kept.get(pref.RESULTS_3D_LABELS) is False and kept.get(pref.RESULTS_3D_SCENERY) is False
+    assert kept.get(pref.RESULTS_3D_LABELS) is False and kept.get(pref.RESULTS_3D_UNIT) is True
     from marlim3_ui.ui.results_3d import FlowSceneView
 
     again = FlowSceneView(window.results.folders)
-    assert [again.parts[k].isChecked() for k in again.parts] == [False, False, True]
-    assert (again.canvas.with_scenery, again.canvas.with_labels, again.canvas.moving) == (False, False, True)
+    assert [again.parts[k].isChecked() for k in again.parts] == [True, False, False, False, True]
+    assert (again.canvas.shown, again.canvas.with_labels, again.canvas.moving) == (Shown(True, False, False), False, True)
+
+
+def test_the_rock_follows_the_model_until_another_is_chosen(shown, tmp_path, qtbot):
+    doc = offshore()
+    doc["configuracaoInicial"]["Formacao"] = {"Propriedades": [{"id": 0, "condutividade": 4.8, "massaEspecifica": 2160}]}
+    view = shown(write_case(tmp_path / "a", doc), write_case(tmp_path / "b"))
+    salt, shale = tr("results.scene.rock.salt"), tr("results.scene.rock.shale")
+    assert view.rocks.itemText(0) == tr("results.scene.rock.auto", rocks=salt) and view.rocks.currentIndex() == 0
+    assert view.rock_note.text() == f"{salt} · 4.8 W/(m.K) · 2160 kg/m3" and view.canvas.scene.stage.beds[0][0] == "salt"
+    view.go("well")
+    camera = view.canvas.camera
+    view.rocks.setCurrentIndex(view.rocks.findText(shale))
+    assert view.canvas.scene.stage.beds[0][0] == "shale" and view.canvas.camera == camera
+    assert view.rock_note.isHidden()  # the model says nothing of a rock chosen here
+    view.cases.setCurrentIndex(1)  # a model without properties: the choice stays
+    qtbot.waitUntil(lambda: view.found.case.path.name == "b", timeout=5000)
+    assert view.rocks.currentText() == shale and view.canvas.scene.stage.beds[0][0] == "shale"
+    view.rocks.setCurrentIndex(0)
+    assert view.canvas.scene.stage.beds[0][0] == "sandstone"
+    assert view.rock_note.text() == tr("results.scene.rock.none")
 
 
 def test_the_simple_drawing_can_be_chosen_and_says_when_it_was_not(shown, tmp_path, qtbot, monkeypatch):

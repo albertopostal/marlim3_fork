@@ -16,7 +16,7 @@ from ...app.preferences import Preferences
 from ...core import flow_scene as fs
 from ..design.flow import FlowColors, SceneColors
 from .camera import Camera
-from .scenery import Scenery
+from .scenery import Scenery, Shown
 from .sketch import Sketch
 
 log = logging.getLogger(__name__)
@@ -39,7 +39,7 @@ class Drawer(Protocol):
 
     def set_stations(self, found: fs.Stations) -> None: ...
 
-    def set_scenery(self, shown: bool) -> None: ...
+    def set_shown(self, shown: Shown) -> None: ...
 
     def image(self, camera: Camera, width: int, height: int, shift: float, dot: float = 1.0) -> QImage: ...
 

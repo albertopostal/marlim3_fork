@@ -47,16 +47,16 @@ class SceneColors:
     wave_dark: str = "#4c6f88"
     sand: str = "#c9c09c"
     sand_dark: str = "#8f8a72"
-    #: from the sea bed down: sand, shale, sandstone, marl, limestone, salt, shale, reservoir, basement
-    strata: tuple[str, ...] = ("#b9b08e", "#7b8286", "#c78c30", "#42597a", "#b4ad91", "#ece6ee", "#6b6d72", "#b87a2b",
-                               "#2b2531")
-    salt_shade: str = "#d3c0d4"
-    grain: str = "#1d1512"  # between the grains of the reservoir
+    #: each rock of ``core.lithology``: its colour and the one of its grains, joints, veins or laminae
+    rocks: tuple[tuple[str, str], ...] = (("#c98f45", "#6f4520"), ("#bdb79d", "#77725f"), ("#ece7ee", "#c3aecb"),
+                                          ("#5d646b", "#30353c"))
     rock: str = "#8d7b5f"
     casing_light: str = "#93b4bf"
     casing_dark: str = "#14343b"
+    cement: str = "#77797b"  # around the casing
     joint: str = "#a3c0c9"
     ring: str = "#a7a59b"
+    collar: str = "#8fa6b8"  # where the diameter of the pipe changes
     glow: str = "#c4dcf2"  # the outline of the pipe
     hull: str = "#7e2a1e"
     hull_side: str = "#3b3f46"

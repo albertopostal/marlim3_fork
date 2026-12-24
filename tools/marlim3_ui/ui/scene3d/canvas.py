@@ -28,7 +28,7 @@ from ..theme import tokens
 from . import labels as lb
 from .camera import Camera, focus, overview
 from .drawer import MISSING, Drawer, Unavailable, open_drawer, worked
-from .scenery import Scenery
+from .scenery import Scenery, Shown
 from .sketch import Sketch
 from .steering import Steered
 
@@ -125,7 +125,8 @@ class SceneCanvas(Themed, Steered):
         self.caption = ""
         self.describe: Callable[[float], list[str]] = lambda _s: []  # the readout at a measured length
         self.footer = LegendSheet()  # under the exported picture
-        self.with_scenery = self.with_labels = self.moving = True
+        self.shown = Shown()
+        self.with_labels = self.moving = True
         self.pace = 0.0  # slug units a second
         self.shift = 0.0
         self.picture = QImage()
@@ -163,10 +164,12 @@ class SceneCanvas(Themed, Steered):
             self.kept.drawer.set_stations(stations)
         self.redraw()
 
-    def show_parts(self, scenery: bool, labels: bool, moving: bool) -> None:
-        self.with_scenery, self.with_labels, self.moving = scenery, labels, moving
+    def show_parts(self, shown: Shown, labels: bool, moving: bool) -> None:
+        self.shown, self.with_labels, self.moving = shown, labels, moving
         if self.kept.drawer is not None:
-            self.kept.drawer.set_scenery(scenery)
+            self.kept.drawer.set_shown(shown)
+        if self.whole and self.scene is not None:
+            self.look(None)  # with or without room for the production unit
         self.redraw()
 
     def redraw(self) -> None:
@@ -181,7 +184,7 @@ class SceneCanvas(Themed, Steered):
     def whole_view(self) -> Camera | None:
         if self.scene is None or self.width() <= 0 or self.height() <= 0:
             return None
-        return overview(self.scene.stage, self.scene.drawing, self.width() / self.height())
+        return overview(self.scene.stage, self.scene.drawing, self.width() / self.height(), self.shown.unit)
 
     def view_at(self, x: float, y: float) -> Camera | None:
         if self.scene is None:
@@ -200,7 +203,7 @@ class SceneCanvas(Themed, Steered):
         self.kept.drop()
         self.kept.drawer = drawer
         drawer.set_colors(flow_colors(tokens().name), scene_colors(tokens().name))
-        drawer.set_scenery(self.with_scenery)
+        drawer.set_shown(self.shown)
         if self.scene is not None and self.stations is not None:
             drawer.set_scene(self.scene.scenery, self.scene.drawing, self.scene.stage)
             drawer.set_stations(self.stations)

@@ -15,9 +15,10 @@ from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPe
 
 from ...core import flow_patterns as fp
 from ...core import flow_scene as fs
+from ...core import lithology
 from ..design.flow import FlowColors, SceneColors, flow_colors, scene_colors
 from .camera import Camera
-from .scenery import CASING, LAYERS, RESERVOIR, RING_SPACING, SUN, VERTEX, Relief, Scenery, rgb
+from .scenery import CASING, CEMENT, COLLAR, RING_SPACING, SUN, VERTEX, Relief, Scenery, Shown, rgb
 
 BED = (44, 9)  # cells of the sea bed
 MOST = 1400  # samples of the line in a picture
@@ -151,7 +152,7 @@ class Sketch:
         self.drawing: fs.Drawing | None = None
         self.stage: fs.Stage | None = None
         self.stations: fs.Stations | None = None
-        self.with_scenery = True
+        self.shown = Shown()
         self.version = 0
         #: what stands still, as last drawn: what it was drawn for, what is behind the pipe and what is over it
         self.still: tuple[tuple[object, ...], QImage, QImage | None] | None = None
@@ -167,8 +168,8 @@ class Sketch:
     def set_stations(self, found: fs.Stations) -> None:
         self.stations = found
 
-    def set_scenery(self, shown: bool) -> None:
-        self.with_scenery = shown
+    def set_shown(self, shown: Shown) -> None:
+        self.shown = shown
         self.version += 1
 
     def release(self) -> None:
@@ -189,7 +190,8 @@ class Sketch:
         self._line(p, tube, shift)
         if over is not None:
             p.drawImage(0, 0, over)
-            dry = self.drawing.along[self.drawing.y > (self.stage.surface or 0.0)]
+            assert self.stage.surface is not None
+            dry = self.drawing.along[self.drawing.y > self.stage.surface]
             if len(dry) and len(tube.along) > 1:  # the end of the line comes out of the sea
                 p.setClipRegion(_region(tube.band(float(dry[0]), float(dry[-1]), -1.2, 1.2)))
                 self._line(p, tube, shift)
@@ -202,14 +204,12 @@ class Sketch:
         behind = QImage(view.width, view.height, QImage.Format.Format_RGB32)
         p = QPainter(behind)
         _backdrop(p, view, self.colors)
-        above = self.stage.surface is not None and view.camera.eye[1] > self.stage.surface
-        if not self.with_scenery:
-            p.end()
-            return behind, None
+        wet = self.shown.water and self.stage.surface is not None
+        above = wet and self.stage.surface is not None and view.camera.eye[1] > self.stage.surface
         radius = float(self.drawing.radius.max())
-        _surroundings(p, view, self.stage, self.scenery, radius, self.colors, under=above)
+        _surroundings(p, view, self.stage, self.scenery, radius, self.colors, self.shown, under=above)
         p.end()
-        if self.stage.surface is None:
+        if not wet:
             return behind, None
         over = QImage(view.width, view.height, QImage.Format.Format_ARGB32_Premultiplied)
         over.fill(Qt.GlobalColor.transparent)
@@ -217,7 +217,7 @@ class Sketch:
         p.setPen(_NONE)
         if above:
             _surface(p, view, self.stage, self.colors)
-            _solids(p, view, self.scenery, self.stage.surface, 1.0)
+            _solids(p, view, _standing(self.scenery, self.shown), self.stage.surface, 1.0)
         _ends(p, view, self.stage, self.colors)
         p.end()
         return behind, over
@@ -225,9 +225,10 @@ class Sketch:
     def _line(self, p: QPainter, tube: _Tube, shift: float) -> None:
         assert self.drawing is not None and self.stage is not None and self.stations is not None
         if len(tube.along) > 1:
-            _casing(p, tube, self.drawing, self.stage, self.colors)
+            _casing(p, tube, self.drawing, self.stage, self.colors, self.flow)
             _pipe(p, tube, self.stations, shift, self.flow, self.colors)
             _rings(p, tube, self.drawing, self.colors)
+            _collars(p, tube, self.drawing, self.colors)
 
 
 # ---------------------------------------------------------------- what stands still
@@ -241,25 +242,28 @@ def _backdrop(p: QPainter, view: _View, colors: SceneColors) -> None:
 
 
 def _surroundings(p: QPainter, view: _View, stage: fs.Stage, scenery: Scenery, radius: float,
-                  colors: SceneColors, under: bool) -> None:
-    """The block; ``under``: only what is under the sea (the rest goes over it)."""
+                  colors: SceneColors, shown: Shown, under: bool) -> None:
+    """What is ``shown`` around the line; ``under``: only what is under the sea (the rest goes over it)."""
     p.setPen(_NONE)
     relief = Relief(stage, radius)
     eye = view.camera.eye
-    if stage.surface is not None:
+    solids = _standing(scenery, shown)
+    level = stage.surface if shown.water else None
+    if level is not None:
         if not under:
-            _solids(p, view, scenery, stage.surface, 1.0)
+            _solids(p, view, solids, level, 1.0)
         low = float(stage.ground_y.min()) - 0.02
         for x0, z0, x1, z1 in ((stage.left, 0, stage.left, stage.back), (stage.right, 0, stage.right, stage.back),
                                (stage.left, stage.back, stage.right, stage.back)):
             if x0 == x1 and (eye[0] < x0) == (x0 == stage.left):
                 continue  # an end seen from outside: drawn over the pipe
-            _wall(p, view, (x0, z0), (x1, z1), low, stage.surface, colors, 1.0)
+            _wall(p, view, (x0, z0), (x1, z1), low, level, colors, 1.0)
         if not under:
             _surface(p, view, stage, colors)
-    _bed(p, view, stage, relief, colors)
-    _solids(p, view, scenery, stage.surface, -1.0)
-    if scenery.ropes.size:
+    if shown.formation:
+        _bed(p, view, stage, relief, colors)
+    _solids(p, view, solids, level, -1.0)
+    if shown.unit and scenery.ropes.size:
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         ropes = scenery.ropes.reshape(-1, 6, VERTEX)
         clip = view.clip(ropes[:, (0, 1), :3].reshape(-1, 3))
@@ -269,12 +273,19 @@ def _surroundings(p: QPainter, view: _View, stage: fs.Stage, scenery: Scenery, r
             if w.min() > view.near:
                 p.drawLine(QPointF(*a), QPointF(*b))
         p.setPen(_NONE)
-    _layers(p, view, stage, eye, colors)
+    if shown.formation:
+        _layers(p, view, stage, eye, colors)
 
 
-def _solids(p: QPainter, view: _View, scenery: Scenery, surface: float | None, side: float) -> None:
+def _standing(scenery: Scenery, shown: Shown) -> np.ndarray:
+    """The meshes of what stands on the ground and on the sea."""
+    return np.concatenate([scenery.head, *([scenery.stones] if shown.formation else []),
+                           *([scenery.unit] if shown.unit else [])])
+
+
+def _solids(p: QPainter, view: _View, solids: np.ndarray, surface: float | None, side: float) -> None:
     """The rocks, the wellhead and the platform: what is over the ``surface`` (``side`` 1) or under it (-1)."""
-    faces = scenery.solid.reshape(-1, 3, VERTEX)
+    faces = solids.reshape(-1, 3, VERTEX)
     if surface is not None:
         faces = faces[(faces[:, :, 1].mean(axis=1) - surface) * side > 0]
     clip = view.clip(faces[:, :, :3].reshape(-1, 3)).reshape(-1, 3, 4)
@@ -325,46 +336,58 @@ def _bed(p: QPainter, view: _View, stage: fs.Stage, relief: Relief, colors: Scen
             p.drawPolygon(view.outline(quads[i, j]))
 
 
+#: how each rock is told in the plain drawing: as on geological charts, dots, blocks, crosses and lines
+_HATCH = {lithology.SANDSTONE: Qt.BrushStyle.Dense6Pattern, lithology.SALT: Qt.BrushStyle.DiagCrossPattern,
+          lithology.SHALE: Qt.BrushStyle.HorPattern}
+
+
 def _layers(p: QPainter, view: _View, stage: fs.Stage, eye: np.ndarray, colors: SceneColors) -> None:
     """The cut in front of the block, and the end of it that is seen."""
-    wide = stage.right - stage.left
     x = np.linspace(stage.left, stage.right, 161)
     bed = np.interp(x, stage.ground_x, stage.ground_y)
-    tall = np.maximum(bed - (stage.bottom + 0.06), 1e-3)
-    u = (x - stage.left) / wide
-    arch = 0.115 * np.exp(-(((u - 0.56) / 0.27) ** 2)) - 0.030
-
-    def fault(depth: float) -> float:  # an inclined line, with the layers on its right lower
-        return stage.left + (0.585 - 0.16 * (depth - 0.12) * float(tall.mean()) / wide) * wide
-
-    drop = 0.055
-    edges = [np.column_stack((x, bed, np.zeros_like(x)))]
-    for k, depth in enumerate(LAYERS):
-        y = bed + (arch * min(max((depth - 0.04) / 0.26, 0.0), 1.0) + 0.010 * np.sin(u * (17 + 5 * (k % 3)) + 2.1 * k)
-                   - depth) * tall
-        lower = y - drop * tall * (depth > 0.1)
-        left, right = x < fault(depth), x > fault(depth + drop)
-        edge = np.concatenate((np.column_stack((x, y))[left], np.column_stack((x, lower))[right]))
-        edges.append(np.column_stack((edge[:, 0], np.maximum(edge[:, 1], stage.bottom), np.zeros(len(edge)))))
-    edges.append(np.column_stack((x, np.full_like(x, stage.bottom), np.zeros_like(x))))
+    edges = [np.clip(np.full_like(x, top) if np.isfinite(top) else bed, stage.bottom, bed) for _rock, top in stage.beds]
+    edges.append(np.full_like(x, stage.bottom))
     ends = [(stage.left, 0)] if eye[0] < stage.left else [(stage.right, -1)] if eye[0] > stage.right else []
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    for k, color in enumerate(colors.strata):
-        shade = np.array(rgb(color))
-        above, below = edges[k], edges[k + 1]
-        shapes = [(np.concatenate((above, below[::-1])), 0.95)]
-        shapes += [(np.array([above[i], (ex, above[i][1], stage.back), (ex, below[i][1], stage.back), below[i]]), 0.78)
-                   for ex, i in ends]
-        for face, light in shapes:
+    for (rock, _top), above, below in zip(stage.beds, edges, edges[1:]):
+        if not (above - below > 1e-6).any():
+            continue
+        color, shade = (np.array(rgb(c)) for c in colors.rocks[lithology.ROCKS.index(rock)])
+        front = np.zeros_like(x)
+        shapes = [(np.concatenate((np.column_stack((x, above, front)), np.column_stack((x, below, front))[::-1])), 0.95)]
+        shapes += [(np.array([(ex, above[i], 0), (ex, above[i], stage.back), (ex, below[i], stage.back),
+                              (ex, below[i], 0)]), 0.78) for ex, i in ends]
+        for k, (face, light) in enumerate(shapes):
             outline = view.outline(face)
-            p.setBrush(_color(shade * light))
+            p.setBrush(_color(color * light))
             p.drawPolygon(outline)
-            if k == RESERVOIR:
-                p.setBrush(QBrush(QColor(colors.grain), Qt.BrushStyle.Dense5Pattern))
+            if rock in _HATCH:
+                p.setBrush(QBrush(_color(shade, 0.55), _HATCH[rock]))
                 p.drawPolygon(outline)
-    trace = view.outline([(fault(d), float(np.interp(fault(d), x, bed - d * tall)), 0) for d in (0.12, 0.6, 1.0)])
-    p.setPen(QPen(QColor(colors.grain), 1.2, Qt.PenStyle.DashLine))
-    p.drawPolyline(trace)
+            elif k == 0:
+                _blocks(p, view, x, above, below, _color(shade, 0.8))
+
+
+def _blocks(p: QPainter, view: _View, x: np.ndarray, above: np.ndarray, below: np.ndarray, color: QColor) -> None:
+    """The joints of a carbonate, as the bricks of a geological chart."""
+    tall, wide = 0.062, 0.15
+    p.setPen(QPen(color, 1.0))
+
+    def line(x0: float, y0: float, x1: float, y1: float) -> None:
+        clip = view.clip(np.array([(x0, y0, 0.0), (x1, y1, 0.0)]))
+        if clip[:, 3].min() > view.near:
+            (ax, ay), (bx, by) = view.pixels(clip)
+            p.drawLine(QPointF(ax, ay), QPointF(bx, by))
+
+    for row in range(int(np.floor(below.min() / tall)), int(np.ceil(above.max() / tall)) + 1):
+        y = row * tall
+        inside = np.flatnonzero((above >= y) & (below <= y))
+        for part in np.split(inside, np.flatnonzero(np.diff(inside) > 1) + 1) if len(inside) else ():
+            line(float(x[part[0]]), y, float(x[part[-1]]), y)
+        for at in np.arange(x[0] + (row % 2 + 0.5) * wide / 2, x[-1], wide):
+            low, high = max(y, float(np.interp(at, x, below))), min(y + tall, float(np.interp(at, x, above)))
+            if high > low:
+                line(float(at), low, float(at), high)
     p.setPen(_NONE)
 
 
@@ -390,7 +413,9 @@ def _ends(p: QPainter, view: _View, stage: fs.Stage, colors: SceneColors) -> Non
 # ---------------------------------------------------------------- the pipe
 
 
-def _casing(p: QPainter, tube: _Tube, drawing: fs.Drawing, stage: fs.Stage, colors: SceneColors) -> None:
+def _casing(p: QPainter, tube: _Tube, drawing: fs.Drawing, stage: fs.Stage, colors: SceneColors,
+            flow: FlowColors) -> None:
+    """The well cut open: the cement around the pipe and, where the model has an annulus, the casing and its gas."""
     layout = drawing.layout
     if layout.well is None:
         return
@@ -401,12 +426,41 @@ def _casing(p: QPainter, tube: _Tube, drawing: fs.Drawing, stage: fs.Stage, colo
         return
     ends = np.clip(drawing.along[well][[0, -1]], tube.along[0], tube.along[-1])
     p.setPen(_NONE)
-    middle = (tube.along >= ends[0]) & (tube.along <= ends[1])
-    left = bool(middle.any() and tube.across[middle, 0].mean() < 0)  # the way across goes to the left
-    for low, high, color in ((0.0, CASING, colors.casing_dark if left else colors.casing_light),
-                             (-CASING, 0.0, colors.casing_light if left else colors.casing_dark)):
-        p.setBrush(QColor(color))
-        p.drawPolygon(tube.band(float(ends[0]), float(ends[1]), low, high))
+    inside, inner, outer = (np.asarray(v, float) for v in drawing.around())
+    ringed = (inside > 0) & well
+    hole = np.where(inside > 0, CEMENT * outer, CASING * drawing.radius)
+
+    def fill(start: float, end: float, reach: np.ndarray, color: QColor) -> None:
+        if end > start:
+            along = np.concatenate(([start], tube.along[(tube.along > start) & (tube.along < end)], [end]))
+            wide = np.interp(along, drawing.along, reach / drawing.radius)
+            p.setBrush(color)
+            p.drawPolygon(_polygon(np.concatenate((tube.at(along, wide), tube.at(along[::-1], -wide[::-1])))))
+
+    fill(float(ends[0]), float(ends[1]), hole, QColor(colors.cement))
+    if ringed.sum() < 2:
+        return
+    bottom = 1 if layout.top_first else 0  # which end of the annulus the packer shuts
+    span = drawing.along[ringed][[0, -1]]
+    a, b = (float(v) for v in np.clip(span, ends[0], ends[1]))
+    fill(a, b, outer, QColor(colors.casing_light))
+    gas, dark = np.array(rgb(flow.gas)), np.array(rgb(colors.casing_dark))
+    fill(a, b, np.maximum(0.93 * outer, inner), _color(0.8 * gas + 0.2 * dark))
+    fill(a, b, inner, QColor(colors.casing_dark))
+    thick = 0.55 * float(outer[ringed][-bottom])
+    shut = (float(span[1]) - thick, float(span[1])) if bottom else (float(span[0]), float(span[0]) + thick)
+    fill(max(shut[0], a), min(shut[1], b), outer, QColor(colors.casing_dark))
+
+
+def _collars(p: QPainter, tube: _Tube, drawing: fs.Drawing, colors: SceneColors) -> None:
+    """What joins two diameters of the pipe."""
+    p.setPen(_NONE)
+    p.setBrush(QColor(colors.collar))
+    for s in drawing.layout.changes:
+        middle, half = float(np.interp(s, drawing.s, drawing.along)), 0.6 * float(np.interp(s, drawing.s, drawing.radius))
+        a, b = max(middle - half, float(tube.along[0])), min(middle + half, float(tube.along[-1]))
+        if b > a:
+            p.drawPolygon(tube.band(a, b, -COLLAR, COLLAR))
 
 
 def _stretches(kind: np.ndarray, along: np.ndarray) -> Iterator[tuple[int, float, float]]:
@@ -436,7 +490,7 @@ def _pipe(p: QPainter, tube: _Tube, stations: fs.Stations, shift: float, flow: F
         p.setBrush(_color(gas if kind in (_GAS, _MIST) else liquid))
         p.drawPolygon(tube.band(a, b))
         p.save()
-        p.setClipRegion(_region(tube.band(a, b)))
+        p.setClipRegion(_region(tube.band(a, b)), Qt.ClipOperation.IntersectClip)  # within that of ``image``
         _fill(p, kind, _Stretch(tube, stations, a, b, shift, _color(liquid), _color(gas)))
         p.restore()
     edge = float(np.median(tube.radius)) * 0.07

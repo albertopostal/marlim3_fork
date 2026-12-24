@@ -346,18 +346,30 @@ of `perfilProducao`), the pipe is hatched, in the tint of its holdup. The legend
   With the keyboard: arrows, Shift and arrows, + and −, Home, Space (plays).
 - The labels give the pressure and the temperature at the ends of the line, at the wellhead, at the choke and at the
   trend positions with a label; the pointer over the pipe reads the length, the pattern, the holdup, the pressure,
-  the temperature and the superficial velocities there. All in the units shown.
+  the temperature, the inner diameter and the superficial velocities there. All in the units shown.
 - A transient run has a time slider and a button that plays it, at a chosen speed or the whole run in 20 seconds. Only
   recorded instants are shown, nothing in between.
+- **Show** (*Mostrar*) has a box for each thing around the line: the **production unit** (*Unidade de produção*,
+  hidden at first), the **water** (*Água*) and the **formation** (*Formação*).
+- **Rock of the formation** (*Rocha da formação*) starts with *Automatic*: each formation of the well is a layer at its
+  depth, drawn as the rock (sandstone, carbonate, salt or shale) whose usual thermal conductivity and density are the
+  nearest to its `condutividade` and `massaEspecifica` (rules in `core/lithology.py`); sandstone where the model gives
+  none. Under the list are the properties read. Any of the four rocks can be chosen instead, for the whole
+  ground.
 - **Save image** (*Salvar imagem*) writes the view with its labels and legend, in twice the size of the screen.
 
-The scenery (the ground, its layers, the sea, the platform) and the movement of the flow are illustrative: the
+The whole line is drawn in one plane, that of the model, through the ducts as they are; a corner only has a short
+bend, inside it. A change of diameter is a cone with a steel collar. With `linhaGas`, the annulus is drawn around the
+tubing, from the wellhead down to where the service line ends, with the diameters of its section; the gas line on the
+sea bed is not drawn, nor what flows in the annulus. The line, its diameters, the well (up to `master1`, or the end of
+the ducts in the formation) and the sea (ducts with `ambienteExterno` 1) come from the model of the results; without
+the model, or when its line no longer has the length of the profile, the lengths and elevations of the profile give
+the line, and the view says so.
+
+The look of the rocks, the relief of the sea bed, the platform and the movement of the flow are illustrative: the
 movement follows the direction of the flow and how fast an instant is beside the fastest one of the run, not the real
-velocity. Both can be left out. The line, its diameters, the well (up to `master1`, or the end of the ducts in the
-formation) and the sea (ducts with `ambienteExterno` 1) come from the model of the results; without the model, or
-when its line no longer has the length of the profile, the lengths and elevations of the profile give the line, and
-the view says so. It is drawn with OpenGL 3.3, off the screen; without it, after the program closed while it used it,
-or with **Simple drawing** (*Desenho simples*), the same scene is drawn in plain shapes. Rules in
+velocity, and it can be left out. The scene is drawn with OpenGL 3.3, off the screen; without it, after the program
+closed while it used it, or with **Simple drawing** (*Desenho simples*), it is drawn in plain shapes. Rules in
 `core/flow_scene.py`; the drawing is in `ui/scene3d/`.
 
 **Parametric analysis** shows the cases of a parametric-analysis run and is where such a case opens. A VFP run
@@ -566,7 +578,7 @@ in CI shows it from the log.
 | Package | Role |
 |---|---|
 | `app/` | Qt without widgets: the `AppContext` composition root, `TaskManager` (background work with progress, cancel and locks), `Workspace` (windows, open documents, recent files), typed `Preferences` with migrations, the command table, services (settings, jobs, batch, the runs that did not start) and page view-models. |
-| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis results, VFP and standard (`parametric.py`), jobs (queue, staging, WSL), the engine's log as a report (`run_log.py`), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), library profiles (`library.py`), flow pattern numbers and their criteria (`flow_patterns.py`), the model behind a case of results (`case_model.py`), the line and its flow as the 3D view draws them (`flow_scene.py`). |
+| `core/` | Pure Python, no Qt: strict JSON parser with spans, revisioned `Document`, editing, schema help, geometry, thermal, ambient, equipment, DAT reader and results service, parametric-analysis results, VFP and standard (`parametric.py`), jobs (queue, staging, WSL), the engine's log as a report (`run_log.py`), case generator, converters, TPL/PPL, steady-state form rules (`steady.py`), library profiles (`library.py`), flow pattern numbers and their criteria (`flow_patterns.py`), the model behind a case of results (`case_model.py`), the line and its flow as the 3D view draws them (`flow_scene.py`), the rock that stands for a formation (`lithology.py`). |
 | `ui/` | Widgets: main window, document tabs, panes (`PaneSplitter`), charts (`PlotView` and its toolbar), one module per page; language and theme changes travel as events (`Retranslatable`, `Themed`); a text that only follows the language is set with `say(widget, setText="key")` (`ui/live.py`), and `tests/test_ui_language_all.py` looks for texts left in the other language. A label or tooltip with a text of a file or of the model goes through `plain()` or `plain_tip()` (`ui/widgets.py`): Qt would read `<…>` in it as HTML. No module keeps mutable state. |
 | `ui/shell/` | The window's frame: command bar, status bar, activity, palette, start page, activity bar, case tabs, and the `MainWindow` mixins. |
 | `ui/scene3d/` | The 3D view of Results: the camera, the scenery, the drawing with OpenGL and the simple one, the labels, the widget with the picture and its controls. |

@@ -44,6 +44,7 @@ class Segment:
     section_id: Any = None
     section_pointer: str | None = None
     inner_diameter: float | None = None
+    outer_diameter: float | None = None  # of an annular section: the casing's bore, m
     flow_area: float | None = None  # m²
     roughness: float | None = None
     tec: float | None = None
@@ -233,7 +234,7 @@ def build_line(doc: Any, which: str) -> Line:
 
         section_id = raw.get("idCorte")
         section = sections.get(section_id) if finite(section_id) else None
-        inner = rough = tec = area = None
+        inner = outer = rough = tec = area = None
         section_ptr = None
         cut_ptr = jp.join([list_key, index, "idCorte"])
         if section is None:
@@ -244,6 +245,8 @@ def build_line(doc: Any, which: str) -> Line:
             d_in = sv.get("diametroInterno")
             inner = float(d_in) if finite(d_in) and d_in > 0 else None
             area = flow_area(sv)
+            d_out = sv.get("diametroExterno")
+            outer = float(d_out) if sv.get("anular") in (True, 1) and finite(d_out) and d_out > 0 else None
             r = sv.get("rugosidade")
             rough = float(r) if finite(r) and r >= 0 else None
             if inner is None:
@@ -259,7 +262,7 @@ def build_line(doc: Any, which: str) -> Line:
             pointer=pointer, index=index, id=duct_id, label=label,
             start=Point(x, y), end=Point(end_x, end_y), length=length,
             section_id=section_id, section_pointer=section_ptr,
-            inner_diameter=inner, flow_area=area, roughness=rough, tec=tec, config=raw,
+            inner_diameter=inner, outer_diameter=outer, flow_area=area, roughness=rough, tec=tec, config=raw,
         )
         built.append((seg, cells))
         x, y = end_x, end_y

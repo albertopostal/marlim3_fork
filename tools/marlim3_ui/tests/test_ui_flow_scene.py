@@ -28,11 +28,12 @@ from marlim3_ui.app.preferences import Preferences  # noqa: E402
 from marlim3_ui.core import dat  # noqa: E402
 from marlim3_ui.core import flow_patterns as fp  # noqa: E402
 from marlim3_ui.core import flow_scene as fs  # noqa: E402
+from marlim3_ui.core import lithology  # noqa: E402
 from marlim3_ui.tests.test_ui_core import duct, model  # noqa: E402
 from marlim3_ui.ui.design.flow import flow_colors, scene_colors  # noqa: E402
 from marlim3_ui.ui.scene3d import canvas, drawer, labels  # noqa: E402
 from marlim3_ui.ui.scene3d.camera import Camera, focus, overview  # noqa: E402
-from marlim3_ui.ui.scene3d.scenery import build  # noqa: E402
+from marlim3_ui.ui.scene3d.scenery import Shown, build, rgb  # noqa: E402
 from marlim3_ui.ui.scene3d.sketch import Sketch  # noqa: E402
 
 UP, FLAT = math.pi / 2, 0.0
@@ -142,7 +143,107 @@ def test_a_place_of_the_line_is_found_in_the_drawing_whatever_its_scales():
         drawn = fs.draw(line, ratio, thickness)
         assert drawn.at(2000)[:2] == pytest.approx(drawn.place(1000, 1000), abs=0.02)
         assert np.all(np.diff(drawn.s) > 0) and np.all(np.diff(drawn.along) > 0)
-        assert drawn.z[drawn.between(line.well)].max() > 0 > drawn.z[drawn.between(line.lying)].max() - 0.01
+
+
+def test_the_line_goes_through_the_ducts_of_the_model_with_short_bends_in_its_plane():
+    angles = (UP, 0.6, 0.0, -0.3, 0.2, UP)
+    line = layout_of(offshore(dutosProducao=[duct(i, n=5, dx=100.0, angle=a, ambienteExterno=1)
+                                             for i, a in enumerate(angles)]))
+    for ratio in (1.0, 5.0):
+        drawn = fs.draw(line, ratio)
+        assert not drawn.z.any()
+        ends = np.array([drawn.place(x, y) for x, y in zip(line.x, line.y)])
+        a, way = ends[:-1], np.diff(ends, axis=0)
+        points = np.column_stack((drawn.x, drawn.y))
+        f = np.clip(((points[:, None] - a) * way).sum(-1) / (way**2).sum(-1), 0, 1)
+        away = np.linalg.norm(points[:, None] - (a + f[..., None] * way), axis=-1).min(axis=1)
+        corner = np.linalg.norm(points[:, None] - ends[1:-1], axis=-1).min(axis=1)
+        radius = float(drawn.radius.max())
+        assert away[corner > 2.01 * fs.BEND * radius].max() < 1e-9  # on the ducts, but for the bends
+        assert 0 < away.max() < 1.2 * radius
+        turn = np.unwrap(np.arctan2(np.diff(drawn.y), np.diff(drawn.x)))
+        assert np.abs(np.diff(turn)).max() < 0.45  # no corner is left
+
+
+def test_a_change_of_diameter_is_a_short_cone_at_its_joint():
+    doc = offshore()
+    wide = {**doc["secaoTransversal"][0], "id": 77, "diametroInterno": 0.2}
+    doc["secaoTransversal"].append(wide)
+    doc["dutosProducao"][1]["idCorte"] = 77
+    line = layout_of(doc)
+    assert line.changes == (1000, 3000) and [line.diameter_at(s) for s in (0, 999, 1001, 3530)] == [0.1, 0.1, 0.2, 0.1]
+    drawn = fs.draw(line)
+    sizes = drawn.radius / drawn.radius.min()
+    cone = (sizes > 1.001) & (sizes < 1.999)
+    assert sizes.max() == pytest.approx(2)
+    for s in line.changes:
+        near = np.abs(drawn.along - np.interp(s, drawn.s, drawn.along))
+        assert np.interp(s, drawn.s, sizes) == pytest.approx(1.5, abs=0.3)
+        cone &= near > drawn.radius.max()
+    assert not cone.any()
+    scenery = build(drawn, fs.stage(drawn), scene_colors("dark"))
+    assert len(scenery.collars) and not len(scene_of(offshore()).scenery.collars)
+
+
+# ---------------------------------------------------------------- the annulus and the formations
+
+
+def gas_lifted(**over):
+    """``offshore`` with a gas line: 2500 m to the wellhead, and 800 m of annulus."""
+    ring = {**model()["secaoTransversal"][0], "id": 50, "anular": True, "diametroInterno": 0.14, "diametroExterno": 0.22}
+    doc = offshore(dutosServico=[duct(0, n=5, dx=100.0, angle=-UP, ambienteExterno=1),
+                                 duct(1, n=20, dx=100.0, angle=FLAT, ambienteExterno=1),
+                                 duct(2, n=8, dx=100.0, angle=-UP, idCorte=50, idFormacao=1)], **over)
+    doc["secaoTransversal"].append(ring)
+    doc["configuracaoInicial"]["linhaGas"] = True
+    return doc
+
+
+def test_the_annulus_is_drawn_in_the_well_only_and_only_with_the_gas_line():
+    line = layout_of(gas_lifted())
+    assert line.annulus == (fs.Annulus(200, 1000, 0.14, 0.22),) and line.well == (0, 1000)
+    assert line.x == layout_of(offshore()).x  # nothing of the gas line on the sea bed
+    drawn = fs.draw(line)
+    inside, inner, outer = drawn.around()
+    assert drawn.s[inside].min() >= 200 and drawn.s[inside].max() <= 1000
+    assert float((outer / drawn.radius)[inside].max()) == pytest.approx(2.2)
+    assert np.all(inner[inside] > drawn.radius[inside]) and np.all(inner[inside] < outer[inside])
+    assert len(scene_of(gas_lifted()).scenery.annulus)
+    off = gas_lifted()
+    off["configuracaoInicial"]["linhaGas"] = False
+    assert layout_of(off).annulus == () and not len(scene_of(off).scenery.annulus)
+
+
+ROCKS = [(2.5, 2000, "sandstone"), (2.5, 2198, "sandstone"), (1.6, 2057, "shale"), (1.38, 1970, "shale"),
+         (3.97, 2160, "salt"), (5.5, 2160, "salt"), (2.19, 2540, "carbonate"), (3.23, 2620, "carbonate"),
+         (3.56, 2840, "carbonate"), (None, 2650, "carbonate"), (5.0, None, "salt"), (None, None, "sandstone"),
+         (0.0, -1.0, "sandstone")]
+
+
+@pytest.mark.parametrize("conductivity, density, rock", ROCKS)
+def test_the_rock_is_the_one_most_like_the_formation(conductivity, density, rock):
+    assert lithology.classify(conductivity, density) == rock
+
+
+def test_each_formation_of_the_well_is_a_layer_at_its_depth_unless_a_rock_is_chosen():
+    doc = offshore(dutosProducao=[
+        duct(0, n=2, dx=100.0, angle=FLAT, idFormacao=2), duct(1, n=4, dx=100.0, angle=UP, idFormacao=2),
+        duct(2, n=3, dx=100.0, angle=UP, idFormacao=1), duct(3, n=3, dx=100.0, angle=UP, idFormacao=0),
+        duct(4, n=10, dx=100.0, angle=FLAT, ambienteExterno=1)])
+    doc["configuracaoInicial"]["Formacao"] = {"Propriedades": [
+        {"id": 0, "condutividade": 1.6, "massaEspecifica": 2300}, {"id": 1, "condutividade": 5, "massaEspecifica": 2160},
+        {"id": 2, "condutividade": 3, "massaEspecifica": 2650}, {"id": 3, "condutividade": 1, "massaEspecifica": 1}]}
+    line = layout_of(doc)
+    assert [(b.rock, round(b.top)) for b in line.beds] == [("shale", 1000), ("salt", 700), ("carbonate", 400)]
+    drawn = fs.draw(line)
+    stage = fs.stage(drawn)
+    assert [rock for rock, _top in stage.beds] == ["shale", "salt", "carbonate"]
+    assert stage.beds[0][1] == math.inf and stage.beds[1][1] == pytest.approx(drawn.place(0, 700)[1])
+    assert fs.stage(drawn, "salt").beds == (("salt", math.inf),)
+    assert fs.stage(fs.draw(layout_of(offshore()))).beds == ((lithology.DEFAULT, math.inf),)  # no properties
+    lifted = gas_lifted()  # the formation is around the annulus
+    lifted["configuracaoInicial"]["Formacao"] = doc["configuracaoInicial"]["Formacao"]
+    assert "salt" in [b.rock for b in layout_of(lifted).beds]
 
 
 def test_the_block_holds_the_well_and_the_sea_reaches_its_level():
@@ -252,7 +353,8 @@ def test_the_overview_shows_the_whole_scene_and_fills_the_picture(ratio, thickne
                       aspect * 1000, 1000)
     x, y = at[:, 0] / (aspect * 1000), at[:, 1] / 1000
     assert 0 <= x.min() and x.max() <= 1 and 0 <= y.min() and y.max() <= 1 and (at[:, 2] > 0).all()
-    solids = seen.project(scene.scenery.solid[:, :3], aspect * 1000, 1000)  # the wellhead's frame, the platform
+    standing = np.concatenate((scene.scenery.head, scene.scenery.unit))
+    solids = seen.project(standing[:, :3], aspect * 1000, 1000)  # the wellhead's frame, the platform
     assert 0 <= solids[:, 0].min() and solids[:, 0].max() <= aspect * 1000 and 0 <= solids[:, 1].min()
     assert max(x.max() - x.min(), y.max() - y.min()) > 0.7
 
@@ -378,7 +480,7 @@ def test_each_pattern_is_drawn_as_its_shape(drawing_of):
     assert light("stratified", top) > 0.8 and light("stratified", bottom) < 0.2  # the gas over the liquid
     assert light("annular", middle) > light("annular", wall) + 0.4  # the gas inside a film of liquid
     along = seen["slug"][115:185].mean(axis=0) > 0.5  # long bubbles, and between them the liquid
-    assert 0.2 < along.mean() < 0.8 and 2 <= np.count_nonzero(np.diff(along)) <= 7
+    assert 0.2 < along.mean() < 0.8 and 2 <= np.count_nonzero(np.diff(along)) <= 9  # a joint of the pipe may cross one
     dots = float(seen["bubble"][100:200].mean() - seen["liquid"][100:200].mean())
     assert 0.03 < dots < 0.4 and light("bubble", top) >= light("bubble", bottom)  # small ones, more at the top
 
@@ -391,21 +493,40 @@ def test_the_flow_moves_with_the_shift_and_repeats(drawing_of):
     assert np.abs(whole - still).mean() < 0.1  # a whole unit on, each took the place of the next
 
 
-def test_the_scenery_can_be_left_out(drawing_of):
+def test_each_part_of_the_scenery_can_be_left_out(drawing_of):
     scene = scene_of(offshore())
     drawing_of.set_scene(scene.scenery, scene.drawing, scene.stage)
     drawing_of.set_stations(fs.stations(scene.drawing, flow_at(OFFSHORE_CELLS, 2)))
     camera = overview(scene.stage, scene.drawing, 1.0)
 
-    def colours() -> int:
+    def seen(shown: Shown) -> np.ndarray:
+        drawing_of.set_shown(shown)
         image = drawing_of.image(camera, 200, 200, 0.0)
-        return len({image.pixel(x, y) for x in range(0, 200, 5) for y in range(0, 200, 5)})
+        return np.array([[image.pixel(x, y) for x in range(200)] for y in range(200)])
 
-    everything = colours()
-    drawing_of.set_scenery(False)
-    assert colours() < 0.7 * everything
-    drawing_of.set_scenery(True)
-    assert colours() == everything
+    everything, alone = seen(Shown()), seen(Shown(False, False, False))
+    assert len(np.unique(alone)) < 0.7 * len(np.unique(everything))
+    level = round(float(camera.project(np.array([(0.0, float(scene.stage.ground_y.mean()), 0.0)]), 200, 200)[0][1]))
+    for one, (above, below) in ((Shown(water=False), (True, False)), (Shown(formation=False), (True, True)),
+                                (Shown(unit=False), (True, False))):
+        gone = seen(one) != everything
+        assert gone[:level - 3].any() == above and gone[level + 12:].any() == below
+    assert (seen(Shown()) == everything).all()
+
+
+@pytest.mark.parametrize("rock", lithology.ROCKS)
+def test_each_rock_is_drawn_in_its_own_colour(drawing_of, rock):
+    line = fs.draw(layout_of(gas_lifted()))
+    stage = fs.stage(line, rock)
+    drawing_of.set_scene(build(line, stage, scene_colors("dark")), line, stage)
+    drawing_of.set_stations(fs.stations(line, flow_at(OFFSHORE_CELLS, 2)))
+    x, y, _z = line.at(500)
+    image = drawing_of.image(focus((x + 0.25, y, 0.0), 0.2, 0.0), 120, 120, 0.0)
+    mean = np.mean([image.pixelColor(i, j).getRgbF()[:3] for i in range(0, 120, 4) for j in range(0, 120, 4)], axis=0)
+    away = [np.linalg.norm(mean / mean.sum() - np.mean([rgb(c) for c in pair], axis=0) / np.sum(
+        np.mean([rgb(c) for c in pair], axis=0))) + abs(mean.sum() - np.sum([rgb(c) for c in pair]) / 2) / 3
+        for pair in scene_colors("dark").rocks]
+    assert int(np.argmin(away)) == lithology.ROCKS.index(rock)
 
 
 def test_a_picture_the_graphics_card_has_no_room_for_is_said(drawing_of):
