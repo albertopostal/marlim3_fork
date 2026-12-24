@@ -86,7 +86,7 @@ def _within(value: float, limits: tuple[float, float]) -> float:
     return min(max(value, limits[0]), limits[1])
 
 
-def _extent(stage: Stage, drawing: Drawing) -> np.ndarray:
+def _extent(stage: Stage, drawing: Drawing, unit: bool) -> np.ndarray:
     """Points that tell how far the scene goes: the corners of the block, the line, and what stands at its places,
     with their labels."""
     out: list[tuple[float, float, float]] = []
@@ -98,15 +98,16 @@ def _extent(stage: Stage, drawing: Drawing) -> np.ndarray:
         out += zip(drawing.x[every], drawing.y[every] + side * drawing.radius[every], drawing.z[every])
     for mark in drawing.layout.marks:
         x, y, z = drawing.at(mark.s)
-        over = drawing.over(mark)
+        over = drawing.over(mark, unit)
         aside = 0.55 * over if mark.kind == HEAD else 0.0  # its frame is wider than the pipe, and nearer
         out += [(x - aside, y + over + LABEL, z + aside), (x + aside, y + over + LABEL, z + aside)]
     return np.array(out, dtype=float)
 
 
-def overview(stage: Stage, drawing: Drawing, aspect: float) -> Camera:
-    """The whole scene, from its front and a little above the sea bed: the sea is seen from below."""
-    points = _extent(stage, drawing)
+def overview(stage: Stage, drawing: Drawing, aspect: float, unit: bool = True) -> Camera:
+    """The whole scene, with the production ``unit`` or without it, from its front and a little above the sea bed:
+    the sea is seen from below."""
+    points = _extent(stage, drawing, unit)
     ground = float(stage.ground_y.max())
     eye = ground + (0.16 * (stage.surface - ground) if stage.surface is not None else 0.35)
     middle = (points.min(axis=0) + points.max(axis=0)) / 2

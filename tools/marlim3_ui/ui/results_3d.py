@@ -26,6 +26,7 @@ from ..app.services import services
 from ..core import dat
 from ..core import flow_patterns as fp
 from ..core import flow_scene as fs
+from ..core import lithology
 from ..core import results_service as rs
 from ..core import unit_system as us
 from ..core.case_model import CaseModel, ModelStore, read_model, shown_patterns
@@ -41,7 +42,7 @@ from .scene3d import drawer
 from .scene3d.canvas import Scene, SceneCanvas
 from .scene3d.controls import RatioSlider, TimeBar
 from .scene3d.labels import ABOVE, RIGHT, Label
-from .scene3d.scenery import build
+from .scene3d.scenery import Shown, build
 from .theme import tokens
 from .widgets import ElidingComboBox, FlowLayout, Panel, PaneSplitter, alive, remember_panes
 
@@ -100,8 +101,9 @@ def shown_value(flow: fs.Flow, key: str, s: float) -> str:
     return us.measure(value, flow.units[key], key, 2 if key in ("gas", "liquid") else 1) if value is not None else ""
 
 
-def place_labels(drawing: fs.Drawing, flow: fs.Flow) -> tuple[Label, ...]:
-    """The places of the line with their pressure and temperature, the most important first."""
+def place_labels(drawing: fs.Drawing, flow: fs.Flow, unit: bool = True) -> tuple[Label, ...]:
+    """The places of the line with their pressure and temperature, the most important first. ``unit``: the
+    production unit is drawn, and they go over it."""
     layout, out = drawing.layout, []
     past = 2.2 * float(drawing.radius.max())  # the casing
     for mark in sorted(layout.marks, key=lambda m: PRIORITY.index(m.kind)):
@@ -109,16 +111,34 @@ def place_labels(drawing: fs.Drawing, flow: fs.Flow) -> tuple[Label, ...]:
         name = mark.name or tr(f"results.scene.mark.{mark.kind}{'.land' if on_land else ''}")
         in_well = layout.well is not None and layout.well[0] <= mark.s <= layout.well[1] and mark.kind != fs.HEAD
         out.append(Label(drawing.at(mark.s), name, shown_value(flow, "pressure", mark.s),
-                         shown_value(flow, "temperature", mark.s), RIGHT if in_well else ABOVE, drawing.over(mark), past))
+                         shown_value(flow, "temperature", mark.s), RIGHT if in_well else ABOVE, drawing.over(mark, unit),
+                         past))
     return tuple(out)
 
 
-def readout(flow: fs.Flow, s: float) -> list[str]:
-    """What the results say at the measured length ``s``, for the pointer."""
+def rock_name(rock: str) -> str:
+    return tr(f"results.scene.rock.{rock}")
+
+
+def rock_note(layout: fs.Layout) -> str:
+    """The formations of the model, from the top: the rock chosen for each, and the properties that chose it."""
+    lines = []
+    for bed in layout.beds:
+        k, rho = bed.formation.conductivity, bed.formation.density
+        known = ([us.measure(k, "W/(m.K)", "conductivity", 2)] if k is not None else []) + (
+            [us.measure(rho, "kg/m3", "density", 0)] if rho is not None else [])
+        lines.append(" · ".join([rock_name(bed.rock), *known]))
+    return "\n".join([tr("results.scene.rock.tip"), *(lines or [tr("results.scene.rock.none")])])
+
+
+def readout(flow: fs.Flow, s: float, layout: fs.Layout | None = None) -> list[str]:
+    """What the results say at the measured length ``s``, for the pointer, and the diameter there."""
     pattern, holdup = flow.pattern_at(s), flow.value("holdup", s)
     lines = [" · ".join([us.measure(s, "m", "length", 1)] + ([fp.name(pattern)] if pattern is not None else []))]
     if holdup is not None:
         lines.append(tr("results.scene.holdup", value=f"{holdup:.2f}"))
+    if layout is not None and layout.from_model:
+        lines.append(tr("results.scene.diameter", value=us.measure(layout.diameter_at(s), "m", "diameter", 4)))
     pressure, temperature, gas, liquid = (shown_value(flow, k, s) for k in ("pressure", "temperature", "gas", "liquid"))
     if pressure or temperature:
         lines.append(" · ".join(text for text in (pressure, temperature) if text))
@@ -157,7 +177,8 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         self.follow = SliderFollow(self.draw)
         self.time.moved.connect(self.follow.moved)
         self.canvas = SceneCanvas()
-        self.canvas.describe = lambda s: readout(self.flow, s) if self.flow is not None else []
+        self.canvas.describe = lambda s: readout(
+            self.flow, s, self.found.layout if self.found is not None else None) if self.flow is not None else []
         self.canvas.playPressed.connect(self.time.toggle)
         self.canvas.drawerChosen.connect(self._drawer_chosen)
         self.canvas.menuFilled.connect(self._fill_menu)
@@ -204,11 +225,18 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         for view, button in self.view_buttons.items():
             button.clicked.connect(partial(self.go, view))
             row.addWidget(button)
-        self.parts = {key: QCheckBox() for key in (pref.RESULTS_3D_SCENERY, pref.RESULTS_3D_LABELS,
-                                                   pref.RESULTS_3D_MOVEMENT)}
+        self.parts = {key: QCheckBox() for key in (
+            pref.RESULTS_3D_UNIT, pref.RESULTS_3D_WATER, pref.RESULTS_3D_FORMATION, pref.RESULTS_3D_LABELS,
+            pref.RESULTS_3D_MOVEMENT)}
         for key, part in self.parts.items():
             part.setChecked(prefs.get(key))
             part.toggled.connect(self._parts_changed)
+        self.rock_label = QLabel(objectName="muted")
+        self.rocks = ElidingComboBox(self)  # stays for the next cases, as the ratios do
+        for rock in ("", *lithology.ROCKS):
+            self.rocks.addItem("", rock)
+        self.rocks.currentIndexChanged.connect(lambda _i: self.rebuild())
+        self.rock_label.setBuddy(self.rocks)
         self.simple = QCheckBox()
         self.simple.setChecked(prefs.get(pref.RESULTS_3D_DRAWING) == drawer.SIMPLE)
         self.simple.clicked.connect(self._simple_clicked)
@@ -222,7 +250,8 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         case_row.addWidget(self.cases, 1)
         lay.addLayout(case_row)
         for group in ((self.thickness,), (self.ratio,), (self.view_label, views),
-                      (self.parts_label, *self.parts.values(), self.simple, self.simple_note), (self.hint,)):
+                      (self.parts_label, *self.parts.values(), self.simple, self.simple_note),
+                      (self.rock_label, self.rocks), (self.hint,)):
             column = QVBoxLayout()
             column.setSpacing(8)
             for w in group:
@@ -284,8 +313,22 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         layout = self.found.layout if self.found is not None else None
         for view, button in self.view_buttons.items():
             button.setVisible(view == "overview" or (layout is not None and part_of(layout, view) is not None))
-        for w in (self.thickness, self.ratio, *self.view_buttons.values(), self.image_btn):
+        for w in (self.thickness, self.ratio, self.rocks, *self.view_buttons.values(), self.image_btn):
             w.setEnabled(layout is not None)
+        self._name_rocks()
+
+    def _name_rocks(self) -> None:
+        """The rocks to choose from; the automatic one says what it took for the model at hand."""
+        layout = self.found.layout if self.found is not None else fs.Layout((0.0, 1.0), (0.0, 1.0), (0.0, 0.0), (0.1,))
+        taken = dict.fromkeys([bed.rock for bed in layout.beds] or [lithology.DEFAULT])
+        for i in range(self.rocks.count()):
+            rock = self.rocks.itemData(i)
+            self.rocks.setItemText(i, rock_name(rock) if rock else tr(
+                "results.scene.rock.auto", rocks=", ".join(map(rock_name, taken))))
+        self.rock_label.setText(tr("results.scene.rock"))
+        self.rocks.setAccessibleName(tr("results.scene.rock"))
+        for w in (self.rock_label, self.rocks):
+            w.setToolTip(rock_note(layout))
 
     # ---- the scales
 
@@ -302,7 +345,7 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         if self.found is None:
             return
         drawing = fs.draw(self.found.layout, self.ratio.value, self.thickness.value)
-        stage = fs.stage(drawing)
+        stage = fs.stage(drawing, self.rocks.currentData() or None)
         self.canvas.set_scene(Scene(drawing, stage, build(drawing, stage, scene_colors(tokens().name))))
         self._sync()
         self.draw()
@@ -331,7 +374,8 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
             self.status.setText(tr("results.nothingToPlot"))
             return
         self.flow = flow
-        self.canvas.set_flow(fs.stations(scene.drawing, flow, found.run.holdup), place_labels(scene.drawing, flow),
+        self.canvas.set_flow(fs.stations(scene.drawing, flow, found.run.holdup),
+                             place_labels(scene.drawing, flow, self.canvas.shown.unit),
                              PACE * fs.movement(flow, found.run))
         column = ds.column_index(fp.is_pattern_column)
         shown = [shown_patterns(self.page.case_name(found.case), found.model, ds, column)] if column >= 0 else []
@@ -367,7 +411,9 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
     def _parts_changed(self) -> None:
         for key, part in self.parts.items():
             services().prefs.set(key, part.isChecked())
-        self.canvas.show_parts(*(part.isChecked() for part in self.parts.values()))
+        unit, water, formation, labels, moving = (part.isChecked() for part in self.parts.values())
+        self.canvas.show_parts(Shown(unit, water, formation), labels, moving)
+        self.apply_units()  # the labels go over the production unit, or right over the line
 
     def _simple_clicked(self, on: bool) -> None:
         services().prefs.set(pref.RESULTS_3D_DRAWING, drawer.SIMPLE if on else drawer.OPENGL)
@@ -409,8 +455,9 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
     # ---- texts
 
     def apply_units(self) -> None:
+        self._name_rocks()
         if self.flow is not None and self.canvas.scene is not None:
-            self.canvas.labels = place_labels(self.canvas.scene.drawing, self.flow)
+            self.canvas.labels = place_labels(self.canvas.scene.drawing, self.flow, self.canvas.shown.unit)
             self.canvas.redraw()
 
     def retranslate(self) -> None:
@@ -422,7 +469,8 @@ class FlowSceneView(UnitAware, Retranslatable, QWidget):
         self.parts_label.setText(tr("results.scene.parts"))
         for view, button in self.view_buttons.items():
             button.setText(tr(f"results.scene.view.{view}"))
-        for box, key in zip((*self.parts.values(), self.simple), ("scenery", "labels", "movement", "simple")):
+        names = ("unit", "water", "formation", "labels", "movement", "simple")
+        for box, key in zip((*self.parts.values(), self.simple), names):
             box.setText(tr(f"results.scene.{key}"))
             box.setToolTip(tr(f"results.scene.{key}.tip"))
         self.hint.setText(tr("results.scene.hint"))

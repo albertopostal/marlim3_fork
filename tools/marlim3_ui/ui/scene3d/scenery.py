@@ -5,12 +5,13 @@ Every vertex has ten numbers: its position, a direction (the normal of a surface
 and four more, which each shader reads in its own way:
 
 * solids: their colour and how much they shine;
-* the ground: the way along its outline, the height of the sea bed there, the material and the shadow of the pipe;
+* the ground: the way along its outline, the height of the sea bed there, the material and the shadow of the pipe
+  (the layers of rock are found by the shader, from the heights in ``flow_scene.Stage``);
 * the water: the way along its outline, the height (or depth), and the material;
-* ribbons: radius, length along the line, side (-1 or 1), and a spare.
+* ribbons: radius, length along the line, side (-1 or 1), and in the annulus the part of the radius the tubing takes.
 
-Only the pipe says something about the run. The rest is there to tell where the well, the sea bed and the platform
-are.
+Only the pipe, the annulus and the rocks say something about the model. The rest is there to tell where the well, the
+sea bed and the platform are.
 """
 
 from __future__ import annotations
@@ -31,18 +32,29 @@ SAND, ROCK_LAYERS = 0.0, 1.0  # materials of the ground
 WATER, WAVES = 0.0, 1.0  # materials of the sea
 RING_SPACING = 10.0  # radii between two joints of the pipe
 MOST_RINGS = 90
-CASING = 1.9  # radius of the casing, in radii of the tubing
-#: the bottom of each layer of rock but the last, from the sea bed (0) to the bottom of the well (1)
-LAYERS = (0.050, 0.170, 0.295, 0.395, 0.500, 0.690, 0.775, 1.045)
-RESERVOIR = 7  # the grainy one
+CASING = 1.3  # radius of the hole of the well where it has no annulus, in radii of the pipe
+CEMENT = 1.16  # radius of the hole around an annulus, in radii of the casing
+COLLAR = 1.14  # radius of what joins two diameters, in radii of the pipe
+CLEAR = 4.0  # radii of level ground behind the line
 SUN = (-0.42, 0.78, 0.60)  # the way to the light
 _ACROSS, _DEEP = 200, 56  # cells of the sea bed
 
 
 @dataclass(frozen=True)
+class Shown:
+    """What of the scenery is drawn around the line."""
+
+    unit: bool = True  # the production unit, with its moorings
+    water: bool = True
+    formation: bool = True  # the block of ground
+
+
+@dataclass(frozen=True)
 class Scenery:
     ground: np.ndarray  # triangles
-    solid: np.ndarray
+    stones: np.ndarray  # on the ground
+    head: np.ndarray  # the frame of the wellhead
+    unit: np.ndarray
     water: np.ndarray  # the far side of the sea
     left: np.ndarray  # its two ends
     right: np.ndarray
@@ -52,6 +64,8 @@ class Scenery:
     ropes: np.ndarray  # ribbons, as triangles
     pipe: np.ndarray  # a ribbon, as a triangle strip
     casing: np.ndarray
+    annulus: np.ndarray
+    collars: np.ndarray  # ribbons, as triangles
 
 
 def rgb(color: str) -> tuple[float, float, float]:
@@ -94,15 +108,14 @@ class Relief:
     def __init__(self, stage: fs.Stage, radius: float):
         self.stage, self.radius = stage, radius
         self.noise = Noise(11)
-        self.clear = min((fs.BEHIND + 2.4) * radius / -stage.back, 0.75)  # the ground the line needs level
+        self.clear = min(CLEAR * radius / -stage.back, 0.75)  # the ground the line needs level
 
     def height(self, x: np.ndarray, z: np.ndarray) -> np.ndarray:
         base = np.interp(x, self.stage.ground_x, self.stage.ground_y)
         behind = z / self.stage.back
         hills = smooth(self.clear, 1.0, behind) * (0.016 + 0.115 * self.noise.layers(x * 3.1 + 5, z * 2.6 + 9, 3) ** 1.6)
         ripples = 0.30 * self.radius * self.noise.layers(x * 13, z * 17, 2) * (1 - smooth(0, 0.4, behind))
-        edge = 0.9 * self.radius * (1 - smooth(0.0, (fs.BEHIND - 0.6) * self.radius, -z))
-        return np.asarray(base + hills - ripples * 0.5 - edge)
+        return np.asarray(base + hills - ripples * 0.5)
 
 
 # ---------------------------------------------------------------- shapes
@@ -164,7 +177,8 @@ def prism(outline: np.ndarray, bottom: float, top: float, color: str, shine: flo
     return _flat(np.concatenate(faces), (*rgb(color), shine))
 
 
-def ribbon(points: np.ndarray, radius: np.ndarray | float, along: np.ndarray | None = None) -> np.ndarray:
+def ribbon(points: np.ndarray, radius: np.ndarray | float, along: np.ndarray | None = None,
+           inner: np.ndarray | float = 0.0) -> np.ndarray:
     """A line of ``points`` (n x 3) as a triangle strip two vertices wide, spread by the shader to face the eye."""
     way = np.gradient(points, axis=0)
     way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-12)
@@ -173,6 +187,7 @@ def ribbon(points: np.ndarray, radius: np.ndarray | float, along: np.ndarray | N
     data = np.zeros((len(points), 2, 4))
     data[..., 0], data[..., 1] = np.broadcast_to(radius, len(points))[:, None], along[:, None]
     data[:, 0, 2], data[:, 1, 2] = -1.0, 1.0
+    data[..., 3] = np.broadcast_to(inner, len(points))[:, None]
     return _vertices(np.repeat(points[:, None], 2, axis=1), np.repeat(way[:, None], 2, axis=1), data).reshape(-1, VERTEX)
 
 
@@ -207,7 +222,7 @@ def _ground(stage: fs.Stage, relief: Relief) -> np.ndarray:
     normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
     # the shadow of the line, where it lies
     r = relief.radius
-    shadow = np.exp(-(((gz + fs.BEHIND * r) / (1.5 * r)) ** 2)) * smooth(-r, r, gx - stage.lying[0]) * smooth(
+    shadow = np.exp(-(((gz + 0.6 * r) / (1.5 * r)) ** 2)) * smooth(-r, r, gx - stage.lying[0]) * smooth(
         -r, r, stage.lying[1] - gx)
     data = np.stack((gx, y, np.full_like(gx, SAND), shadow), axis=-1)
     bed = _sheet(_vertices(np.stack((gx, y, gz), axis=-1), normal, data))
@@ -239,7 +254,7 @@ def _rocks(stage: fs.Stage, relief: Relief, color: str) -> np.ndarray:
     n = 64
     size = 0.0035 + 0.013 * random.random(n) ** 3
     x = stage.left + 0.02 + (stage.right - stage.left - 0.04) * random.random(n)
-    near = min((fs.BEHIND + 2.0) * relief.radius, -0.6 * stage.back)
+    near = min(CLEAR * relief.radius, -0.6 * stage.back)
     z = -near + (stage.back * 0.96 + near) * random.random(n) ** 1.3
     turn = 2 * math.pi * random.random(n)
     points = corners * (0.72 + 0.5 * random.random((n, 12, 1))) * (1.0, 0.62, 0.9) * size[:, None, None]
@@ -359,7 +374,7 @@ def _wellhead(stage: fs.Stage, head: Sequence[float], radius: float, colors: Sce
     r = radius
     ground = float(np.interp(head[0], stage.ground_x, stage.ground_y))
     x0, x1, y0, y1 = head[0] - 2.4 * r, head[0] + 2.4 * r, ground - 0.4 * r, ground + 4.4 * r
-    z0, z1 = -(fs.BEHIND + 2.2) * r, 2.6 * r
+    z0, z1 = -2.4 * r, 2.4 * r
     bar = 0.24 * r
     corners = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
     edges = [(a, b) for i, a in enumerate(corners) for b in corners[i + 1:] if sum(p != q for p, q in zip(a, b)) == 1]
@@ -392,18 +407,33 @@ def build(drawing: fs.Drawing, stage: fs.Stage, colors: SceneColors) -> Scenery:
     relief = Relief(stage, radius)
     points = np.column_stack((drawing.x, drawing.y, drawing.z))
     well = drawing.between(layout.well)
-    solid = [_rocks(stage, relief, colors.rock)]
-    ropes = np.empty((0, VERTEX), np.float32)
+    none = np.empty((0, VERTEX), np.float32)
+    head = unit = ropes = casing = annulus = none
     if layout.well is not None and layout.outside is not None:
-        head = drawing.at(layout.well[0] if layout.top_first else layout.well[1])
-        solid += _wellhead(stage, head, radius, colors)
+        head = np.concatenate(_wellhead(stage, drawing.at(layout.well[0] if layout.top_first else layout.well[1]),
+                                        radius, colors))
     if stage.surface is not None and layout.riser is not None:
         end = drawing.at(layout.s[0] if layout.top_first else layout.length)
-        solid += _platform(stage, end, radius, colors)
-        ropes = _moorings(stage, relief, end)
+        unit, ropes = np.concatenate(_platform(stage, end, radius, colors)), _moorings(stage, relief, end)
+    inside, inner, outer = drawing.around()
+    if well.sum() > 1:
+        hole = np.where(inside, CEMENT * outer, CASING * drawing.radius)
+        casing = ribbon(points[well], hole[well], drawing.along[well])
+    if inside.sum() > 1:
+        annulus = ribbon(points[inside], outer[inside], drawing.along[inside], (inner / outer)[inside])
     water, left, right, waves = _sea(stage, relief)
-    return Scenery(_ground(stage, relief), np.concatenate(solid), water, left, right, waves,
+    return Scenery(_ground(stage, relief), _rocks(stage, relief, colors.rock), head, unit, water, left, right, waves,
                    _joints(drawing, ~well, colors.ring), _particles(stage, relief), ropes,
-                   ribbon(points, drawing.radius, drawing.along),
-                   ribbon(points[well], drawing.radius[well] * CASING, drawing.along[well]) if well.sum() > 1
-                   else np.empty((0, VERTEX), np.float32))
+                   ribbon(points, drawing.radius, drawing.along), casing, annulus, _collars(drawing, points))
+
+
+def _collars(drawing: fs.Drawing, points: np.ndarray) -> np.ndarray:
+    """What joins two diameters of the pipe, over the cone between them."""
+    out = []
+    for s in drawing.layout.changes:
+        middle = float(np.interp(s, drawing.s, drawing.along))
+        half = 0.6 * float(np.interp(s, drawing.s, drawing.radius))
+        a = np.linspace(max(middle - half, 0.0), min(middle + half, float(drawing.along[-1])), 7)
+        at = np.column_stack([np.interp(a, drawing.along, points[:, k]) for k in range(3)])
+        out.append(_triangles(ribbon(at, COLLAR * np.interp(a, drawing.along, drawing.radius), a)))
+    return np.concatenate(out) if out else np.empty((0, VERTEX), np.float32)

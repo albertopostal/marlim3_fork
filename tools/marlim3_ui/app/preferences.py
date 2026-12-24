@@ -93,7 +93,9 @@ RESULTS_PT_CONSTANT_NAME = Key("results/pt/constantName", str, "",
 #: the 3D view's drawing: OpenGL, OpenGL whose first picture is not done yet, QPainter (``ui.scene3d.drawer``)
 DRAWINGS = ("opengl", "trying", "simple")
 RESULTS_3D_DRAWING = Key("results/3d/drawing", str, "opengl", DRAWINGS, doc="3D: how it is drawn")
-RESULTS_3D_SCENERY = Key("results/3d/scenery", bool, True, doc="3D: the ground, the sea and the platform drawn")
+RESULTS_3D_UNIT = Key("results/3d/unit", bool, False, doc="3D: the production unit drawn")
+RESULTS_3D_WATER = Key("results/3d/water", bool, True, doc="3D: the sea drawn")
+RESULTS_3D_FORMATION = Key("results/3d/formation", bool, True, doc="3D: the ground and its rocks drawn")
 RESULTS_3D_LABELS = Key("results/3d/labels", bool, True, doc="3D: pressures and temperatures beside the line")
 RESULTS_3D_MOVEMENT = Key("results/3d/movement", bool, True, doc="3D: the flow drawn moving")
 RESULTS_3D_SPEED = Key("results/3d/speed", int, 0,
@@ -119,8 +121,9 @@ KEYS: tuple[Key, ...] = (VERSION, THEME, FONT_SIZE, DENSITY, LANGUAGE, RESTORE_S
                          RESULTS_RECENT,
                          RESULTS_DISPLAY, UNIT_SYSTEM, UNIT_OVERRIDES,
                          RESULTS_PT_FIXED_RANGE, RESULTS_PT_HYDRATE, RESULTS_PT_CONSTANT, RESULTS_PT_CONSTANT_T,
-                         RESULTS_PT_CONSTANT_NAME, RESULTS_3D_DRAWING, RESULTS_3D_SCENERY, RESULTS_3D_LABELS,
-                         RESULTS_3D_MOVEMENT, RESULTS_3D_SPEED, ASSOCIATION_OFFERED, UPDATE_CHECK, HIGH_CONTRAST)
+                         RESULTS_PT_CONSTANT_NAME, RESULTS_3D_DRAWING, RESULTS_3D_UNIT, RESULTS_3D_WATER,
+                         RESULTS_3D_FORMATION, RESULTS_3D_LABELS, RESULTS_3D_MOVEMENT, RESULTS_3D_SPEED,
+                         ASSOCIATION_OFFERED, UPDATE_CHECK, HIGH_CONTRAST)
 FAMILIES: tuple[Family, ...] = (PANEL_VISIBLE, PANE_SIZES, PANE_COLLAPSED, TABLE_FIT, TABLE_WRAP, TABLE_HIDDEN,
                                 TABLE_HIDDEN_IN, AXIS_UNIT)
 

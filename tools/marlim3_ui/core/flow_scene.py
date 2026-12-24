@@ -7,26 +7,27 @@ longer the results', from the lengths and elevations written in the profile.
 ``Flow`` is the line at one instant: the pattern the engine wrote at each cell boundary, and what gives the pattern
 its shape (liquid holdup, velocity).
 
-``Drawing`` is the line as the view draws it: the horizontal and the vertical scaled by the X:Y ratio, the corners
-rounded, and the pipe thicker than its length by the diameter : length ratio. Its unit is the larger side of the
-box around the line. ``Stage`` is the block of ground, and the sea over it, that this line crosses, and
-``Stations`` what is inside the pipe, evenly along it.
+``Drawing`` is the line as the view draws it: the horizontal and the vertical scaled by the X:Y ratio, and the pipe
+thicker than its length by the diameter : length ratio. It goes through the ducts of the model as they are; only the
+corners have a bend, a few radii long. Its unit is the larger side of the box around the line. ``Stage`` is the block
+of ground, and the sea over it, that this line crosses, and ``Stations`` what is inside the pipe, evenly along it.
 
-In the scene x goes across, y up and z towards the viewer, with the front of the block at z = 0: the well is cut open
-by it, and the rest of the line lies on the ground a little behind.
+In the scene x goes across, y up and z towards the viewer. The whole line is in the plane z = 0, the one of the
+model, and so is the front of the block: the picture is a cut through the line, with the ground and the sea behind.
 """
 
 from __future__ import annotations
 
+import bisect
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
-from . import dat, equipment, output, summary
+from . import dat, equipment, lithology, output, summary
 from . import flow_patterns as fp
-from .geometry import PRODUCTION, SERVICE, Line, build_line
-from .model import is_active, is_injector, is_obj
+from .geometry import PRODUCTION, SERVICE, Line, Segment, build_line
+from .model import finite, is_active, is_injector, is_obj
 
 if TYPE_CHECKING:
     import numpy as np
@@ -43,7 +44,10 @@ ELBOW = 0.15  # how far below the straight way to the top a point must be to be 
 NOMINAL_DIAMETER = 0.15  # m, of a line whose diameter is not known
 PIPE = 0.03  # the thickness of the pipe chosen for it: of the drawing's side
 PIPES = (0.002, 0.10)  # the thinnest and the thickest that can be asked for
-BEHIND = 2.6  # how far behind the front of the block the line lies, in radii
+BEND = 3.0  # radius of the bend at a corner of the line, in radii of the pipe
+STRAIGHT = math.radians(1.0)  # a smaller change of direction has no bend
+TAPER = 0.5  # radii on each side of a change of diameter over which the pipe goes from one to the other
+SAME_DIAMETER = 0.001  # two diameters that differ by less (0.1 %) are the same
 TREE, DECK = 4.6, 0.10  # how far what stands there goes over the wellhead (radii) and over a riser (scene units)
 FLAT = 0.35  # height : width under which the X:Y ratio is chosen to raise the line to it
 
@@ -61,6 +65,16 @@ class Mark:
 
 
 @dataclass(frozen=True)
+class Annulus:
+    """A stretch of the annulus around the tubing, between two measured lengths of the production line."""
+
+    start: float
+    end: float
+    inner: float | None  # m: the outer diameter of the tubing; None: the model does not say
+    outer: float  # m: the inner diameter of the casing
+
+
+@dataclass(frozen=True)
 class Layout:
     s: tuple[float, ...]  # measured length of each vertex, m
     x: tuple[float, ...]
@@ -72,6 +86,18 @@ class Layout:
     sea_level: float | None = None  # elevation of the surface, when the ducts tell it
     marks: tuple[Mark, ...] = ()
     from_model: bool = True
+    annulus: tuple[Annulus, ...] = ()  # in the well, when the model has a gas line
+    beds: tuple[lithology.Bed, ...] = ()  # the formations the well crosses, from the top
+
+    @property
+    def changes(self) -> tuple[float, ...]:
+        """Where the diameter changes, m."""
+        return tuple(s for s, a, b in zip(self.s[1:], self.diameter, self.diameter[1:])
+                     if abs(b - a) > SAME_DIAMETER * max(a, b))
+
+    def diameter_at(self, s: float) -> float:
+        """The inner diameter at the measured length ``s``, m."""
+        return self.diameter[max(0, min(bisect.bisect_right(self.s, s) - 1, len(self.diameter) - 1))]
 
     @property
     def length(self) -> float:
@@ -197,9 +223,63 @@ def from_model(doc: Any) -> Layout | None:
         diameters.append(float(d) if d is not None and d > 0 else 0.0)
     known = [d for d in diameters if d > 0]
     diameters = [d or (sum(known) / len(known) if known else NOMINAL_DIAMETER) for d in diameters]
-    head = summary.wellhead(line, equipment.place(doc, line, service if service.usable else None), is_injector(doc))
+    accessories = equipment.place(doc, line, service if service.usable else None)
+    well = summary.wellhead(line, accessories, is_injector(doc)).well(line.total_length)
     s, x, y = zip(*points)
-    return _finished(Layout(s, x, y, tuple(diameters), head.well(line.total_length)), line, doc)
+    layout = Layout(s, x, y, tuple(diameters), well)
+    if well is not None:
+        beside = _beside_the_tubing(layout, service, summary.wellhead(service, accessories, is_injector(doc))
+                                    ) if service.usable else []
+        layout = replace(layout, annulus=_annulus(beside), beds=_beds(doc, line, layout, beside))
+    return _finished(layout, line, doc)
+
+
+def _beside_the_tubing(layout: Layout, service: Line, head: summary.Wellhead) -> list[tuple[float, float, Segment]]:
+    """The ducts of the service line in the well, each with the stretch of the production line it goes along: the
+    annulus goes down from the wellhead, beside the tubing. What is out of the well is left out."""
+    inside = head.well(service.total_length)
+    if inside is None or layout.well is None:
+        return []
+    s0, s1 = layout.well
+    out = []
+    for seg in service.segments:
+        a, b = (max(s, inside[0]) - inside[0] for s in (seg.s_start, seg.s_end))  # below the wellhead
+        start, end = (s0 + a, min(s0 + b, s1)) if layout.top_first else (max(s1 - b, s0), s1 - a)
+        if end - start > 1e-6 * layout.length:
+            out.append((start, end, seg))
+    return sorted(out, key=lambda found: found[0])
+
+
+def _annulus(beside: list[tuple[float, float, Segment]]) -> tuple[Annulus, ...]:
+    out = []
+    for start, end, seg in beside:
+        bore, outer = seg.inner_diameter, seg.outer_diameter
+        if outer is not None and bore is not None and outer > bore:
+            out.append(Annulus(start, end, bore, outer))
+        elif bore is not None:  # a section given by its bore only
+            out.append(Annulus(start, end, None, bore))
+    return tuple(out)
+
+
+def _beds(doc: dict[str, Any], line: Line, layout: Layout,
+          beside: list[tuple[float, float, Segment]]) -> tuple[lithology.Bed, ...]:
+    """The formations around the ducts of the well: of the tubing or, where there is one, of the annulus."""
+    known = lithology.formations(doc)
+    well = layout.well or (0.0, 0.0)
+    ducts = [(max(seg.s_start, well[0]), min(seg.s_end, well[1]), seg) for seg in line.segments]
+    found = []
+    for start, end, seg in [*ducts, *beside]:
+        key = seg.config.get("idFormacao")
+        if end > start and finite(key) and key in known:
+            heights = [_height(layout, s) for s in (start, end)]
+            found.append((max(heights), min(heights), known[key]))
+    return lithology.beds(found)
+
+
+def _height(layout: Layout, s: float) -> float:
+    i = max(0, min(bisect.bisect_right(layout.s, s) - 1, len(layout.s) - 2))
+    f = (s - layout.s[i]) / (layout.s[i + 1] - layout.s[i])
+    return layout.y[i] + f * (layout.y[i + 1] - layout.y[i])
 
 
 def from_profile(ds: dat.Dataset, well: tuple[float, float] | None = None) -> Layout | None:
@@ -398,12 +478,33 @@ class Drawing:
         x, y, z = (float(np.interp(s, self.s, v)) for v in (self.x, self.y, self.z))
         return x, y, z
 
-    def over(self, mark: Mark) -> float:
-        """How far what stands at ``mark`` goes over it: the frame of the wellhead, the platform, or the pipe."""
+    @property
+    def widening(self) -> float:
+        """Scene units per metre of a diameter."""
+        return self.thickness * length_scale(self.layout, self.ratio)
+
+    def around(self) -> tuple[NDArray[np.bool_], Array, Array]:
+        """The samples with an annulus around them, and its inner and outer drawn radii there (elsewhere, the
+        pipe's). They are always seen outside the pipe, whatever the model says."""
+        import numpy as np
+
+        inside = np.zeros(len(self.s), dtype=np.bool_)
+        inner, outer = self.radius.copy(), self.radius.copy()
+        for ring in self.layout.annulus:
+            here = self.between((ring.start, ring.end))
+            inside |= here
+            inner[here] = (ring.inner or 0.0) * self.widening / 2
+            outer[here] = ring.outer * self.widening / 2
+        outer = np.where(inside, np.maximum(outer, 1.3 * self.radius), outer)
+        return inside, np.where(inside, np.clip(inner, 1.06 * self.radius, 0.92 * outer), inner), outer
+
+    def over(self, mark: Mark, unit: bool = True) -> float:
+        """How far what stands at ``mark`` goes over it: the frame of the wellhead, the platform (when the
+        production ``unit`` is shown), or the pipe."""
         layout, radius = self.layout, float(self.radius.max())
         if mark.kind == HEAD:
             return TREE * radius
-        platform = mark.kind in (TOP, CHOKE) and layout.place == SEA and layout.riser is not None
+        platform = unit and mark.kind in (TOP, CHOKE) and layout.place == SEA and layout.riser is not None
         return max(DECK, 1.5 * radius) if platform else 2.2 * radius
 
     def between(self, part: tuple[float, float] | None) -> NDArray[np.bool_]:
@@ -465,37 +566,59 @@ def draw(layout: Layout, ratio: float | None = None, thickness: float | None = N
     ax, ay = _scales(layout, ratio)
     origin = ((max(layout.x) + min(layout.x)) / 2, (max(layout.y) + min(layout.y)) / 2)
     s, x, y = np.array(layout.s), (np.array(layout.x) - origin[0]) * ax, (np.array(layout.y) - origin[1]) * ay
-    along = np.concatenate(([0.0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))))
-    keep = np.concatenate(([True], np.diff(along) > 0))
-    s, x, y, along = s[keep], x[keep], y[keep], along[keep]
+    leg = np.hypot(np.diff(x), np.diff(y))
+    keep = np.concatenate(([True], leg > 1e-12))
+    s, x, y, leg = s[keep], x[keep], y[keep], leg[keep[1:]]
     radius = np.array(layout.diameter)[keep[1:]] * thickness * length_scale(layout, ratio) / 2
-    total = float(along[-1])
-    fine = max(float(radius.min()) / 2, total / 6000)  # a corner takes a dozen samples or more
-    at = np.linspace(0.0, total, int(np.clip(total / fine, 400, 6000)) + 1)
-    r = radius[np.clip(np.searchsorted(along, at, side="right") - 1, 0, len(radius) - 1)]
-    sx, sy = np.interp(at, along, x), np.interp(at, along, y)
-    half = int(round(2 * float(r.mean()) / (at[1] - at[0])))  # corners are rounded over about four radii
-    sx, sy, r = _smooth(sx, half), _smooth(sy, half), _smooth(r, max(half // 2, 1))
-    measured = np.interp(at, along, s)
-    thick = float(r.max())
-    sz = np.full(len(at), -BEHIND * thick)
-    if layout.well is not None:  # the well is cut open by the front of the block; the pipe goes back once out of it
-        sz[(measured >= layout.well[0]) & (measured <= layout.well[1])] = 1.05 * thick
-        sz = _smooth(sz, 2 * half)
-    drawn = np.concatenate(([0.0], np.cumsum(np.sqrt(np.diff(sx) ** 2 + np.diff(sy) ** 2 + np.diff(sz) ** 2))))
-    return Drawing(layout, ratio, thickness, (ax, ay), origin, measured, sx, sy, sz, drawn, r)
+    total = float(leg.sum())
+    fine = min(max(float(radius.min()) / 2, total / 6000), total / 400)  # a bend takes several samples
+    trim = _trims(x, y, leg, radius)
+    parts = []
+    for i in range(len(leg)):  # each duct straight, then the bend to the next one
+        first, last = float(trim[i] / leg[i]), float(1 - trim[i + 1] / leg[i])
+        f = np.linspace(first, last, max(math.ceil((last - first) * float(leg[i]) / fine), 1) + 1)
+        parts.append(np.column_stack([v[i] + f * (v[i + 1] - v[i]) for v in (s, x, y)]))
+        if i + 1 < len(leg) and trim[i + 1] > 0:
+            before, after = trim[i + 1] / leg[i], trim[i + 1] / leg[i + 1]
+            f = np.linspace(0.0, 1.0, max(int(2 * trim[i + 1] / fine), 6) + 1)[1:-1, None]
+            corners = np.array([(s[i + 1], x[i + 1], y[i + 1])] * 3)
+            corners[0] += before * (np.array((s[i], x[i], y[i])) - corners[1])
+            corners[2] += after * (np.array((s[i + 2], x[i + 2], y[i + 2])) - corners[1])
+            parts.append((1 - f) ** 2 * corners[0] + 2 * f * (1 - f) * corners[1] + f**2 * corners[2])
+    at = np.concatenate(parts)
+    at = at[np.concatenate(([True], np.diff(at[:, 0]) > 1e-9 * layout.length))]
+    ms, sx, sy = at.T
+    along = np.concatenate(([0.0], np.cumsum(np.hypot(np.diff(sx), np.diff(sy)))))
+    return Drawing(layout, ratio, thickness, (ax, ay), origin, ms, sx, sy, np.zeros(len(ms)), along,
+                   _radii(np.interp(s, ms, along), radius, along))
 
 
-def _smooth(values: Array, half: int) -> Array:
-    """A moving average of ``half`` samples to each side, narrower near the ends, which stay where they are."""
+def _trims(x: Array, y: Array, leg: Array, radius: Array) -> Array:
+    """How much of the ducts on each side of a joint its bend takes, in the drawing: that of a bend of ``BEND``
+    radii, and never more than half a duct. The bend stays inside the corner, in the plane of the line."""
     import numpy as np
 
-    if half < 1:
-        return values
-    total = np.concatenate(([0.0], np.cumsum(values)))
-    i = np.arange(len(values))
-    k = np.minimum(np.minimum(i, len(values) - 1 - i), half)
-    return np.asarray((total[i + k + 1] - total[i - k]) / (2 * k + 1), dtype=np.float64)
+    way = np.arctan2(np.diff(y), np.diff(x))
+    turn = np.abs((np.diff(way) + np.pi) % (2 * np.pi) - np.pi)
+    thick = np.maximum(radius[1:], radius[:-1])
+    wanted = BEND * thick * np.minimum(np.tan(np.minimum(turn, 3.0) / 2), 2.0)
+    room = 0.5 * np.minimum(leg[1:], leg[:-1])
+    return np.concatenate(([0.0], np.where(turn > STRAIGHT, np.minimum(wanted, room), 0.0), [0.0]))
+
+
+def _radii(joints: Array, radius: Array, along: Array) -> Array:
+    """The radius of each sample, at ``along``: that of its duct (between two ``joints``), with a short cone where
+    it changes."""
+    import numpy as np
+
+    places, sizes = [float(joints[0])], [float(radius[0])]
+    for i in range(1, len(radius)):
+        if radius[i] != radius[i - 1]:
+            half = min(TAPER * float(max(radius[i], radius[i - 1])), 0.4 * float(joints[i] - joints[i - 1]),
+                       0.4 * float(joints[i + 1] - joints[i]))
+            places += [float(joints[i]) - half, float(joints[i]) + half]
+            sizes += [float(radius[i - 1]), float(radius[i])]
+    return np.asarray(np.interp(along, places, sizes), dtype=np.float64)
 
 
 # ---------------------------------------------------------------- the block it crosses
@@ -513,6 +636,8 @@ class Stage:
     ground_x: Array  # the ground the line lies on, from left to right
     ground_y: Array
     lying: tuple[float, float]  # from where to where, across, the line lies on it
+    #: the rock of each layer of the ground (``lithology.ROCKS``) and the height of its top, from the sea bed down
+    beds: tuple[tuple[str, float], ...] = ((lithology.SANDSTONE, math.inf),)
 
     @property
     def top(self) -> float:
@@ -521,9 +646,10 @@ class Stage:
         return ground if self.surface is None else max(ground, self.surface)
 
 
-def stage(drawing: Drawing) -> Stage:
+def stage(drawing: Drawing, rock: str | None = None) -> Stage:
     """The block around ``drawing``: the ground under the line out of the well (level beside it), deep enough for
-    the well, and the sea up to where the line reaches its platform."""
+    the well, and the sea up to where the line reaches its platform. It is all of ``rock`` or, without one, of the
+    formations of the model at their depths."""
     import numpy as np
 
     layout = drawing.layout
@@ -545,7 +671,8 @@ def stage(drawing: Drawing) -> Stage:
     grid = np.linspace(left, right, 257)
     where = np.clip(np.searchsorted(grid, x[lying]), 0, len(grid) - 1)
     lowest = np.full(len(grid), np.inf)
-    np.minimum.at(lowest, where, y[lying] - r[lying])
+    level = (np.interp(drawing.s[lying], layout.s, layout.y) - drawing.origin[1]) * drawing.scale[1]  # no bends
+    np.minimum.at(lowest, where, level - r[lying])
     known = np.isfinite(lowest)
     ground = np.interp(grid, grid[known], lowest[known])
     if layout.well is None:
@@ -561,7 +688,14 @@ def stage(drawing: Drawing) -> Stage:
             surface = float(y.max()) - 0.03 if layout.riser is not None else float(ground.max()) + 0.35
         surface = max(surface, float(ground.max()) + 0.05)
     return Stage(left, right, bottom, -min(0.42 * (right - left), 0.62), surface, grid, ground,
-                 (float(x[lying].min()), float(x[lying].max())))
+                 (float(x[lying].min()), float(x[lying].max())), _strata(drawing, rock))
+
+
+def _strata(drawing: Drawing, rock: str | None) -> tuple[tuple[str, float], ...]:
+    beds = drawing.layout.beds
+    if rock is not None or not beds:
+        return ((rock or lithology.DEFAULT, math.inf),)
+    return ((beds[0].rock, math.inf), *((bed.rock, drawing.place(0.0, bed.top)[1]) for bed in beds[1:]))
 
 
 # ---------------------------------------------------------------- what is drawn inside the pipe
