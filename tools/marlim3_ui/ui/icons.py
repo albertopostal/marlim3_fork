@@ -47,7 +47,8 @@ SEMANTIC: dict[str, str] = {
     "crosshair": "crosshair", "markers": "chart-scatter", "copy-data": "clipboard-copy",
     # commands (app/commands.py)
     "reopen": "history", "new-window": "app-window", "new-model": "file-plus", "add-equipment": "circle-plus",
-    "network": "network", "save-as": "file-down", "save-all": "save-all",
+    "network": "network", "continue-run": "step-forward", "measured": "gauge",
+    "compare-models": "file-diff", "swap": "arrow-up-down", "save-as": "file-down", "save-all": "save-all",
     "reload": "rotate-ccw", "move-window": "square-arrow-out-up-right", "quit": "log-out",
     "sort": "arrow-down-a-z", "theme-system": "sun-moon", "theme-dark": "moon", "theme-light": "sun", "contrast": "sun-moon",
     "language": "languages", "explorer": "panel-left", "inspector": "panel-right",

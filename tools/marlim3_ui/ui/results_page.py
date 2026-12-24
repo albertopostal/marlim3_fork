@@ -32,6 +32,7 @@ from ..core import results_service as rs
 from ..core import unit_system as us
 from ..core.calculated import MARK, Calculator
 from ..core.case_model import ModelStore, shown_patterns
+from ..core import measured as ms
 from ..core.i18n import tr
 from . import icons, tasks
 from .charts import KeptCurves, MultiAxisPlot, series_style
@@ -41,6 +42,7 @@ from ..app.services import FILE, RESULTS, TOOL, services
 from .calculated import CalculatedOptions, refresh_calculator
 from .calculated import notes as calculated_notes
 from .components.search_field import SearchField
+from .measured import MeasuredData, Run, same_variable
 from .table_tools import TableTools
 from .components.icon_label import IconLabel
 from .results_parts import (
@@ -613,6 +615,11 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         menu.addAction(tr("results.menu.all"), self.all_cases)
         menu.addSeparator()
         menu.addAction(tr("jobs.openModel"), lambda: self.window_.open_path(model)).setEnabled(model is not None)
+        others = [m for c in self.results.selected() if c is not case and (m := c.model or case_model(c.path))]
+        menu.addAction(tr("results.menu.compare"),
+                       lambda: self.window_.compare_models(model, next(iter(others), None))).setEnabled(model is not None)
+        menu.addAction(tr("results.menu.continue"), lambda: self.window_.continue_case(model, case.path)).setEnabled(
+            model is not None and not case.branch)
         menu.addAction(tr("doc.reveal"),
                        lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(case.path))))
         menu.addAction(tr("bar.tplppl"),
@@ -1407,6 +1414,14 @@ class LinePane(Retranslatable, Panel):
             item.setHidden(not all(w in text for w in words))
         self._update_count()
 
+    def choose(self, variable: str) -> None:
+        """Draw ``variable`` too, by its name in the language of these results or in the other."""
+        items = [self.variables.item(i) for i in range(self.variables.count())]
+        found = [i for i in items if i.text() == variable] or [i for i in items if same_variable(i.text(), variable)]
+        if found:
+            found[0].setSelected(True)
+            self.variables.scrollToItem(found[0])
+
     def _update_count(self) -> None:
         n = len(self.variables.selectedItems())
         self.count_label.setText(tr("results.variablesChosen", n=n) if n else tr("results.noneChosen"))
@@ -1448,6 +1463,8 @@ class TrendsView(_ChartTab):
         self.add_line_boxes(with_position=True)
         self.x_axis = ElidingComboBox()
         self.finish_options(("results.xaxis", self.x_axis))
+        self.whole_time = WholeTime(self, self.draw)
+        self.measured = MeasuredData(self, ms.TREND, self.show_measured, self.reload)
         self.x_axis.currentIndexChanged.connect(self.draw)
         self.positions: dict[str, list[list[rs.TrendPosition]]] = {line: [] for line in LINES}
         self.loaded: OrderedDict[tuple[Any, ...], dat.Dataset] = OrderedDict()  # by file, time and size
@@ -1500,6 +1517,15 @@ class TrendsView(_ChartTab):
         self._mark_positions(line)
         self.draw()
 
+    def show_measured(self, line: str, series: ms.Series) -> None:
+        """The curve that ``series`` is compared with: its trend point chosen, with the variable."""
+        first = next((p for p in self.positions.get(line, []) if p), [])
+        place = ms.at_place(series, first)
+        combo = self.boxes[line].position
+        if place is not None and combo is not None:
+            combo.setCurrentIndex(combo.findData(first.index(place)))
+            self.boxes[line].choose(series.variable)
+
     def _mark_positions(self, line: str) -> None:
         """The combo says which positions have variables: ``PDG · 100 m · TENDP-1.dat (2)``."""
         combo = self.boxes[line].position
@@ -1526,12 +1552,15 @@ class TrendsView(_ChartTab):
         def work():
             for c in cases:
                 self.page.models.get(c)
-            return {line: [rs.trend_positions(c, line) for c in cases] for line in LINES}
+            return {line: [rs.trend_positions(c, line) for c in cases] for line in LINES}, self.measured.read(cases)
 
-        def done(per_line) -> None:
+        def done(found_) -> None:
             if req != self._load or not alive(self):
                 return  # stale response
+            per_line, measured = found_
             self.positions = per_line
+            self.measured.take(measured)
+            self.whole_time.set_cases(cases)
             found = False
             for line, box in self.boxes.items():
                 first = next((p for p in per_line[line] if p), [])
@@ -1588,9 +1617,11 @@ class TrendsView(_ChartTab):
             if key is not None:  # the list's selection, live (filled before any signal stored it)
                 self.chosen[line][key] = [i.text() for i in self.boxes[line].variables.selectedItems()]
             current = self.boxes[line].position.currentData()
-            # drawn: the positions with variables; loaded too: the one the list edits, to list its variables
+            measured = self.measured.places(line, first)
+            # drawn: the positions with variables; loaded too: the one the list edits, to list its variables, and the
+            # measured ones, to be compared
             shown = [p for i, p in enumerate(first) if self.variables_at(line, _position_key(p))
-                     or i == current or current == "*"]
+                     or i == current or current == "*" or p in measured]
             groups += [(line, p, rs.match_positions(per_case, p)) for p in shown]
             missing += [f"{p.label} ({self.page.case_name(c)})" for p in shown for c in rs.unmatched(per_case, p)]
             comparing = comparing or sum(1 for c in per_case if c) > 1
@@ -1646,6 +1677,7 @@ class TrendsView(_ChartTab):
         n = 0
         calculated: list[tuple[str, dat.Dataset]] = []
         patterns: list[fp.Shown] = []
+        runs: list[Run] = []
         for line, pos, dss, matches in loaded:
             wanted = self.variables_at(line, _position_key(pos))
             multiple = len(wanted) > 1
@@ -1658,6 +1690,9 @@ class TrendsView(_ChartTab):
                 if not x_name:
                     xc = ds.columns[xi]  # unit apart, so the axis can switch units (s → h)
                     plot.getPlotItem().setLabel("bottom", dat.variable_name(xc), units=xc.unit or None)
+                run = Run(line, match.case, ds, plot, self.page.models.peek(match.case).origin, match,
+                          next((ps for ps in self.positions.get(line, []) if match in ps), []))
+                runs.append(run)
                 for k, var in enumerate(wanted):
                     yi = ds.column_index(lambda name, v=var: name == v)
                     if yi < 0:
@@ -1667,17 +1702,22 @@ class TrendsView(_ChartTab):
                         parts.append(self.page.case_name(match.case))
                     if multiple:
                         parts.append(dat.variable_name(ds.columns[yi]))
-                    xs = [r[xi] for r in ds.rows]  # original samples, no temporal interpolation
+                    late = self.whole_time.start(match.case) if not x_name else 0.0
+                    xs = [r[xi] + late for r in ds.rows]  # original samples, no temporal interpolation
                     ys = [r[yi] for r in ds.rows]
                     style = self.curve_style(n, match.case, k, comparing)  # past six series: dashes, then markers
                     plot.add_curve(xs, ys, ds.columns[yi].unit, self.curve_name(line, parts), style.color,
                                    dashed="dash" if dashed else style.dash, symbol=self.symbol() or style.symbol,
                                    hint=dat.variable_name(ds.columns[yi]))
+                    run.colors[var] = style.color
                     n += 1
                     calculated.append((var, ds))
                     if fp.is_pattern_column(var):
                         patterns.append(shown_patterns(self.page.case_name(match.case),
                                                        self.page.models.peek(match.case), ds, yi, match.length or 0.0))
+        for plot, xs, ys, unit, name, color, dash, symbol, hint in self.measured.compare(
+                runs, comparing, self.whole_time.start, draw=not x_name):
+            plot.add_curve(xs, ys, unit, name, color, dashed=dash, symbol=symbol, hint=hint)
         self.plot.set_patterns(fp.legend(patterns))  # the engine writes them for the production line only
         self.finish_plots()
         drawn = self.enabled_lines()
@@ -1686,6 +1726,7 @@ class TrendsView(_ChartTab):
         note = _job_note(Path(first.file).parent) if first else ""
         self.details.set_dataset(first, note)
         notes = calculated_notes(self.page, calculated) if n else [tr("results.nothingToPlot")]
+        notes += self.whole_time.notes() if n and not x_name else []
         if n and self._missing:
             notes.append(tr("results.trend.unmatched", names="; ".join(self._missing[:6])))
         notes += unread_notes(rs.Unread.of(ds) for _l, _p, dss, _m in loaded for ds in dss)
@@ -1693,6 +1734,38 @@ class TrendsView(_ChartTab):
 
 
 # ---------------------------------------------------------------- Perfis
+
+
+class WholeTime(Retranslatable, QCheckBox):
+    """Tendências: a run that went on from a saved state is drawn from the instant of the state (``core.restart``).
+    In Opções while such a run is shown."""
+
+    def __init__(self, view: _ChartTab, draw: Callable[[], None]):
+        super().__init__(view)
+        self.view = view
+        self.cases: list[rs.CaseFolder] = []
+        self.setChecked(services().prefs.get(pref.RESULTS_WHOLE_TIME))
+        self.toggled.connect(lambda on: services().prefs.set(pref.RESULTS_WHOLE_TIME, on))
+        self.toggled.connect(lambda _on: draw())
+        assert view.options is not None
+        view.options.insertWidget(view.options.indexOf(view.markers) + 1, self)
+        self.hide()
+        self.retranslate()
+
+    def set_cases(self, cases: list[rs.CaseFolder]) -> None:
+        self.cases = [c for c in cases if self.view.page.models.peek(c).origin > 0]
+        self.setVisible(bool(self.cases))
+
+    def start(self, case: rs.CaseFolder) -> float:
+        return self.view.page.models.peek(case).origin if self.isChecked() else 0.0
+
+    def notes(self) -> list[str]:
+        return [tr("results.wholeTime.note", name=self.view.page.case_name(c),
+                   time=us.measure(self.start(c), "s", "tempo", 1)) for c in self.cases if self.start(c) > 0]
+
+    def retranslate(self) -> None:
+        self.setText(tr("results.wholeTime"))
+        self.setToolTip(tr("results.wholeTime.tip"))
 
 
 class SliderFollow:
@@ -1822,6 +1895,7 @@ class ProfilesView(_ChartTab):
         self.chart.layout().insertWidget(0, bar)
         self.follow = SliderFollow(self.draw)  # the chart moves with the slider
         self.slider.valueChanged.connect(self._slider_moved)
+        self.measured = MeasuredData(self, ms.PROFILE, self.show_measured, self.reload)
         self.kept = KeptCurves(self.plot, self.plot2)  # moving the instant only replaces the curves' data
         self.indexes: dict[str, list[tuple[rs.CaseFolder, rs.ProfileSet]]] = {line: [] for line in LINES}
         self.times: list[float] = []
@@ -1836,6 +1910,15 @@ class ProfilesView(_ChartTab):
     def _fixed_toggled(self, on: bool) -> None:
         services().prefs.set(pref.RESULTS_FIXED_RANGE, on)
         self.draw()
+
+    def show_measured(self, line: str, series: ms.Series) -> None:
+        """The curve that ``series`` is compared with: its variable, at its instant."""
+        self.boxes[line].choose(series.variable)
+        case, profiles = next(((c, ps) for c, ps in self.indexes.get(line, []) if ps.times), (None, None))
+        if series.time is not None and case is not None and profiles is not None:
+            nearest = rs.nearest_instant(list(profiles.times), series.time - self.page.models.peek(case).origin)
+            if nearest in self.times:
+                self.slider.setValue(self.times.index(nearest))
 
     def _slider_moved(self, _v: int) -> None:
         if self.times:
@@ -1852,11 +1935,13 @@ class ProfilesView(_ChartTab):
         def work():  # every profile file of both lines, read once (again only when it changes)
             for c in cases:
                 self.page.models.get(c)
-            return {line: [(c, store.profiles(c, line)) for c in cases] for line in LINES}
+            return {line: [(c, store.profiles(c, line)) for c in cases] for line in LINES}, self.measured.read(cases)
 
-        def done(per_line) -> None:
+        def done(found) -> None:
             if req != self._load or not alive(self):
                 return
+            per_line, measured = found
+            self.measured.take(measured)
             self.indexes = per_line
             # One slider for both lines; each line then uses its own nearest instant.
             times = sorted({t for line in LINES for _c, ps in per_line[line] for t in ps.times})
@@ -1892,7 +1977,8 @@ class ProfilesView(_ChartTab):
         wanted = {line: self.selected_variables(line) for line in self.enabled_lines()}
         comparing = any(len(self.indexes.get(line, [])) > 1 for line in wanted)
         fixed = self.fixed_range.isChecked()  # the spans of the whole run, read with the files
-        picks = profile_picks({line: self.indexes.get(line, []) for line in wanted}, wanted_time)
+        lines = [line for line in LINES if line in wanted or self.measured.of_line(line)]
+        picks = profile_picks({line: self.indexes.get(line, []) for line in lines}, wanted_time)
 
         def show(datasets: list[dat.Dataset]) -> None:
             loaded = [(p.line, p.case, p.time, ds, p.profiles.ranges if fixed else {}) for p, ds in zip(picks, datasets)]
@@ -1906,10 +1992,14 @@ class ProfilesView(_ChartTab):
         calculated: list[tuple[str, dat.Dataset]] = []
         patterns: list[fp.Shown] = []
         held: HeldRanges = {}
+        runs: list[Run] = []
         for line, case, t, ds, ranges in loaded:
             variables = wanted.get(line, [])
             multiple = len(variables) > 1
             plot = self.target(line)
+            instants = next((ps.times for c, ps in self.indexes.get(line, []) if c is case), [])
+            run = Run(line, case, ds, plot, self.page.models.peek(case).origin, instants=instants, time=t)
+            runs.append(run)
             dashed = line == "service" and not self.stacked()
             for k, var in enumerate(variables):
                 yi = ds.column_index(lambda name, v=var: name == v)
@@ -1939,10 +2029,15 @@ class ProfilesView(_ChartTab):
                 unit, hint = ds.columns[yi].unit, dat.variable_name(ds.columns[yi])
                 curves.append((plot, xs, ys, unit, self.curve_name(line, parts), style.color,
                                "dash" if dashed else style.dash, self.symbol() or style.symbol, hint))
+                run.colors[var] = style.color
                 calculated.append((var, ds))
                 hold_range(held, plot, MultiAxisPlot.axis_key(unit, hint), ranges.get(var))
                 if fp.is_pattern_column(var):
                     patterns.append(shown_patterns(self.page.case_name(case), self.page.models.peek(case), ds, yi))
+        for curve in self.measured.compare(runs, comparing):
+            curves.append(curve)
+            if held:  # the axis stays put, and takes the points in
+                hold_range(held, curve[0], MultiAxisPlot.axis_key(curve[3], curve[8]), (min(curve[2]), max(curve[2])))
         legend = fp.legend(patterns)
         layout = (self.stacked(), tuple(self.enabled_lines()), tr("results.lengthAxis"),
                   tuple((id(c[0]), MultiAxisPlot.axis_key(c[3], c[8]), *c[5:8]) for c in curves),

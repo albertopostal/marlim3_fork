@@ -241,6 +241,42 @@ content survive a save. Every write declares the revision it was based on.
   cannot take now is off and says why (one separator only; the gas-lift valve needs the service line on). Rules in
   `core/equipment_forms.py`. **Add key (schema)…**, in the right-click menu, still reaches every property.
 
+### Going on from a saved state
+
+![Going on from a saved state](docs/screenshots/light-continue.png)
+
+A transient run saves the whole state of the line at its end, and at the instants typed in *Output › Save the state
+at* (`tempo.gravaMomento`). **Continue from a saved state…** (*Continuar de um estado salvo…*, in *Model*, and in the
+right-click menu of a case in Results) lists those the last run left, takes any other `.snp` file, asks for how long
+to go on, and writes a new model beside the first one, with a copy of the state. The first model and its results stay
+as they are.
+
+- The engine starts the clock of such a run at zero and plays the schedules of the model from their beginning. The
+  new model has them **moved** by the instant of the state: each starts with the value it had then, and the changes
+  still to come, the instants of the profiles and the pigs not launched yet keep their place. What follows is the
+  same as in a run that never stopped (checked with the engine in `tests/test_ui_real_engine.py`).
+- Results › Trends draws it from that instant on, after the earlier run, however many times it went on (*Options ›
+  Time of the whole simulation*; off, every run starts at zero).
+- A state is refused when a **pig** was on its way (the file does not say which one, and the engine reads the data of
+  none), or when it has another number of cells than the model. The engine cannot go on from the state of a
+  **network**. Rules in `core/restart.py`.
+
+### Comparing models
+
+![What changed between two models, and what it did](docs/screenshots/light-compare.png)
+
+**Compare models…** (*Comparar modelos…*, in *Model*, and in the right-click menu of a case in Results) lists what is not
+the same in two models, open or not, in either language: the section, the item, the property and both values, in the
+units shown. A double click opens the model at that place.
+
+- The items of a list are paired by their identifier or by what they hold, whichever gives fewer differences: a duct put
+  in the middle of the line is one item more, not a change in every duct after it. A property written in one model only,
+  with the default of the schema, is no difference.
+- Under it are the results of the last runs of both, with the difference: the numbers of the steady-state summary and,
+  for transient runs, the last value of each trend. It says when a model changed after its run.
+- *Export CSV…* saves both tables. A model with unsaved changes is compared as it is in its tab. Rules in
+  `core/model_diff.py` and `core/case_diff.py`.
+
 ### Networks
 
 ![Network view](docs/screenshots/light-network.png)
@@ -379,6 +415,23 @@ the boundaries) at the instant of the time slider, as Profiles does, production 
 from the one of Profiles). Over them, dashed: a **hydrate curve** from the library (Library › Hydrate,
 converted to the profiles' units) and a **constant temperature line** at the temperature typed, named as you
 like (by default WAT in English, TCD in Portuguese). The choices are remembered.
+
+**Measured data…** (*Dados medidos…*, over the charts of Trends and Profiles) compares the simulation with the field:
+
+![Measured data on the trends](docs/screenshots/light-measured.png)
+
+- The window takes a table pasted from a spreadsheet, typed, or of a CSV file: tabs, semicolons or commas, decimals
+  with a dot or a comma, units in the header. The first column is the time or **dates** (with the one that is the
+  instant 0 of the simulation), or, in Profiles, the length from the start of the line. Each other column is a
+  measurement: its variable, unit and trend point are proposed from its title. A column of a profile may have an
+  instant; with none, it is compared at the one shown (a steady state).
+- The points go on the chart in the colour of the curve they are compared with, and a table under it gives, for each
+  case, the **mean error** (simulated less measured), the absolute, RMS, largest and relative errors, and how many
+  points were within what was simulated. The check box hides the points; a double click draws the curve they belong to.
+- They are kept beside the model, in `<model>.measured.json`, so every run of it is compared with them: change a
+  `correction` factor, run, and read the new errors. A model that goes on from a saved state uses the data of the
+  first one, on the clock of the whole simulation. With several cases checked, each is compared with all the data.
+  Rules in `core/measured.py`.
 
 **Calculated variables** are in the variable lists of Trends and Profiles, marked with **ƒ**: they are drawn, put in
 the data table and saved to CSV as the ones the engine wrote.

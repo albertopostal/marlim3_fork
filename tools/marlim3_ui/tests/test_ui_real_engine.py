@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from marlim3_ui.core import dat, jobs, results
+from marlim3_ui.core import dat, jobs, restart, results, templates
 from marlim3_ui.core.settings import Engine
 from marlim3_ui.resources import repo_demos_dir, ui_demos_dir
 
@@ -133,3 +133,31 @@ def test_the_engine_takes_equipment_added_with_a_form(key, tmp_path):
         model[name] = value
     job = _run(templates.write_new(tmp_path / "case.mr3", model), tmp_path / "storage")
     assert job.state == "completed", job.error
+
+
+def test_a_run_that_goes_on_from_a_state_is_the_one_that_never_stopped(tmp_path):
+    """The pressure of the separator changes before and after the state: its schedule moves too."""
+    model = templates.well({})
+    model["configuracaoInicial"]["transiente"] = True
+    model["tempo"] = {"tempoFinal": 1200, "tempos": [0, 1200], "dtmax": [2, 2], "gravaMomento": [600]}
+    model["separador"] = {"ativo": True, "tempo": [0, 300, 310, 800, 900], "pressao": [20, 20, 25, 25, 15]}
+    model["tendP"] = [{"ativo": True, "comprimentoMedido": at, "dt": 10, "pressao": True, "temperatura": True,
+                       "holdup": True} for at in (100, 1500, 3000)]
+    whole = templates.write_new(tmp_path / "well.mr3", model)
+    job = _run(whole, tmp_path / "storage")
+    assert job.state == "completed", job.error
+    state = next(s for p in restart.states_in(Path(job.output)) if (s := restart.read_state(p)).time >= 600 and s.time < 700)
+    assert not state.pig and state.cells == restart.cells_of(model)
+    copy = tmp_path / "after.snp"
+    restart.save_state(state, copy, state.time)
+    after = templates.write_new(tmp_path / "after.mr3", restart.continuation(model, state.time, 600, copy.name).model)
+    going_on = _run(after, tmp_path / "storage")
+    assert going_on.state == "completed", going_on.error
+
+    def ends(folder: str) -> list[list[float]]:
+        files = sorted(Path(folder).glob("TENDP-*.dat"))
+        assert files
+        return [[float(v) for v in dat.read(f).rows[-1][1:] if v is not None] for f in files]
+
+    for a, b in zip(ends(job.output), ends(going_on.output), strict=True):
+        assert b == pytest.approx(a, rel=2e-3, abs=1e-6)

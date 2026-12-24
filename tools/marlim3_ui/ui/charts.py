@@ -20,7 +20,7 @@ from .plotting import PlotView, UnitAxis
 from .theme import tokens
 
 PEN_STYLES = {"solid": Qt.PenStyle.SolidLine, "dash": Qt.PenStyle.DashLine, "dot": Qt.PenStyle.DotLine,
-              "dashdot": Qt.PenStyle.DashDotLine}
+              "dashdot": Qt.PenStyle.DashDotLine, "none": Qt.PenStyle.NoPen}
 
 
 def series_style(n: int) -> design.SeriesStyle:
@@ -196,13 +196,15 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
     def add_curve(self, xs, ys, unit: str, name: str, color: str, dashed: bool | str = False,
                   symbol: str | None = None, hint: str | None = None) -> pg.PlotDataItem:
         """``dashed``: ``True`` or a dash name (``"dot"``…); colours come from ``series_style``. ``hint``: what
-        the curve measures (its name by default), for the axis it goes on."""
+        the curve measures (its name by default), for the axis it goes on. ``"none"`` gives points and no line, hollow
+        and larger than the dots of a curve."""
         vb = self.view_for(unit, name if hint is None else hint)
         own, symbol = symbol, symbol or ("o" if self.markers else None)
         curve = pg.PlotDataItem(list(xs), list(ys), pen=pg.mkPen(color, width=design.LINE_WIDTH,
                                                                  style=pen_style(dashed)),
-                                name=name, connect="finite", symbol=symbol, symbolSize=5,
-                                symbolBrush=color if symbol else None, symbolPen=color if symbol else None)
+                                name=name, connect="finite", symbol=symbol, symbolSize=9 if dashed == "none" else 5,
+                                symbolBrush=color if symbol and dashed != "none" else None,
+                                symbolPen=pg.mkPen(color, width=1.5) if symbol else None)
         curve.own_symbol = own  # the markers button adds and takes away only its own dots
         if vb is self.getPlotItem().getViewBox():
             self.getPlotItem().addItem(curve)  # registers the named curve in the legend
