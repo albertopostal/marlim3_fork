@@ -14,7 +14,7 @@ from dataclasses import replace
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 
-from ..live import Retranslatable, UnitAware
+from ..live import Retranslatable, Themed, UnitAware
 from ...core import output as out
 from ...core import transients as trn
 from ...core import unit_system as us
@@ -27,7 +27,7 @@ POINTER_ROLE = Qt.ItemDataRole.UserRole
 CHART_HEIGHT = 260
 
 
-class TransientsView(Retranslatable, UnitAware, LazyRefresh, QWidget):
+class TransientsView(Retranslatable, Themed, UnitAware, LazyRefresh, QWidget):
     def __init__(self, docs, open_table, parent: QWidget | None = None):
         super().__init__(parent)
         self.docs, self.open_table = docs, open_table
@@ -159,6 +159,9 @@ class TransientsView(Retranslatable, UnitAware, LazyRefresh, QWidget):
 
     def apply_units(self) -> None:
         self.request_refresh()
+
+    def apply_theme(self) -> None:
+        self.request_refresh()  # the curves in the new colours
 
     def retranslate(self) -> None:
         self.nav.title.setText(tr("trn.nav"))

@@ -436,7 +436,7 @@ class ProfileEditor(Retranslatable, UnitAware, Panel):
         self.remove_btn.setText(tr("lib.removeRows"))
 
 
-class ProfileTab(Retranslatable, QWidget):
+class ProfileTab(Retranslatable, Themed, QWidget):
     """One kind of profile: Biblioteca │ Perfil (with the apply buttons) │ Gráfico."""
 
     def __init__(self, kind: str, page, parent: QWidget | None = None):
@@ -483,6 +483,9 @@ class ProfileTab(Retranslatable, QWidget):
         self.editor.table.itemChanged.connect(lambda _i: self.redraw())
         self.model_ref: str | None = None  # the reference chosen for the open model
         self.retranslate()
+
+    def apply_theme(self) -> None:
+        self.redraw()  # the curves in the new colours
 
     def model(self) -> dict[str, Any] | None:
         return _model_of(self.page.docs)

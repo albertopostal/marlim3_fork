@@ -30,13 +30,12 @@ from . import tasks
 from .calculated import fill_hydrates, library_folder
 from .charts import KeptCurves, MultiAxisPlot, pen_style
 from .components.number_field import DecimalBox
-from .design import charts as design
 from .live import UnitAware
 from .results_parts import no_instants, profiles_unread, unread_notes
 from .results_page import (
     LINES, HeldRanges, SliderFollow, _ChartTab, _form, held_key, hold_range, profile_picks, show_instants,
 )
-from .theme import tokens
+from .theme import chart_look, tokens
 from .widgets import ElidingComboBox, alive
 
 HYDRATE_P, HYDRATE_T = lib.KINDS["hydrate"].unit, "C"  # the units of a library hydrate curve
@@ -289,7 +288,7 @@ class PTProfilesView(UnitAware, _ChartTab):
             color = tokens().text  # neutral: the series and the hydrate curve keep the colours
             name = constant_name(self.constant_name.text())
             line = pg.InfiniteLine(units.convert(self.constant_t.value(), self.t_shown, t_unit), angle=90, movable=False,
-                                   pen=pg.mkPen(color, width=design.LINE_WIDTH, style=pen_style("dash")),
+                                   pen=pg.mkPen(color, width=chart_look().width, style=pen_style("dash")),
                                    label=name, labelOpts={"position": 0.08, "color": color, "movable": False})
             line.setObjectName(name)
             plot.getPlotItem().addItem(line, ignoreBounds=True)

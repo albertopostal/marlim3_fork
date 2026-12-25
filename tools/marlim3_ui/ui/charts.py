@@ -17,7 +17,7 @@ from .live import Themed, UnitAware
 from .design import charts as design
 from .pattern_legend import PatternLegend
 from .plotting import PlotView, UnitAxis
-from .theme import tokens
+from .theme import chart_look, tokens
 
 PEN_STYLES = {"solid": Qt.PenStyle.SolidLine, "dash": Qt.PenStyle.DashLine, "dot": Qt.PenStyle.DotLine,
               "dashdot": Qt.PenStyle.DashDotLine, "none": Qt.PenStyle.NoPen}
@@ -25,12 +25,17 @@ PEN_STYLES = {"solid": Qt.PenStyle.SolidLine, "dash": Qt.PenStyle.DashLine, "dot
 
 def series_style(n: int) -> design.SeriesStyle:
     """The style of the ``n``-th series in the current theme (``design.charts.series``)."""
-    return design.series(n, tokens().name)
+    return design.series(n, tokens().name, chart_look())
 
 
 def series_color(n: int) -> str:
     """The colour of the ``n``-th category in the current theme."""
-    return design.color(n, tokens().name)
+    return design.color(n, tokens().name, chart_look())
+
+
+def series_colors() -> int:
+    """How many colours the palette has: past them the dash changes."""
+    return len(design.palette(tokens().name, chart_look()))
 
 
 DOWNSAMPLE_FROM = 5000  # points; fewer are drawn as they are
@@ -106,6 +111,7 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
         self._axes: list[pg.AxisItem] = []
         self._extra: list[pg.ViewBox] = []
         self.patterns: PatternLegend | None = None  # under the chart while it draws flow patterns
+        self.grid_choice = True  # what Preferências › Gráficos says, as last applied
         self.generation = 0  # counts the clearings (``reset``): curves kept from before one are gone
         pi.getViewBox().sigResized.connect(self._sync)
         self.apply_theme()
@@ -130,6 +136,9 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
         self.legend.setPen(pg.mkPen(t.separator))
         if self.patterns is not None:
             self.patterns.refresh()
+        if self.grid_choice != (grid := chart_look().grid):  # a chart's own grid stays until the choice for all changes
+            self.grid_choice = grid
+            self.set_grid(grid)
 
     def _sync(self) -> None:
         main = self.getPlotItem().getViewBox()
@@ -200,7 +209,7 @@ class MultiAxisPlot(Themed, UnitAware, PlotView):
         and larger than the dots of a curve."""
         vb = self.view_for(unit, name if hint is None else hint)
         own, symbol = symbol, symbol or ("o" if self.markers else None)
-        curve = pg.PlotDataItem(list(xs), list(ys), pen=pg.mkPen(color, width=design.LINE_WIDTH,
+        curve = pg.PlotDataItem(list(xs), list(ys), pen=pg.mkPen(color, width=chart_look().width,
                                                                  style=pen_style(dashed)),
                                 name=name, connect="finite", symbol=symbol, symbolSize=9 if dashed == "none" else 5,
                                 symbolBrush=color if symbol and dashed != "none" else None,
@@ -278,13 +287,14 @@ class KeptCurves:
         self.layout: object = None
         self.curves: list[tuple[MultiAxisPlot, pg.PlotDataItem]] = []
         self.generations: tuple[int, ...] = ()
+        self.look = chart_look()
 
     def same(self, layout: object) -> bool:
-        return (self.layout is not None and layout == self.layout
+        return (self.look == chart_look() and self.layout is not None and layout == self.layout
                 and tuple(p.generation for p in self.plots) == self.generations)
 
     def keep(self, layout: object, curves: list[tuple[MultiAxisPlot, pg.PlotDataItem]]) -> None:
-        self.layout, self.curves = layout, curves
+        self.layout, self.curves, self.look = layout, curves, chart_look()
         self.generations = tuple(p.generation for p in self.plots)
 
     def update(self, data: list[tuple[object, object, str]]) -> None:

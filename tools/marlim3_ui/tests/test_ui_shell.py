@@ -1349,7 +1349,7 @@ def test_preferences_open_as_a_dialog(window):
     assert window.preferences.isVisible() and window.current_page() == before
     assert not window.activity.buttons["settings"].isCheckable()
     page = window.settings_page
-    assert page.sections.count() == 7 and page.current_section() == "general"  # … Unidades … and Dados salvos
+    assert page.sections.count() == 8 and page.current_section() == "general"  # … Gráficos, Unidades … and Dados salvos
     window.preferences.close()
     window.configure_engine()
     assert window.preferences.isVisible() and page.current_section() == "engines"

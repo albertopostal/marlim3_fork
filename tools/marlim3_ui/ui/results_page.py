@@ -35,7 +35,7 @@ from ..core.case_model import ModelStore, shown_patterns
 from ..core import measured as ms
 from ..core.i18n import tr
 from . import icons, tasks
-from .charts import KeptCurves, MultiAxisPlot, series_style
+from .charts import KeptCurves, MultiAxisPlot, series_colors, series_style
 from .plotting import save_image_dialog
 from .run_controller import export_tplppl
 from ..app.services import FILE, RESULTS, TOOL, services
@@ -59,7 +59,6 @@ from .widgets import (
 LINES = ("production", "service")
 TREND_MEMORY = 256 * 2**20  # bytes of trend files kept in memory (each case of each model)
 CELL_BYTES = 40  # a value read from a trend file: a Python float and its place in the row
-SERIES_COLOURS = 6  # ``design.charts``: the colours repeat past six, with another dash
 
 
 def trend_bytes(ds: dat.Dataset) -> int:
@@ -1262,7 +1261,8 @@ class _ChartTab(Retranslatable, QWidget):
     def curve_style(self, n: int, case, k: int, comparing: bool):
         """Comparing cases, a curve takes its case's colour (the swatch) and its ``k``-th dash within the case;
         otherwise the ``n``-th series style."""
-        return series_style(self.page.case_index(case) % SERIES_COLOURS + SERIES_COLOURS * k if comparing else n)
+        colours = series_colors()
+        return series_style(self.page.case_index(case) % colours + colours * k if comparing else n)
 
     def curve_name(self, line: str, parts: list[str]) -> str:
         return " · ".join([tr("xy." + line)] + parts)

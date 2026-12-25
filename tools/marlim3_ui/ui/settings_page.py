@@ -25,6 +25,7 @@ from ..core.i18n import tr
 from ..core.settings import Engine, Settings
 from ..resources import engine_tree_dir
 from . import association, icons, tasks, theme
+from .chart_prefs import ChartsCard
 from .components.icon_label import IconLabel
 from ..app.services import FILE, SETTINGS, services
 from ..app.viewmodels import preferences as prefs_vm
@@ -377,6 +378,10 @@ class SettingsPage(Retranslatable, QWidget):
             setattr(self, attr + "_note", note)
             box.addWidget(note)
         self.python_note.setTextFormat(Qt.TextFormat.RichText)
+
+        _f, charts_box, self.cards["charts"] = card(lay["charts"])
+        self.charts = ChartsCard(getattr(self.window_, "prefs", None))
+        charts_box.addWidget(self.charts)
 
         _f, unit_box, self.cards["units"] = card(lay["units"])
         self.units = UnitsCard(getattr(self.window_, "prefs", None))

@@ -609,6 +609,24 @@ with save image, CSV export, grid, legend, crosshair, log scale and axis units. 
 tables, has `;` between cells and points as decimals, as the engine's files, in UTF-8 with the mark that Excel needs
 for accents.
 
+**Look of the charts** (*Preferences › Charts*, *Preferências › Gráficos*). The palette of the curves, their width and the
+grid, for every chart at once, with an example beside:
+
+| | |
+|---|---|
+| **Marlim 3** | The default: six colours that stay apart for people with a colour-vision deficiency |
+| **Petrobras** | The colours of the company: greens, yellows, blues and neutrals |
+| **Vivid** (*Viva*) | Strong colours, for slides |
+| **Muted** (*Suave*) | Soft colours, for reports |
+| **Greyscale** (*Tons de cinza*) | For printing without colour: three shades, then the dashes tell the curves apart |
+| **Custom** (*Personalizada*) | Six colours of your own, starting from the palette in use; the ones hard to see on the background are named |
+
+Each palette has a set for the light and another for the dark theme. Where a colour would be hard to see on the
+background, such as the yellow of Petrobras on white, the set has it darker or lighter. Past the last colour the
+curves change dash and marker. The flow patterns, the 3D view and the cooldown map keep their colours, which have a meaning.
+
+![Look of the charts in Preferences](docs/screenshots/light-preferences-charts.png)
+
 Right-click an axis to show it in another unit of the same quantity (length, pressure, temperature, time,
 flows, density, viscosity, gradients, power); only tick labels change. Without a unit chosen there, an
 axis follows *Preferences › Units*; copies and CSV of the chart are in the units its axes show.
