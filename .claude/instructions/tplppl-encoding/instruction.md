@@ -20,7 +20,7 @@ UnicodeDecodeError: 'utf-8' codec can't decode byte 0xe7 in position 14: invalid
   only ever existed in the interface branch.
 - **One file can have two encodings**: the labels (`# Rotulo = ...`) are copied from the `.mr3`, which is UTF-8, while the
   path is not. So the file has to be decoded line by line. Choosing one encoding for the whole file, as
-  `desktop-ui-pyside6` does today, no longer fails, but turns `Poço Produção` into `PoÃ§o ProduÃ§Ã£o` in the `.tpl`.
+  `desktop-ui-pyside6` did at first, no longer fails, but turns `Poço Produção` into `PoÃ§o ProduÃ§Ã£o` in the `.tpl`.
 
 ## The change
 
@@ -112,13 +112,13 @@ UTF-8 give the same result as before, and the `.tpl` and `.ppl` are still writte
 
 ## Afterwards: pull request #182 (desktop interface)
 
-#182 changes the same two files, with the weaker version (one encoding for the whole file).
+#182 has the same two files, equal to the ones of this pull request.
 
-- **This one is merged first** (preferable): take both files out of #182, by making them equal to upstream's, once its
-  branch has the merged `main`. Then remove them from the list in `CLAUDE.md` ("Changes to the desktop interface").
-- **#182 is merged first**: this pull request becomes only the difference between the two versions. Make the branch again
-  from the new `main`, with the two files as they are here.
-- Until then, #182 has to keep its own version: with upstream's converter as it is,
+- **This one is merged first**: #182 stops showing them as changes once its branch has the merged `main`. If review changed
+  them here, make them equal to upstream's in #182. Then remove them from the list in `CLAUDE.md` ("Changes to the desktop
+  interface").
+- **#182 is merged first**: this pull request has nothing left to change; close it.
+- Until then, #182 has to keep them: with upstream's converter as it is,
   `test_the_build_smoke_test_converts_with_the_bundled_converter` fails, and so does the portable's smoke test.
 
 ## What was verified
@@ -126,7 +126,7 @@ UTF-8 give the same result as before, and the `.tpl` and `.ppl` are still writte
 | Check | Result |
 |---|---|
 | Upstream's converter with the new tests | 3 fail, 58 pass |
-| #182's converter with the new tests | 2 fail, 59 pass |
+| First version of #182 (one encoding for the whole file) with the new tests | 2 fail, 59 pass |
 | Patched converter | 61 pass |
 | Real engine on Linux, name in Windows-1252 bytes | path in Windows-1252 and labels in UTF-8 in the same `.dat`; converted with the right labels |
 | Tests of the interface that use the converter, with the patched one | 9 pass |
