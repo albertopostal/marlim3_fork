@@ -35,7 +35,7 @@ from ..core.case_model import ModelStore, shown_patterns
 from ..core import measured as ms
 from ..core.i18n import tr
 from . import icons, tasks
-from .charts import KeptCurves, MultiAxisPlot, series_style
+from .charts import KeptCurves, MultiAxisPlot, series_colors, series_style
 from .plotting import save_image_dialog
 from .run_controller import export_tplppl
 from ..app.services import FILE, RESULTS, TOOL, services
@@ -59,7 +59,6 @@ from .widgets import (
 LINES = ("production", "service")
 TREND_MEMORY = 256 * 2**20  # bytes of trend files kept in memory (each case of each model)
 CELL_BYTES = 40  # a value read from a trend file: a Python float and its place in the row
-SERIES_COLOURS = 6  # ``design.charts``: the colours repeat past six, with another dash
 
 
 def trend_bytes(ds: dat.Dataset) -> int:
@@ -277,7 +276,7 @@ def _default_variable(names: list[str]) -> list[str]:
 
 
 VIEW_KEYS = (("trends", "results.tab.trends"), ("profiles", "results.tab.profiles"), ("pt", "results.tab.pt"),
-             ("flow3d", "results.tab.flow3d"), ("summary", "results.tab.summary"),
+             ("flow3d", "results.tab.flow3d"), ("cooldown", "results.tab.cooldown"), ("summary", "results.tab.summary"),
              ("parametric", "results.tab.parametric"), ("parametric-profiles", "results.tab.parametricProfiles"))
 
 WITH_INSTANT = ("profiles", "pt", "flow3d")  # they show one instant, marked on the timeline
@@ -322,6 +321,10 @@ def _make_view(key: str, ws: ResultsWorkspace) -> QWidget:
         from .results_3d import FlowSceneView
 
         return FlowSceneView(ws)
+    if key == "cooldown":
+        from .results_cooldown import CooldownView
+
+        return CooldownView(ws)
     from .results_parametric import ParametricView  # they build on _ChartTab, below
     from .results_parametric_profiles import ParametricProfilesView
     from .results_pt import PTProfilesView
@@ -344,6 +347,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
     profiles = _View()  # Perfis
     pt = _View()  # Perfis pT
     flow3d = _View()  # 3D
+    cooldown = _View()  # Resfriamento
     summary = _View()  # Resumo permanente
     parametric = _View()  # Análise paramétrica
     parametric_profiles = _View()  # Perfis paramétricos
@@ -475,7 +479,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         if self.link is not None:
             self.link.start()
 
-    # ---- the views (Tendências · Perfis · Perfis pT · 3D · Resumo · Análise paramétrica · Perfis paramétricos)
+    # ---- the views (Tendências · Perfis · Perfis pT · 3D · Resfriamento · Resumo · Análise paramétrica…)
 
     def show_view(self, key: str) -> None:
         if key in dict(VIEW_KEYS) and self.current_view() != key:
@@ -1257,7 +1261,8 @@ class _ChartTab(Retranslatable, QWidget):
     def curve_style(self, n: int, case, k: int, comparing: bool):
         """Comparing cases, a curve takes its case's colour (the swatch) and its ``k``-th dash within the case;
         otherwise the ``n``-th series style."""
-        return series_style(self.page.case_index(case) % SERIES_COLOURS + SERIES_COLOURS * k if comparing else n)
+        colours = series_colors()
+        return series_style(self.page.case_index(case) % colours + colours * k if comparing else n)
 
     def curve_name(self, line: str, parts: list[str]) -> str:
         return " · ".join([tr("xy." + line)] + parts)

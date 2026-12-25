@@ -45,7 +45,7 @@ from .components.toast import Toast
 from .document_tab import DocumentTab
 from .document_tabs import DocumentTabWidget
 from .live import Retranslatable, Themed
-from . import unit_prefs
+from . import chart_prefs, unit_prefs
 from .run_controller import RunController
 from .shell.activity_bar import ActivityBar
 from .shell.checks import Checks
@@ -78,6 +78,7 @@ class MainWindow(Retranslatable, Themed, CommandTargets, TabHost, WindowRules, C
         super().__init__()
         self.prefs = Preferences.of(prefs) if prefs is not None else services().prefs
         unit_prefs.load(self.prefs)  # the units shown, before any view reads them
+        chart_prefs.load(self.prefs)  # and the look of the charts
         self.svc = services()
         self.workspace = context().workspace
         self.docs = ActiveDocument(self)

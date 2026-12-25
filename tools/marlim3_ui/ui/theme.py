@@ -44,6 +44,7 @@ from PySide6.QtCore import QCoreApplication, QObject, QStandardPaths, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication
 
+from .design.charts import ChartLook
 from .design.tokens import (  # noqa: F401 - re-exported: the rest of the UI imports them from here
     COMFORTABLE, COMPACT, DARK, DARK_TOKENS, DENSITIES, LIGHT, LIGHT_TOKENS, MODES, RADIUS_L, RADIUS_M,
     RADIUS_S, SPACE, SYSTEM, TYPE_SCALE, Metrics, Tokens, density_name, metrics_for, tokens_for, type_points,
@@ -71,6 +72,7 @@ class ThemeState(QObject):
         self.app_style = None  # the AppStyle installed by apply()
         self.points_choice = None  # the font size asked for (0/None: the default)
         self.image_folder: Path | None = None
+        self.charts = ChartLook()  # Preferências › Gráficos: palette, line width and grid (``chart_prefs``)
         self.high_contrast_choice = False  # Exibir › Alto contraste: on even when the OS does not ask
 
 
@@ -99,6 +101,11 @@ def notifier() -> ThemeState:
 
 def tokens() -> Tokens:
     return state().current
+
+
+def chart_look() -> ChartLook:
+    """What the user chose for the charts: palette, line width and grid."""
+    return state().charts
 
 
 def metrics() -> Metrics:

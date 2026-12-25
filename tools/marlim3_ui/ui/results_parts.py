@@ -21,6 +21,14 @@ MAX_RECENT_FOLDERS = 5
 SWATCH = 12
 
 
+class Message(QLabel):
+    """A line of text that takes no room while there is nothing to say."""
+
+    def setText(self, text: str) -> None:  # noqa: N802 - Qt API
+        super().setText(text)
+        self.setVisible(bool(text))
+
+
 def swatch(n: int) -> QIcon:
     """A rounded square in the ``n``-th chart colour: the case's colour when cases are compared."""
     pm = QPixmap(SWATCH * 2, SWATCH * 2)

@@ -68,19 +68,22 @@ def _seen_with(hex_colour: str, matrix) -> list[float]:
 
 # ---- palette --------------------------------------------------------------------------------------
 
+@pytest.mark.parametrize("name", charts.PALETTES)
 @pytest.mark.parametrize("theme", [DARK, LIGHT])
-def test_series_colours_reach_3_to_1_on_the_chart_background(theme):
+def test_series_colours_reach_3_to_1_on_the_chart_background(theme, name):
     surface = tokens_for(theme).surface
-    for colour in charts.palette(theme):
+    for colour in charts.palette(theme, charts.ChartLook(name)):
+        assert charts.contrast(colour, surface) == pytest.approx(_contrast(colour, surface))
         assert _contrast(colour, surface) >= 3.0, f"{theme} {colour}: {_contrast(colour, surface):.2f}"
 
 
+@pytest.mark.parametrize("name", charts.PALETTES)
 @pytest.mark.parametrize("theme", [DARK, LIGHT])
 @pytest.mark.parametrize("deficiency", ["normal", *CVD])
-def test_series_colours_stay_apart_with_colour_vision_deficiencies(theme, deficiency):
+def test_series_colours_stay_apart_with_colour_vision_deficiencies(theme, deficiency, name):
     identity = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
     matrix = CVD.get(deficiency, identity)
-    seen = {c: _lab(_seen_with(c, matrix)) for c in charts.palette(theme)}
+    seen = {c: _lab(_seen_with(c, matrix)) for c in charts.palette(theme, charts.ChartLook(name))}
     for a, b in itertools.combinations(seen, 2):
         assert math.dist(seen[a], seen[b]) >= MIN_DISTANCE, f"{theme}, {deficiency}: {a} and {b} look alike"
 
@@ -97,6 +100,21 @@ def test_past_six_series_the_line_changes_and_no_two_series_look_the_same():
     assert all(s.dash != "solid" and s.symbol for s in styles[6:12])
     assert len({(s.color, s.dash, s.symbol) for s in styles}) == 24
     assert styles[6].color == styles[0].color  # the colours repeat: the line tells them apart
+
+
+def test_a_palette_of_three_colours_changes_the_line_sooner():
+    gray = charts.ChartLook(charts.GRAY)
+    styles = [charts.series(n, LIGHT, gray) for n in range(12)]
+    assert len(charts.palette(LIGHT, gray)) == 3 and styles[3].dash == "dash" and styles[3].color == styles[0].color
+    assert len({(s.color, s.dash, s.symbol) for s in styles}) == 12
+
+
+def test_the_users_own_colours_are_the_same_in_both_themes():
+    own = charts.ChartLook(charts.CUSTOM, ("#112233", "#445566"))
+    assert charts.palette(DARK, own) == charts.palette(LIGHT, own) == own.custom
+    assert charts.palette(DARK, charts.ChartLook(charts.CUSTOM)) == charts.palette(DARK)  # none chosen yet
+    assert charts.first_custom(LIGHT, charts.ChartLook(charts.PETROBRAS)) == charts.PALETTES[charts.PETROBRAS][LIGHT]
+    assert charts.first_custom(LIGHT, charts.ChartLook(charts.GRAY)) == charts.palette(LIGHT)  # it has only three
 
 
 def test_no_module_keeps_a_palette_of_its_own():

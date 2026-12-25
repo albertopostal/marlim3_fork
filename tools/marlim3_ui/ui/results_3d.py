@@ -46,7 +46,7 @@ from .live import Retranslatable, UnitAware
 from .pattern_legend import PatternLegendBar
 from .plotting import report
 from .results_page import ResultsWorkspace, SliderFollow, profile_picks, show_instants
-from .results_parts import dot, unread_notes
+from .results_parts import Message, dot, unread_notes
 from .scene3d import drawer
 from .scene3d.canvas import CLOSE_UP, Scene, SceneCanvas
 from .scene3d.fittings import anchors, colour, positions
@@ -296,14 +296,6 @@ def part_of(layout: fs.Layout, view: str) -> tuple[float, float] | None:
 
 
 # ---------------------------------------------------------------- the view
-
-
-class Message(QLabel):
-    """A line of text that takes no room while there is nothing to say."""
-
-    def setText(self, text: str) -> None:  # noqa: N802 - Qt API
-        super().setText(text)
-        self.setVisible(bool(text))
 
 
 class FittingList(Retranslatable, QListWidget):

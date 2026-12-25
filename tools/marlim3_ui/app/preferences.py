@@ -93,6 +93,10 @@ RESULTS_SUBCOOLING_FLOOR = Key("results/subcoolingFloor", float, -50.0,
 RESULTS_WAX_TEMPERATURE = Key("results/waxTemperature", float, 30.0,
                               doc="the wax appearance temperature of the margin of Tendências and Perfis, °C")
 RESULTS_EROSIONAL_C = Key("results/erosionalC", float, 100.0, doc="the constant C of the erosional velocity, API RP 14E")
+RESULTS_COOLDOWN_HOLDUP = Key("results/cooldown/holdup", float, 0.1,
+                              doc="Resfriamento: the liquid holdup from which a section can form hydrates")
+RESULTS_COOLDOWN_MARGIN = Key("results/cooldown/margin", float, 0.0,
+                              doc="Resfriamento: °C kept from the hydrate envelope")
 RESULTS_PT_CONSTANT = Key("results/pt/constant", bool, False, doc="Perfis pT: a constant temperature line drawn")
 RESULTS_PT_CONSTANT_T = Key("results/pt/constantTemperature", float, 30.0, doc="Perfis pT: its temperature, °C")
 RESULTS_PT_CONSTANT_NAME = Key("results/pt/constantName", str, "",
@@ -108,6 +112,10 @@ RESULTS_3D_LABELS = Key("results/3d/labels", bool, True, doc="3D: pressures and 
 RESULTS_3D_MOVEMENT = Key("results/3d/movement", bool, True, doc="3D: the flow drawn moving")
 RESULTS_3D_SPEED = Key("results/3d/speed", int, 0,
                        doc="3D: seconds of the simulation per second of playback; 0: chosen for the run")
+CHART_PALETTE = Key("charts/palette", str, "marlim", doc="Gráficos: the palette of the series (``ui.design.charts``)")
+CHART_COLORS = Key("charts/colors", list, (), doc="Gráficos: the user's own colours, #rrggbb")
+CHART_LINE = Key("charts/lineWidth", float, 2.0, doc="Gráficos: the width of the curves, in pixels")
+CHART_GRID = Key("charts/grid", bool, True, doc="Gráficos: the grid shown")
 ASSOCIATION_OFFERED = Key("association/offered", bool, False, doc="the .mr3 association was offered once")
 HIGH_CONTRAST = Key("ui/highContrast", bool, False, doc="high-contrast colours even when the system does not ask")
 LIBRARY_FOLDER = Key("library/folder", str, "", doc="Biblioteca folder; empty: Documents/Marlim3/Biblioteca")
@@ -130,10 +138,11 @@ KEYS: tuple[Key, ...] = (VERSION, THEME, FONT_SIZE, DENSITY, LANGUAGE, RESTORE_S
                          RESULTS_DISPLAY, UNIT_SYSTEM, UNIT_OVERRIDES,
                          RESULTS_PT_FIXED_RANGE, RESULTS_PT_HYDRATE, RESULTS_SUBCOOLING_FLOOR,
                          RESULTS_WAX_TEMPERATURE, RESULTS_EROSIONAL_C,
-                         RESULTS_PT_CONSTANT, RESULTS_PT_CONSTANT_T,
+                         RESULTS_COOLDOWN_HOLDUP, RESULTS_COOLDOWN_MARGIN, RESULTS_PT_CONSTANT, RESULTS_PT_CONSTANT_T,
                          RESULTS_PT_CONSTANT_NAME, RESULTS_3D_DRAWING, RESULTS_3D_UNIT, RESULTS_3D_WATER,
                          RESULTS_3D_FORMATION, RESULTS_3D_EQUIPMENT, RESULTS_3D_LABELS, RESULTS_3D_MOVEMENT,
                          RESULTS_3D_SPEED,
+                         CHART_PALETTE, CHART_COLORS, CHART_LINE, CHART_GRID,
                          ASSOCIATION_OFFERED, UPDATE_CHECK, HIGH_CONTRAST)
 FAMILIES: tuple[Family, ...] = (PANEL_VISIBLE, PANE_SIZES, PANE_COLLAPSED, TABLE_FIT, TABLE_WRAP, TABLE_HIDDEN,
                                 TABLE_HIDDEN_IN, AXIS_UNIT)

@@ -378,7 +378,7 @@ by the files it left. WSL engines (Windows only) run through `run-wsl.sh`.
 
 Two tabs: **Current case** (*Caso atual*), the results of the model open in Models, and **Multiple
 results** (*Múltiplos resultados*), which takes folders and files to compare cases. Both show **Trends**,
-**Profiles**, **pT profiles** (*Perfis pT*), **3D**, **Steady-state summary**, **Parametric analysis** (*Análise
+**Profiles**, **pT profiles** (*Perfis pT*), **3D**, **Cooldown** (*Resfriamento*), **Steady-state summary**, **Parametric analysis** (*Análise
 paramétrica*) and **Parametric profiles** (*Perfis paramétricos*) (views that do not fit beside the tabs fold into
 a menu at the end), with **Refresh** and **Refresh automatically** (on by default: a transient run's results appear
 while it writes them). Trends keeps different variables per position; Profiles has a time slider marked on the
@@ -550,6 +550,34 @@ velocity, and it can be left out. The scene is drawn with OpenGL 3.3, off the sc
 closed while it used it, or with **Simple drawing** (*Desenho simples*), it is drawn in plain shapes. Rules in
 `core/flow_scene.py` and `core/fittings.py`; the drawing is in `ui/scene3d/`.
 
+![Cooldown time of a shutdown](docs/screenshots/light-cooldown.png)
+
+*Cooldown: when the line enters the hydrate envelope after the choke closes, and where.*
+
+**Cooldown** (*Resfriamento*) gives the cooldown time of a shutdown: the time from the well shut in until hydrates can
+form in the production line. It works with the profiles of a transient run and with the hydrate curve of the library
+chosen beside the map (the same one of pT profiles and of the subcooling).
+
+- It starts when the last valve of the line, the surface choke (`chokeSup`), is **fully closed**. When the choke never
+  closes, the valve before it is used (`valvula`, `master1`). **Start** lists the closings found, and *Another
+  instant…* takes one typed.
+- It ends when the first section **that counts** is inside the envelope. A section counts when its liquid holdup is at least
+  **Least holdup** (*Holdup mínimo*, 0.1 at first), and also when it is dry with liquid downstream, a pocket of gas
+  closed in. A dry section with only gas ahead of it, such as a drained riser, does not count. The two conditions are
+  looked at together, at each instant. The time with the wet sections only is given too when it is another.
+- **Margin** (*Margem*) keeps a distance from the envelope: with 3 °C, a section is taken as inside while it is still
+  3 °C hotter than it.
+- The map has the length across and the time up. Its colours tell the sections in and out of the envelope, with and
+  without liquid; the pointer reads the conditions of each point.
+- **Add profiles** (*Adicionar perfis*) opens the model and asks it for a profile every half an hour, or less, from the
+  shut-in on, with pressure, temperature, holdup and BSW, beside those it already asks for. It is one step to undo; run
+  the model again to use them. Between two profiles the line is taken to change in a straight line, and the view says
+  so when those around the answer are more than an hour apart.
+
+What to keep in mind: the engine keeps the first section of the line at the temperature of its inlet, so that one never
+cools; and hydrates need water, so the view says when the liquid has none (zero BSW). In a network, each branch is seen
+on its own: a branch whose valves are all in the others takes a typed instant. Rules in `core/cooldown.py`.
+
 **Parametric analysis** shows the cases of a parametric-analysis run and is where such a case opens. A VFP run
 (`tipoAP` 1, any `vfp` format) is read from `tabelaGenericaAP.dat` (the swept parameters and the bottomhole
 pressure of every case, kgf/cm² absolute) and, when the IMEX or Eclipse temperature table beside it
@@ -580,6 +608,24 @@ their own. The same commands are in the chart's right-click menu,
 with save image, CSV export, grid, legend, crosshair, log scale and axis units. Every CSV file, of charts and of
 tables, has `;` between cells and points as decimals, as the engine's files, in UTF-8 with the mark that Excel needs
 for accents.
+
+**Look of the charts** (*Preferences › Charts*, *Preferências › Gráficos*). The palette of the curves, their width and the
+grid, for every chart at once, with an example beside:
+
+| | |
+|---|---|
+| **Marlim 3** | The default: six colours that stay apart for people with a colour-vision deficiency |
+| **Petrobras** | The colours of the company: greens, yellows, blues and neutrals |
+| **Vivid** (*Viva*) | Strong colours, for slides |
+| **Muted** (*Suave*) | Soft colours, for reports |
+| **Greyscale** (*Tons de cinza*) | For printing without colour: three shades, then the dashes tell the curves apart |
+| **Custom** (*Personalizada*) | Six colours of your own, starting from the palette in use; the ones hard to see on the background are named |
+
+Each palette has a set for the light and another for the dark theme. Where a colour would be hard to see on the
+background, such as the yellow of Petrobras on white, the set has it darker or lighter. Past the last colour the
+curves change dash and marker. The flow patterns, the 3D view and the cooldown map keep their colours, which have a meaning.
+
+![Look of the charts in Preferences](docs/screenshots/light-preferences-charts.png)
 
 Right-click an axis to show it in another unit of the same quantity (length, pressure, temperature, time,
 flows, density, viscosity, gradients, power); only tick labels change. Without a unit chosen there, an
