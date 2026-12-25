@@ -8,7 +8,7 @@ from marlim3_ui.core.settings import Engine
 w.setWindowFlag(Qt.FramelessWindowHint, True)
 w.setGeometry(0, 0, 1707, 875)  # 2560 x 1312 at a scale of 1.5
 w.show()
-w.svc.apply_settings(replace(w.svc.settings, engines=[Engine("marlim3", "Marlim3", os.environ["DEMO_ENGINE"], default=True)]))
+w.svc.apply_settings(replace(w.svc.settings, language="en", engines=[Engine("marlim3", "Marlim3", os.environ["DEMO_ENGINE"], default=True)]))
 
 
 def load():

@@ -1,4 +1,5 @@
-"""film.py five|one : the takes of DEMO_WORK/cut, the voice and the music -> marlim3-ui-<film>.mp4, with subtitles to turn on."""
+"""film.py long|short : the takes of DEMO_WORK/cut, the voice and the music -> marlim3-ui-demo-<length>.mp4, with subtitles to
+turn on and, in the long film, chapters."""
 import json
 import os
 import re
@@ -17,8 +18,8 @@ import script
 from compose import ACCENT, BACK, BAR, FPS, MUTED, OH, OW, TEXT, bar, font
 
 WORK, RATE, CROSS = Path(os.environ["DEMO_WORK"]), music.RATE, .4
-HOLD = .8  # s that the last picture of each scene of the long film stays
-LEAD, TAIL = .2, 1.4  # s before and after each line of the short film: these set its length
+HOLD = 1.16  # s that the last picture of each scene of the long film stays
+LEAD, TAIL = .2, 1.07  # s before and after each line of the short film: these set its length
 LINES = json.loads((WORK / "voice/lines.json").read_text())
 ICON = Path(os.environ["DEMO_REPO"]) / "tools/marlim3_ui/resources/app-icon.png"
 UNDER, ALONE = .13, .30  # how loud the music is with the voice, and without it
@@ -64,10 +65,10 @@ def events(scene):
     return [{**e, "t": e["t"] - begin} for e in log]
 
 
-def five():
+def long():
     """(file, [(line, seconds after its start)]) of each scene."""
     out = []
-    for scene in script.FIVE:
+    for scene, _chapter in script.LONG:
         if scene in CARDS:
             out.append((still(scene, LINES[scene]["seconds"] + (1.4 if scene == "title" else 3.0), WORK / f"cut/{scene}.mp4"), [(scene, .7)]))
         elif scene == "wait":
@@ -77,11 +78,11 @@ def five():
     return out
 
 
-def one():
-    """The short film: the pieces of each line of script.ONE, as fast as the line asks."""
+def short():
+    """The short film: the pieces of each line of script.SHORT, as fast as the line asks."""
     out = []
-    for i, (line, title, sub, clips) in enumerate(script.ONE):
-        first, last = i == 0, i == len(script.ONE) - 1
+    for i, (line, title, sub, clips) in enumerate(script.SHORT):
+        first, last = i == 0, i == len(script.SHORT) - 1
         lead = .5 if first else LEAD
         seconds = LINES[line]["seconds"] + lead + (2.4 if last else TAIL)
         to = WORK / f"cut/{line}.mp4"
@@ -93,6 +94,7 @@ def one():
         inputs, graph = [], ""
         for k, (scene, name, after, length) in enumerate(clips):
             at = after + (0 if scene == "quick" else next(e["t"] for e in events(scene) if e["kind"] == "mark" and e["name"] == name))
+            assert at + length <= lasts(WORK / f"cut/{scene}.mp4") + .05, f"{line}: {scene} ends before the piece does"
             inputs += ["-ss", f"{at:.3f}", "-t", f"{length:.3f}", "-i", WORK / f"cut/{scene}.mp4"]
             graph += f"[{k}:v]setpts=(PTS-STARTPTS)/{speed:.5f},fps={FPS},crop={OW}:{OH}:0:0[c{k}];"
         n = len(clips)
@@ -125,6 +127,15 @@ def subtitles(said, to):
     to.write_text("\n".join(out), encoding="utf-8")
 
 
+def chapters(starts, end, to):
+    """The chapters of the long film, for the player: (start, name) of each."""
+    named = [(t, name) for t, name in starts if name]
+    text = [";FFMETADATA1", "title=Marlim 3 UI"]
+    for (t, name), (then, _next) in zip(named, [*named[1:], (end, "")]):
+        text += ["[CHAPTER]", "TIMEBASE=1/1000", f"START={int(t * 1000)}", f"END={int(then * 1000)}", f"title={name}"]
+    to.write_text("\n".join(text) + "\n", encoding="utf-8")
+
+
 def sound(said, seconds, to):
     """The voice over the music, which steps back while somebody speaks."""
     size = int(seconds * RATE)
@@ -149,9 +160,9 @@ def sound(said, seconds, to):
 
 
 def main(which):
-    pieces = {"five": five, "one": one}[which]()
-    said, graph, end, before = [], "", 0.0, "[p0]"
-    hold = HOLD if which == "five" else 0
+    pieces = {"long": long, "short": short}[which]()
+    said, starts, graph, end, before = [], [], "", 0.0, "[p0]"
+    hold = HOLD if which == "long" else 0
     for i, (file, lines) in enumerate(pieces):
         start = end - CROSS if i else 0.0
         graph += f"[{i}:v]tpad=stop_mode=clone:stop_duration={hold}[p{i}];"
@@ -159,18 +170,22 @@ def main(which):
             graph += f"{before}[p{i}]xfade=transition=fade:duration={CROSS}:offset={start:.3f}[x{i}];"
             before = f"[x{i}]"
         said += [(start + at, line) for line, at in lines]
+        starts.append((start, script.LONG[i][1] if which == "long" else ""))
         print(f"{start:7.2f} {Path(file).stem}")
         end = start + lasts(file) + hold
     for (at, line), (then, _next) in zip(said, said[1:]):
         assert at + LINES[line]["seconds"] <= then + .02, f"{line} runs over the next line"
     subtitles(said, WORK / f"{which}.srt")
+    chapters(starts, end, WORK / f"{which}.txt")
     sound(said, end, WORK / f"{which}.wav")
     graph += f"{before}fade=t=in:d=0.4,fade=t=out:st={end - .7:.3f}:d=0.7,format=yuv420p[v]"
-    to = WORK / f"marlim3-ui-demo-{'5min' if which == 'five' else '1min'}.mp4"
-    ff(*sum((["-i", file] for file, _l in pieces), []), "-i", WORK / f"{which}.wav", "-i", WORK / f"{which}.srt", "-filter_complex", graph,
-       "-map", "[v]", "-map", f"{len(pieces)}:a", "-map", f"{len(pieces) + 1}:s", "-c:v", "libx264", "-preset", "medium", "-crf", 20,
+    to = WORK / f"marlim3-ui-demo-{script.NAMES[which]}.mp4"
+    ff(*sum((["-i", file] for file, _l in pieces), []), "-i", WORK / f"{which}.wav", "-i", WORK / f"{which}.srt",
+       "-i", WORK / f"{which}.txt", "-filter_complex", graph,
+       "-map", "[v]", "-map", f"{len(pieces)}:a", "-map", f"{len(pieces) + 1}:s", "-map_metadata", len(pieces) + 2, "-map_chapters", len(pieces) + 2,
+       "-c:v", "libx264", "-preset", "medium", "-crf", 20,
        "-c:a", "aac", "-b:a", "192k", "-c:s", "mov_text", "-metadata:s:s:0", "language=eng", "-disposition:s:0", 0,
-       "-movflags", "+faststart", "-metadata", "title=Marlim 3 UI", to)
+       "-movflags", "+faststart", to)
     print(f"{to}  {end:.1f} s  {to.stat().st_size / 1e6:.1f} MB")
 
 

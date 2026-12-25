@@ -16,7 +16,7 @@ log, pos, voice = [], [1280, 1200], {"until": 0.0}
 
 def event(kind, **data): log.append(dict(t=time.time(), kind=kind, **data))
 def cap(text, sub=""): event("cap", text=text, sub=sub)  # the words under the picture
-def mark(name): event("mark", name=name)  # a moment that script.ONE can cut from
+def mark(name): event("mark", name=name)  # a moment that script.SHORT can cut from
 def zoom(rect=None): event("zoom", rect=[float(x) for x in rect] if rect else None)  # None: the whole window
 
 
@@ -119,7 +119,7 @@ def wheel(p, notches, gap=.09):
     for _ in range(abs(notches)): press(1, 5 if notches > 0 else 4); press(0, 5 if notches > 0 else 4); yield from wait(gap)
 
 
-NAMES = {" ": "space", ".": "period", "-": "minus", ",": "comma", ":": "colon", "/": "slash", "+": "plus", "*": "asterisk"}
+NAMES = {" ": "space", ".": "period", "-": "minus", ",": "comma", ":": "colon", "/": "slash", "+": "plus", "*": "asterisk", "%": "percent"}
 
 
 def key(name, mods=()):
@@ -131,7 +131,7 @@ def key(name, mods=()):
 
 def typ(text, gap=.07):
     for ch in text:
-        shift = ("Shift_L",) if ch.isupper() or ch in ":+*" else ()
+        shift = ("Shift_L",) if ch.isupper() or ch in ":+*%" else ()
         yield from key(NAMES.get(ch, ch.lower() if ch.isalpha() else ch), shift); yield from wait(gap)
 
 
