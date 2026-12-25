@@ -265,11 +265,15 @@ class ConversionError(ValueError):
 # ---------------------------------------------------------------------------
 
 def _decode_dat(data):
-    """Marlim 3 writes UTF-8 on Linux and Windows-1252 on Windows (accents in paths and labels)."""
-    try:
-        return data.decode('utf-8-sig')
-    except UnicodeDecodeError:
-        return data.decode('cp1252', errors='replace')
+    """Text of an output file, line by line: on Windows one file can mix encodings, because the engine
+    writes the input path in Windows-1252 and copies the labels from the UTF-8 .mr3."""
+    lines = []
+    for line in data.removeprefix(b'\xef\xbb\xbf').split(b'\n'):
+        try:
+            lines.append(line.decode('utf-8'))
+        except UnicodeDecodeError:
+            lines.append(line.decode('cp1252', errors='replace'))
+    return '\n'.join(lines)
 
 
 def _read_dat_lines(file_path, min_lines):
