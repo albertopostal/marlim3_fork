@@ -89,3 +89,15 @@ SCENE: dict[str, SceneColors] = {
 def scene_colors(theme: str) -> SceneColors:
     """The colours around the pipe in ``theme`` (dark for an unknown name)."""
     return SCENE.get(theme, SCENE[DARK])
+
+
+#: the map of a shutdown, by the states of ``core.cooldown``: out of the hydrate envelope with no liquid and with
+#: liquid, then in it with nothing but gas ahead, with liquid ahead and with liquid
+COOLDOWN: dict[str, tuple[str, ...]] = {
+    DARK: ("#262b34", "#2f62ad", "#aab2c0", "#f2c14e", "#f2665c"),
+    LIGHT: ("#eef0f3", "#5b96e6", "#4d5463", "#e0a21a", "#cf222e"),
+}
+
+
+def cooldown_colors(theme: str) -> tuple[str, ...]:
+    return COOLDOWN.get(theme, COOLDOWN[DARK])

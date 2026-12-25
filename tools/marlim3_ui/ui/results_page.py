@@ -277,7 +277,7 @@ def _default_variable(names: list[str]) -> list[str]:
 
 
 VIEW_KEYS = (("trends", "results.tab.trends"), ("profiles", "results.tab.profiles"), ("pt", "results.tab.pt"),
-             ("flow3d", "results.tab.flow3d"), ("summary", "results.tab.summary"),
+             ("flow3d", "results.tab.flow3d"), ("cooldown", "results.tab.cooldown"), ("summary", "results.tab.summary"),
              ("parametric", "results.tab.parametric"), ("parametric-profiles", "results.tab.parametricProfiles"))
 
 WITH_INSTANT = ("profiles", "pt", "flow3d")  # they show one instant, marked on the timeline
@@ -322,6 +322,10 @@ def _make_view(key: str, ws: ResultsWorkspace) -> QWidget:
         from .results_3d import FlowSceneView
 
         return FlowSceneView(ws)
+    if key == "cooldown":
+        from .results_cooldown import CooldownView
+
+        return CooldownView(ws)
     from .results_parametric import ParametricView  # they build on _ChartTab, below
     from .results_parametric_profiles import ParametricProfilesView
     from .results_pt import PTProfilesView
@@ -344,6 +348,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
     profiles = _View()  # Perfis
     pt = _View()  # Perfis pT
     flow3d = _View()  # 3D
+    cooldown = _View()  # Resfriamento
     summary = _View()  # Resumo permanente
     parametric = _View()  # Análise paramétrica
     parametric_profiles = _View()  # Perfis paramétricos
@@ -475,7 +480,7 @@ class ResultsWorkspace(Retranslatable, Themed, QWidget):
         if self.link is not None:
             self.link.start()
 
-    # ---- the views (Tendências · Perfis · Perfis pT · 3D · Resumo · Análise paramétrica · Perfis paramétricos)
+    # ---- the views (Tendências · Perfis · Perfis pT · 3D · Resfriamento · Resumo · Análise paramétrica…)
 
     def show_view(self, key: str) -> None:
         if key in dict(VIEW_KEYS) and self.current_view() != key:

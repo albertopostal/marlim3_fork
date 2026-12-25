@@ -221,7 +221,7 @@ def _opened(opening: float | None) -> State:
     return State(word, opening)
 
 
-def _valve(raw: dict[str, Any], time: float, times: str = "tempo") -> State:
+def valve_state(raw: dict[str, Any], time: float, times: str = "tempo") -> State:
     opening = scheduled(raw, "abertura", time, times)
     stem = raw.get("x1")
     if opening is not None and raw.get("curvaCV") == 1 and isinstance(stem, list):  # the stem's travel, maybe in %
@@ -254,9 +254,9 @@ def state(fitting: Fitting, flow: fs.Flow, gas: Gas | None = None) -> State:
     if fitting.kind == GAS_LIFT:
         return _gas_lift(fitting, flow, gas)
     if fitting.kind == VALVE:
-        return _valve(raw, time)
+        return valve_state(raw, time)
     if fitting.kind == INFLOW:  # its control valve, when it has one
-        return _valve(raw, time, "tempoICV") if raw.get("ICV") is True else State()
+        return valve_state(raw, time, "tempoICV") if raw.get("ICV") is True else State()
     if fitting.key == "gasInj" and raw.get("tipoCC") == 0:
         return State(value=scheduled(raw, "pressaoInjecao", time), unit="kgf/cm2")
     key, unit = _SCHEDULES.get(fitting.key, ("", ""))

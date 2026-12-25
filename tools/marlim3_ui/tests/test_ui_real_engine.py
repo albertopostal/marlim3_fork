@@ -15,6 +15,7 @@ import shutil
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from marlim3_ui.core import dat, jobs, restart, results, templates
@@ -161,3 +162,38 @@ def test_a_run_that_goes_on_from_a_state_is_the_one_that_never_stopped(tmp_path)
 
     for a, b in zip(ends(job.output), ends(going_on.output), strict=True):
         assert b == pytest.approx(a, rel=2e-3, abs=1e-6)
+
+
+def test_a_shutdown_cools_down(tmp_path):
+    """The choke closes in the model the interface makes, with the profiles it asks for."""
+    from marlim3_ui.core import cooldown, templates
+    from marlim3_ui.core import results_service as rs
+
+    model = templates.line({"liquidRate": 1800, "bsw": 0.3, "gor": 120, "flowlineLength": 3000, "outletPressure": 20})
+    start, end = 1260.0, 5400.0
+    model["configuracaoInicial"]["transiente"] = True
+    model["tempo"] = {"tempoFinal": end, "tempos": [0, 1140, 2400], "dtmax": [10, 1, 15]}
+    source = model["fonteLiquido"][0]
+    rate, hot = source["vazaoLiquido"][0], source["temperatura"][0]
+    source.update(tempo=[0, 1200, start, end], temperatura=[hot] * 4, beta=[0] * 4, vazaoLiquido=[rate, rate, 0, 0])
+    model["chokeSup"] = {"coeficienteDescarga": 0.84, "modelo": 0, "curvaCV": 0, "tempo": [0, 1200, start, end],
+                         "abertura": [1, 1, 0, 0]}
+    (closing,) = cooldown.closings(model)
+    assert (closing.key, closing.start, closing.end) == ("chokeSup", start, None)
+    for pointer, value in cooldown.profile_changes(model, closing.start):
+        *_, parent, key = pointer.split("/")
+        (model[parent] if parent else model)[key] = value
+    job = _run(templates.write_new(tmp_path / "case.mr3", model), tmp_path / "storage")
+    assert job.state == "completed", job.error
+    found = rs.ResultSet()
+    (case,), store = found.add_folder(Path(job.output)), rs.ProfileStore()
+    profiles = store.profiles(case, "production")
+    h = cooldown.history(profiles.times, lambda t: store.get(case, profiles.where[t], t))
+    assert not h.dry_oil and not h.left_out and np.sum(h.times > start) >= cooldown.AT_LEAST - 1
+    at = np.searchsorted(h.times, start)
+    section = len(h.length) // 2  # in the middle of the flowline: full of liquid, and it cools
+    assert h.temperature[-1, section] < h.temperature[at, section] - 1
+    warm = float(h.temperature[-1, section]) + 0.5
+    envelope = [(0.0, 0.0), (warm, 0.1), (warm + 1e-4, 500.0)]  # the same temperature at every pressure of the line
+    c = cooldown.work_out(h, envelope, closing.start)
+    assert c.first is not None and 0 <= c.first.after < c.until
