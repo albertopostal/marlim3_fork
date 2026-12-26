@@ -26,8 +26,9 @@ for key, text in script.VOICE.items():
         sound = sound[max(0, loud[0] - rate // 50):loud[-1] + rate // 8]
         sf.write(OUT / f"{key}.wav", sound, rate)
         new[key] = {"mark": mark, "seconds": round(len(sound) / rate, 3), "text": text}
+        index.write_text(json.dumps({**old, **new}, indent=1))  # stopped half way, it goes on from here
     else:
         new[key] = {**old[key], "text": text}
 index.write_text(json.dumps(new, indent=1))
-for name, chosen in (("five", [k for k in new if not k.startswith("s-")]), ("one", [k for k in new if k.startswith("s-")])):
+for name, chosen in (("long", [k for k in new if not k.startswith("s-")]), ("short", [k for k in new if k.startswith("s-")])):
     print(name, f"{sum(new[k]['seconds'] for k in chosen):.1f} s of voice,", sum(len(new[k]["text"].split()) for k in chosen), "words")

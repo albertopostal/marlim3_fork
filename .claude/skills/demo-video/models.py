@@ -20,7 +20,7 @@ data = json.loads(vfp.read_text(encoding="utf-8"))
 data["FonteLiquido"][0]["vazLiq"] = data["FonteLiquido"][0]["vazLiq"][:1]
 vfp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
-# the subsea well: English labels, and a profile every 100 s while the pig travels
+# the subsea well: English labels, a profile every 500 s while it is shut in, and every 100 s while the pig travels
 source = DEMOS / "extended-shutdown-combined-ESP-CGL-PIG-complete"
 subsea = MODELS / "subsea"
 subsea.mkdir(parents=True)
@@ -31,16 +31,12 @@ for trend, label in zip(model["productionTrend"], ("Bottomhole", "Tubing", "Flow
     trend["label"] = label
 for trend, label in zip(model["serviceTrend"], ("Annulus, bottom", "Gas injection")):
     trend["label"] = label
-times = sorted(set(model["productionProfile"]["time"]) | set(range(21000, 24001, 100)) | {7100, 7200, 7500, 13000, 16000, 18000})
+times = sorted(set(model["productionProfile"]["time"]) | set(range(21000, 24001, 100)) | set(range(7000, 26501, 500)) | {7100, 7200})
 model["productionProfile"]["time"] = times
 model["serviceProfile"]["time"] = [float(t) for t in times]
+for output in ("gasInSituDensity", "liquidInSituDensity", "ug", "ul", "hydrostaticPressureGradient", "frictionPressureGradient"):
+    model["productionProfile"][output] = True  # for the calculated variables
 (subsea / "subsea-shutdown.mr3").write_text(json.dumps(model, indent=2, ensure_ascii=False), encoding="utf-8")
-# one well at three separator pressures: a quick batch, and cases to compare
-batch = MODELS / "batch"
-shutil.rmtree(batch, ignore_errors=True)
-batch.mkdir()
-model = json.loads((DEMOS / "simplifiedProduction" / "simplifiedProduction.mr3").read_text(encoding="utf-8"))
-for pressure in (10, 20, 30):
-    model["separator"]["pressure"] = [pressure]
-    (batch / f"separator-{pressure}.mr3").write_text(json.dumps(model, indent=2, ensure_ascii=False), encoding="utf-8")
+shutil.rmtree(MODELS / "wells", ignore_errors=True)
+(MODELS / "wells").mkdir()  # the models that the films create
 print("models in", MODELS)

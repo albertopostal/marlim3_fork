@@ -104,7 +104,7 @@ def compose(name, seconds=None, words=("", ""), to=None):
 
 if __name__ == "__main__":
     if sys.argv[1] in ("wait", "quick"):  # the engine at work: for the long film, and for the short one
-        compose("wait", float(sys.argv[2]) if len(sys.argv) > 2 else {"wait": 10.0, "quick": 3.7}[sys.argv[1]],
+        compose("wait", float(sys.argv[2]) if len(sys.argv) > 2 else {"wait": 10.0, "quick": 4.3}[sys.argv[1]],
                 ("Live results", "Trends grow while the engine is still running"), sys.argv[1])
     else:
         compose(sys.argv[1], float(sys.argv[2]) if len(sys.argv) > 2 else None)
