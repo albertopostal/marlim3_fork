@@ -75,7 +75,7 @@ def _alive(obj: QObject) -> bool:
 
 def _roots() -> list[QWidget]:
     """Windows without a parent: a dialog with one hears from its parent, so it is told once."""
-    return [w for w in QApplication.topLevelWidgets() if w.parentWidget() is None and _alive(w)]
+    return [w for w in QApplication.topLevelWidgets() if _alive(w) and w.parentWidget() is None]
 
 
 def _qt_translator() -> QTranslator:
@@ -117,30 +117,31 @@ def broadcast_language() -> None:
         if _alive(widget) and (texts := widget.property(_SAID)):
             say(widget, **texts)
     for top in _roots():
-        QCoreApplication.sendEvent(top, QEvent(QEvent.Type.LanguageChange))
+        if _alive(top):  # still: a window can go while another is told
+            QCoreApplication.sendEvent(top, QEvent(QEvent.Type.LanguageChange))
 
 
-def _send_theme(widget: QWidget) -> None:
-    QCoreApplication.sendEvent(widget, QEvent(THEME_CHANGE))
+def _tell(widget: QWidget, change: QEvent.Type) -> None:
+    """Send ``change`` to ``widget``, then to what is in it.
+
+    Any of them can go while another is told: its owner lets go of it, or Python collects a window without a
+    parent. So each one is looked at just before its turn, not when the list is made."""
+    if not _alive(widget):
+        return
+    QCoreApplication.sendEvent(widget, QEvent(change))
+    if not _alive(widget):
+        return
     for child in widget.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
-        if _alive(child):
-            _send_theme(child)
+        _tell(child, change)
 
 
 def broadcast_theme() -> None:
     """Tell every widget that the theme changed (``Themed.apply_theme``), parents first."""
     for top in _roots():
-        _send_theme(top)
-
-
-def _send_units(widget: QWidget) -> None:
-    QCoreApplication.sendEvent(widget, QEvent(UNITS_CHANGE))
-    for child in widget.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
-        if _alive(child):
-            _send_units(child)
+        _tell(top, THEME_CHANGE)
 
 
 def broadcast_units() -> None:
     """Tell every widget that the units shown changed (``UnitAware.apply_units``), parents first."""
     for top in _roots():
-        _send_units(top)
+        _tell(top, UNITS_CHANGE)
