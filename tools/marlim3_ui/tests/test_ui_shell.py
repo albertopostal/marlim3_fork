@@ -974,6 +974,33 @@ def test_table_menu_cell_row_default_help_and_text(window, models):
     assert tab.current_view() == "text"
 
 
+@pytest.mark.parametrize("line_end", ["\n", "\r\n"])
+def test_resting_on_a_key_of_the_text_describes_that_key(window, tmp_path, monkeypatch, line_end):
+    """The request for a tooltip comes in the editor's coordinates, with the column of the line numbers in them:
+    the help was of what is that far to the right. The menu took the place in the editor for the one in the file."""
+    from PySide6.QtGui import QHelpEvent
+    from marlim3_ui.ui.edit import text_view
+
+    f = tmp_path / "m.mr3"
+    keys = ("rugosidade", "id", "diametroInterno")
+    rows = [f'      "{key}": 0,' for key in keys]
+    lines = ["{", '  "secaoTransversal": [', "    {", *rows, '      "anular": false', "    }", "  ]", "}"]
+    f.write_bytes(line_end.join(lines).encode("utf-8"))
+    tab = window.open_path(f)
+    tab.show_view("text")
+    QApplication.processEvents()
+    edit, asked = tab.text.edit, []
+    assert edit.viewport().mapTo(edit, QPoint(0, 0)).x() > 0  # the line numbers
+    monkeypatch.setattr(text_view, "help_tooltip", lambda _help, pointer: asked.append(pointer) or pointer)
+    for key in keys:
+        cursor = edit.textCursor()
+        cursor.setPosition(edit.toPlainText().index(f'"{key}"') + 2)
+        pos = edit.cursorRect(cursor).center()
+        QApplication.sendEvent(edit.viewport(), QHelpEvent(QEvent.Type.ToolTip, pos, edit.viewport().mapToGlobal(pos)))
+        assert asked[-1:] == [f"/secaoTransversal/0/{key}"]
+        assert tab.text.pointer_at(pos) == asked[-1]
+
+
 def test_text_menu_formats_and_reveals(window, tmp_path):
     f = tmp_path / "m.mr3"
     f.write_text('{"sistema": "MULTIFASICO", "a": [1, 2]}')

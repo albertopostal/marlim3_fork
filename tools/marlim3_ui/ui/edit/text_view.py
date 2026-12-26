@@ -76,7 +76,7 @@ class _Editor(CodeEditor):
 
     def event(self, e):
         if e.type() == e.Type.ToolTip:
-            self.view.hover(e.pos(), e.globalPos())
+            self.view.hover(self.viewport().mapFrom(self, e.pos()), e.globalPos())  # without the line numbers
             return True
         return super().event(e)
 
@@ -160,7 +160,8 @@ class TextView(Retranslatable, Themed, QWidget):
         doc = self.controller.doc
         if doc is None or not doc.parsed.ok or self.has_pending:
             return None
-        node = node_at(doc.parsed.root, self._offset_at(pos))
+        where = self._map(doc)[1]
+        node = node_at(doc.parsed.root, where[min(self._offset_at(pos), len(where) - 1)])  # the file's offset
         return node.pointer if node is not None else None
 
     def _offset_at(self, pos) -> int:
@@ -334,17 +335,11 @@ class TextView(Retranslatable, Themed, QWidget):
     # ---- hover help and navigation
 
     def hover(self, pos, global_pos) -> None:
-        doc = self.controller.doc
-        if doc is None or self._pending or not doc.parsed.ok:
+        pointer = self.pointer_at(pos)
+        if not pointer:  # none, or the whole model
             QToolTip.hideText()
             return
-        shown, where = self._map(doc)
-        offset = self._offset_at(pos)
-        node = node_at(doc.parsed.root, where[min(offset, len(where) - 1)])  # the file's offset
-        if node is None or node.pointer == "":
-            QToolTip.hideText()
-            return
-        QToolTip.showText(global_pos, help_tooltip(self.controller.help_for(node.pointer), node.pointer), self.edit)
+        QToolTip.showText(global_pos, help_tooltip(self.controller.help_for(pointer), pointer), self.edit)
 
     def reveal(self, pointer: str) -> None:
         """Move the cursor to the node at ``pointer`` (its key when it is an object member)."""
