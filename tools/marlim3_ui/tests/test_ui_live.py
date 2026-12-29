@@ -59,6 +59,29 @@ def test_every_widget_hears_once_parents_first(qtbot):
     assert [n for k, n in log if k == "theme"] == ["top", "child", "grandchild"]
 
 
+@pytest.mark.parametrize("change", ["language", "theme", "units"])
+def test_a_window_that_goes_while_another_is_told_does_not_stop_the_change(qtbot, change):
+    """Python deletes a window without a parent when it collects it, which can be at that moment: now and then a
+    change failed with "Internal C++ object already deleted"."""
+    import shiboken6
+
+    from marlim3_ui.ui import live
+
+    told = []
+
+    class Window(Retranslatable, Themed, UnitAware, QWidget):
+        def retranslate(self):
+            told.append(self)
+            shiboken6.delete(windows[1 - windows.index(self)])  # Qt gives the windows in any order
+
+        apply_theme = apply_units = retranslate
+
+    windows = [Window(), Window()]
+    getattr(live, f"broadcast_{change}")()
+    assert len(told) == 1
+    qtbot.addWidget(told[0])
+
+
 def _widget_classes():
     for info in pkgutil.walk_packages([str(PACKAGE)], "marlim3_ui."):
         if ".devtools" in info.name or info.name.endswith("__main__"):
