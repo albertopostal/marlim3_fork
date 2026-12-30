@@ -61,9 +61,8 @@ imported here:
 @.github/instructions/python.instructions.md
 @.github/instructions/tests.instructions.md
 
-- The last three are, in this order, for the engine (`src/`, CMake), for the Python code in `tools/marlim3`,
-  `tools/gui`, `tools/regression_tool` and `tools/marlim3_desktop`, and for the tests and demos
-  (`tools/tests`, `demos`).
+- The last three are, in this order, for the engine (`src/`, CMake), for the Python code in `tools/marlim3` and
+  `tools/regression_tool`, and for the tests and demos (`tools/tests`, `demos`).
 - The skills they mention are files to read, not entries of the Skill tool:
   `.github/skills/development/SKILL.md` and `.github/skills/model-handling/SKILL.md`. The `marlim3` agent is
   Copilot's: for a complete simulation, follow the model-handling skill yourself.
@@ -81,13 +80,20 @@ needs, in whatever folder they are.
 
 - The interface isn't on `main` until upstream merges its pull request: start the working
   branch from `desktop-ui-pyside6`, which has no `CLAUDE.md`: these instructions still hold there.
+- That pull request also removes the Streamlit interface (`tools/gui`, `tools/marlim3_desktop`), which `main` has
+  until then. Don't develop it, nor bring it back into the pull request.
 - Keep the files touched outside `tools/marlim3_ui` to a minimum, and tell the owner when a change adds one to
   this list. They go to the pull request branch together with the folder:
-  - `.github/workflows/ui.yml` and `.github/workflows/ui-installer.yml`;
-  - `.github/workflows/build-test-release.yml`, only its `paths-ignore` for the interface;
+  - `.github/workflows/ui.yml`, `.github/workflows/ui-installer.yml` and `.github/workflows/ui-build.yml` (the
+    Windows and Linux builds, which the engine's releases use too);
+  - `.github/workflows/build-test-release.yml`, only its `paths-ignore` for the interface, and the `desktop` job
+    and release files that carry it;
+  - `mkdocs.yml` and `mkdocs_ui_screenshots.py`, which put the interface's README and its pictures in the
+    documentation site, and the pages that name the interface (`README.md`, `CONTRIBUTING.md`, `docs/`);
   - `tools/marlim3/_conversores/_conversor_marlim3_tplppl.py` and `tools/tests/test_conversor_tplppl.py`.
-- The interface is its own uv project (`tools/marlim3_ui/pyproject.toml`, released with `ui-v*` tags): the root
-  `pyproject.toml`, `uv.lock` and `.gitignore` stay identical to upstream.
+- The interface is its own uv project (`tools/marlim3_ui/pyproject.toml`, released with `ui-v*` tags). Its
+  dependencies never go in the root `pyproject.toml` and `uv.lock`: the pull request changes those, and
+  `.gitignore`, only to take the Streamlit interface out.
 - `resources.py` is the only module that names paths in the engine tree.
 - Every i18n key goes in both `resources/i18n/pt-BR.json` and `en.json`.
 - Update `tools/marlim3_ui/README.md` together with a change to something it describes.
