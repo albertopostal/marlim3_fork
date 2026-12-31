@@ -5,8 +5,32 @@ from pathlib import Path
 from PySide6.QtWidgets import (
     QCheckBox, QLineEdit, QListWidget, QMessageBox, QScrollArea, QSlider, QTableView, QTableWidget, QWidget)
 
-SUBSEA = MODELS + "subsea/subsea-shutdown.mr3"
-CURVE = "Hydrate curve - illustrative"
+# The names that the scenes look for or type, in the language of the film; the texts of the interface come from its own files.
+WORDS = {
+    "en": dict(
+        summary=None,
+        subsea="subsea/subsea-shutdown.mr3", simple="simplifiedProduction/simplifiedProduction.mr3", vfp="VFP-parallel/VFP-parallel.mr3",
+        pumps="MultiESP/MultiESP.mr3", wells="wells", well="well-1", network="network",
+        sea="Sea in summer - illustrative", curve="Hydrate curve - illustrative",
+        fluid="/productionFluid/0", pipes="/productionPipe", section="cross", flowline="Flowline", outside="ambienttemp", current="ambientvel", key="roughness",
+        table="Time (h)\tBottomhole pressure (bar)\tBottomhole temperature (\u00b0C)",
+        pattern=("pattern", "Phase pattern"), subcooling=("hydr", "Hydrate"), erosional=("eros", "Erosional"), wax=("wat", "WAT"),
+        flux="Liquid mass flux", density="Liquid density", speed="Liquid superficial velocity",
+        separator="separator pressure", folder="separator", light="light", other="portug"),
+    "pt": dict(
+        summary=[91, 0, 1734, 842],  # the first rows: the engine garbles the accents of the two after them
+        subsea="submarino/parada-submarina.mr3", simple="producao-simplificada/producao-simplificada.mr3", vfp="VFP-paralela/VFP-paralela.mr3",
+        pumps="MultiBCS/MultiBCS.mr3", wells="pocos", well="poco-1", network="rede",
+        sea="Mar no ver\u00e3o - ilustrativo", curve="Curva de hidrato - ilustrativa",
+        fluid="/fluidosProducao/0", pipes="/dutosProducao", section="corte", flowline="Flowline", outside="tempexterna", current="velexterna", key="rugosidade",
+        table="Tempo (h)\tPress\u00e3o de fundo (bar)\tTemperatura de fundo (\u00b0C)",
+        pattern=("arranjo", "rranjo"), subcooling=("hidr", "idrato"), erosional=("eros", "erosional"), wax=("tcd", "TCD"),
+        flux="Fluxo m\u00e1ssico de l\u00edquido", density="Massa especifica do liquido", speed="Velocidade superficial do liquido",
+        separator="separador pressao", folder="separador", light="claro", other="english"),
+}[os.environ["DEMO_LANG"]]
+WORDS.update({k: MODELS + WORDS[k] for k in ("subsea", "simple", "vfp", "pumps", "wells")})
+SUBSEA, SIMPLE, VFP, WELLS, CURVE = (WORDS[k] for k in ("subsea", "simple", "vfp", "wells", "curve"))
+CASES = f"{Path(SIMPLE).parent}/{WORDS['folder']}"  # what the case generator writes
 
 
 def tab(): return w.current_tab()
@@ -32,7 +56,7 @@ def prepare_library():
     """Illustrative profiles: a temperature of the sea and a hydrate curve."""
     w.show_page("library")
     for kind, name, ys, vs in (
-            ("temperature", "Sea in summer - illustrative", [0, -50, -200, -500, -1000, -2000], [26, 24, 16, 8, 4.5, 4]),
+            ("temperature", WORDS["sea"], [0, -50, -200, -500, -1000, -2000], [26, 24, 16, 8, 4.5, 4]),
             ("hydrate", CURVE, [2, 6, 10, 14, 18, 21, 23], [14, 22, 36, 60, 110, 190, 300])):
         w.library.show_tab(kind); e = w.library.profiles[kind].editor
         e.new_btn.click(); e.name.setText(name); e.table.set_points(ys, vs); e.save_btn.click()
@@ -83,12 +107,12 @@ def tab_of(bar, i):
 # ---- a new well
 
 def sc_start():
-    for name in ("well-1.mr3", "well-1"):
-        p = Path(MODELS + "wells") / name; shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
+    for name in (WORDS["well"] + ".mr3", WORDS["well"]):
+        p = Path(WELLS) / name; shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
     warp(1100, 1000); yield from wait(.3); cap("Start page", "Recent models, ready-made demos and the engine, one click away"); yield from say("start")
     yield from move(pt(w.start.recent, .3, .3), 1.0); yield from wait(.8); yield from move(pt(w.start.engine_btn), 1.0); yield from said(-.2)
     cap("New model", "A well, a flowline and riser, or a gathering network, from a few numbers"); yield from say("new1")
-    yield from click(pt(w.start.new_btn), after=.2); d = yield from dialog(); d.folder.setText(MODELS + "wells"); mark("form"); zoom(rect(d, 60))
+    yield from click(pt(w.start.new_btn), after=.2); d = yield from dialog(); d.folder.setText(WELLS); mark("form"); zoom(rect(d, 60))
     for i in (1, 2, 0): yield from click(item(d.list, d.list.item(i)), after=1.2)
     cap("New model", "Type in the units you have: they are converted"); yield from say("new2")
     yield from fill(d.fields["staticPressure"].line, "300 bar"); yield from key("Tab"); yield from wait(.9)
@@ -113,7 +137,7 @@ def before_open():
 def sc_open():
     yield from wait(.3); cap("Model", "A subsea well with a pump, gas lift, a flowline, a riser and a long shutdown"); yield from say("open")
     r = w.start.recent; yield from wait(.4)
-    it = next(r.item(i) for i in range(r.count()) if "subsea" in str([r.item(i).data(k) for k in (*range(20), *range(256, 264))]))
+    it = next(r.item(i) for i in range(r.count()) if Path(SUBSEA).stem in str([r.item(i).data(k) for k in (*range(20), *range(256, 264))]))
     yield from click(item(r, it), 1.0, after=.2)
     if tab() is None or tab().path is None: yield from click(item(r, it), .2, after=.2, n=2)
     yield from wait(.4); frame_line(); mark("opened"); yield from said(.8)
@@ -125,7 +149,7 @@ def sc_flow():
     yield from click(accessory("/master1"), after=1.2); yield from click(accessory("/chokeSup"), after=1.2)
     zoom(union(rect(tab().tree), rect(tab().table), rect(tab().inspector))); yield from click(accessory("/pig"), after=1.2)
     cap("Editing", "Units beside names, help from the schema, and undo for every change"); yield from say("flow2")
-    tab().docs.select("/productionFluid/0"); yield from wait(.6)
+    tab().docs.select(WORDS["fluid"]); yield from wait(.6)
     yield from edit_row("api", "28"); yield from wait(1.2)
     yield from key("z", ("Control_L",)); yield from said(); zoom(None); yield from wait(.4)
     cap("Timeline", "Every change over simulated time, and the time the run has reached"); yield from say("time"); line = tab().timeline; timeline_tips(True)
@@ -136,7 +160,7 @@ def sc_flow():
 
 def sc_equip():
     from marlim3_ui.core.equipment_forms import KINDS
-    cap("Add equipment", "A form for each of fourteen kinds"); yield from say("equip1"); tab().docs.select("/productionPipe/1"); yield from wait(.5)
+    cap("Add equipment", "A form for each of fourteen kinds"); yield from say("equip1"); tab().docs.select(WORDS["pipes"] + "/1"); yield from wait(.5)
     yield from key("a", ("Control_L", "Shift_L")); d = yield from dialog(); zoom(rect(d, 60)); row = {k.key: i for i, k in enumerate(KINDS)}
     for name in ("ipr", "fonteGasLift", "valvula"): yield from click(item(d.list, d.list.item(row[name])), after=.55)
     yield from said(-.1); cap("Add equipment", "Position, values over time and, for a pump, its curve"); yield from say("equip2", .2)
@@ -164,7 +188,9 @@ def sc_views():
 
 
 def only_subsea():
-    """For a scene taken again later: the model of the story, and no other tab."""
+    """For a scene taken again later: the model of the story as it is saved, and no other tab."""
+    for t in w.documents.all_tabs():
+        while t.is_dirty_now() and t is tab() and w.commands.action("edit.undo").isEnabled(): w.commands.action("edit.undo").trigger()
     if any(str(t.path) != SUBSEA for t in w.documents.all_tabs()):
         while w.documents.all_tabs(): w.commands.action("tab.closeCurrent").trigger()
     w.open_path(SUBSEA)
@@ -185,26 +211,71 @@ def sc_walls():
     yield from move(pt(tab(), .12, .5), 1.2); yield from wait(1.6); yield from move(cell(t, row, 7), 1.3); yield from said(.8)
 
 
-def before_output(): only_subsea(); tab().show_view("output")
+def nested(on):
+    """The conditions of each duct as columns of the table of ducts, or not."""
+    b = button_of("Expand nested objects", tab())
+    if b.isChecked() != on: b.click()
+
+
+def ducts_column(key):
+    v = shown(QTableView, tab().views.currentWidget()); m = v.model()
+    return v, next(i for i in range(m.columnCount()) if str(m.headerData(i, Qt.Orientation.Horizontal)).lower().startswith(key))
+
+
+def before_cells():
+    only_subsea(); tab().show_view("ducts"); nested(True)
+
+    def there():  # once the columns have their widths
+        v, col = ducts_column(WORDS["current"]); v.horizontalScrollBar().setValue(0)
+        v.scrollTo(v.model().index(5, col + 1))
+    QTimer.singleShot(500, there)
+
+
+def open_menu(): return [x for x in QApplication.topLevelWidgets() if type(x).__name__ == "QMenu" and x.isVisible()]
+
+
+def choose(menu, action, **how):
+    p = menu.mapToGlobal(menu.actionGeometry(action).center()); yield from click((p.x() * SCALE, p.y() * SCALE), **how)
+
+
+def sc_cells():
+    cap("Tables", "One value copied goes into every cell selected"); yield from say("cells1"); v, speed = ducts_column(WORDS["current"]); zoom([90, 280, 1600, 1290])
+    yield from wait(.4); yield from click(cell(v, 5, speed), after=.3); yield from key("c", ("Control_L",)); yield from wait(.5)
+    yield from drag(cell(v, 2, speed), cell(v, 5, speed), 1.0); yield from wait(.4); yield from key("v", ("Control_L",)); d = yield from dialog(); mark("ask")
+    yield from wait(.5); yield from click(pt(d.button(QMessageBox.StandardButton.Yes)), after=.6); yield from said(.5)
+    cap("Tables", "A right click brings the temperatures of a profile of the library"); yield from say("cells2"); v, outside = ducts_column(WORDS["outside"])
+    yield from drag(cell(v, 2, outside), cell(v, 5, outside), 1.0); yield from wait(.3); yield from move(cell(v, 4, outside), .4)
+    press(1, 3); yield from wait(.05); press(0, 3); yield from until(open_menu, 5); yield from wait(.7); menu = open_menu()[0]
+    sub = next(a for a in menu.actions() if a.menu() is not None and WORDS["outside"] in a.text().lower()); yield from choose(menu, sub, after=.7)
+    yield from choose(sub.menu(), next(a for a in sub.menu().actions() if a.text() == WORDS["sea"]), after=.5); mark("sea")
+    v, outside = ducts_column(WORDS["outside"]); b = v.horizontalScrollBar(); start = b.value()  # the columns are wider now: back to the values pasted
+    v.scrollTo(v.model().index(5, outside), QTableView.ScrollHint.PositionAtCenter); aim = b.value(); b.setValue(start)
+    for n in range(1, 26): b.setValue(round(start + (aim - start) * n / 25)); yield from wait(.02)
+    yield from move(cell(v, 5, outside), .5); yield from said(1.0)
+
+
+def before_output():
+    """The tables of the ducts as they were."""
+    only_subsea(); tab().show_view("ducts"); nested(False); tab().show_view("output")
 
 
 def sc_output():
     from PySide6.QtWidgets import QPushButton
     cap("Output", "The instants of the profiles, and the points and variables of the trends"); yield from say("out1")
     yield from move(pt(tab(), .1, .3), .9); yield from wait(1.2); yield from move(pt(tab(), .2, .42), 1.4); yield from said(.3)
-    yield from say("out2"); t, row = row_with("Flowline", 1); yield from click(cell(t, row, 1), after=1.5); mark("points")
+    yield from say("out2"); t, row = row_with(WORDS["flowline"], 1); yield from click(cell(t, row, 1), after=1.5); mark("points")
     yield from click(pt(button_of("Spread points…", tab())), after=2.0); yield from said(.6)
-    d = yield from dialog(); yield from click(pt(next(b for b in d.findChildren(QPushButton) if b.text().replace("&", "") == "Cancel")), after=.5)
+    d = yield from dialog(); yield from click(pt(next(b for b in d.findChildren(QPushButton) if b.text().replace("&", "") in called("Cancel"))), after=.5)
 
 
-def before_text(): only_subsea(); tab().show_view("text"); tab().docs.select("/productionPipe")
+def before_text(): only_subsea(); tab().show_view("text"); tab().docs.select(WORDS["pipes"])
 
 
 def sc_text():
     from PySide6.QtWidgets import QPlainTextEdit
     cap("Text", "Find, replace, folding and the meaning of each key"); yield from say("text1")
     e = next(x for x in tab().findChildren(QPlainTextEdit) if x.isVisible()); yield from click(pt(e, .4, .4), .7, after=.3)
-    yield from key("f", ("Control_L",)); yield from wait(.5); yield from typ("roughness", .08); yield from key("Return"); yield from wait(1.0)
+    yield from key("f", ("Control_L",)); yield from wait(.5); yield from typ(WORDS["key"], .08); yield from key("Return"); yield from wait(1.0)
     yield from key("Return"); yield from wait(1.0); yield from key("Escape"); yield from wait(.3); r = e.cursorRect().center(); p = e.viewport().mapToGlobal(r)
     yield from move((p.x() * SCALE - 45, p.y() * SCALE), .8); yield from said(-.6)
     yield from move((p.x() * SCALE - 30, p.y() * SCALE), .3); yield from wait(3.0)
@@ -213,7 +284,7 @@ def sc_text():
 def sc_errors():
     cap("Problems", "A wrong reference is caught before you run"); yield from say("errors1"); yield from click(view("ducts"), after=.6)
     v = shown(QTableView, tab().views.currentWidget()); m = v.model()
-    col = next(i for i in range(m.columnCount()) if "cross" in str(m.headerData(i, Qt.Orientation.Horizontal)).lower())
+    col = next(i for i in range(m.columnCount()) if WORDS["section"] in str(m.headerData(i, Qt.Orientation.Horizontal)).lower())
     yield from click(cell(v, 2, col), n=2, after=.4); yield from key("a", ("Control_L",)); yield from typ("99", .2)
     yield from key("Return"); yield from wait(.6)
     yield from key("j", ("Control_L",)); yield from wait(1); w.bottom.show_problems(); yield from wait(.2); mark("typed")
@@ -227,7 +298,7 @@ def sc_errors():
 def before_run():
     """A take of the run starts from the model as it was, without results."""
     shutil.rmtree(SUBSEA[:-4], ignore_errors=True)
-    tab().show_view("overview"); frame_line(); tab().docs.select("/productionFluid/0"); warp(790, 1130)
+    tab().show_view("overview"); frame_line(); tab().docs.select(WORDS["fluid"]); warp(790, 1130)
 
 
 def sc_run():
@@ -253,7 +324,7 @@ def field_data():
     """A table as a spreadsheet gives it: the simulated bottomhole pressure and temperature, moved by hand. It is no measurement."""
     file = next(Path(SUBSEA[:-4]).glob("TENDP-*10.dat")); text = file.read_text(encoding="utf-8", errors="replace").splitlines()
     data = [[float(x) for x in line.split(";")[:3]] for line in text if line.strip()[:1].isdigit()]
-    out = ["Time (h)\tBottomhole pressure (bar)\tBottomhole temperature (\u00b0C)"]
+    out = [WORDS["table"]]
     for n in range(1, 28):
         t, p, c = min(data, key=lambda row: abs(row[0] - n * 1800)); away = ((n * 37) % 11 - 5) / 5
         out.append(f"{t / 3600:.2f}\t{p * .980665 * (1.02 + .012 * away):.1f}\t{c - .4 + .5 * away:.1f}")
@@ -278,7 +349,19 @@ def add(view, it):
     xtest.fake_input(X11, X.KeyRelease, code); X11.flush(); yield from wait(.5)
 
 
-def before_charts(): only_subsea(); w.show_page("results"); button_of("Trends", results()).click()
+def before_charts():
+    """Without the measured data, which come later in the story, and with the time in seconds."""
+    Path(SUBSEA[:-4] + ".measured.json").unlink(missing_ok=True); only_subsea(); w.show_page("results"); before_profiles()
+    if not WORDS["summary"]: button_of("Trends", results()).click(); return
+    button_of("Steady-state summary", results()).click()
+
+    def narrow():  # once the table is read: the values next to the names, both inside the zoom
+        for v in (v for v in results().findChildren(QTableView) if v.isVisible()):
+            for t in v.children():
+                if type(t).__name__ == "TableTools": t.fit = False
+            v.horizontalHeader().resizeSection(0, round(v.viewport().width() * .42))
+        button_of("Trends", results()).click()
+    QTimer.singleShot(600, narrow)
 
 
 def sc_charts():
@@ -295,13 +378,24 @@ def sc_charts():
     yield from click(pt(tools.buttons["copy-image"]), after=.8); yield from said(-.4); yield from click(pt(tools.buttons["track"]), after=.2)
     yield from click(pt(tools.buttons["fit"]), after=.8); yield from click(item(v, v.item(0)), after=.3); place.setCurrentIndex(0); yield from wait(.4)
     cap("Steady-state summary", "Every value of the steady state in one table"); yield from say("charts3")
-    yield from click(part("Steady-state summary"), after=1.0); yield from move(pt(results(), .5, .5), .9); yield from said(.6)
+    if WORDS["summary"]: zoom(WORDS["summary"]); yield from wait(.9)
+    yield from click(part("Steady-state summary"), after=1.0); yield from move(pt(results(), .5, .4), .9); yield from said(.6)
+
+
+def before_profiles():
+    """The time in seconds, as at first."""
+    from marlim3_ui.ui.time_unit import TimeUnitBox
+    for box in results().findChildren(TimeUnitBox)[:1]: box.choose("s")
 
 
 def sc_profiles():
     from marlim3_ui.ui.results_page import ProfilesView
+    from marlim3_ui.ui.time_unit import TimeUnitBox
     cap("Profiles", "Drag the instant and the whole line follows"); yield from say("prof"); yield from click(part("Profiles"), after=1.0)
     s = shown(ProfilesView).slider; mark("drag"); yield from drag(handle(s, 0), handle(s, .55), 4.2); yield from said()
+    cap("Profiles", "The instants in seconds, minutes, hours or days, in every view"); yield from say("prof2"); box = shown(TimeUnitBox, shown(ProfilesView))
+    yield from click(pt(box), after=.6); yield from key("Down"); yield from wait(.4); yield from key("Down"); yield from wait(.5); yield from key("Return")
+    yield from wait(.5); mark("hours"); yield from drag(handle(s, .55), handle(s, .75), 1.6); yield from said(.6)
 
 
 def share_of(view, t):
@@ -320,7 +414,7 @@ def pick(p, words, title):
     """Finds a variable of the production line by its name and draws it alone."""
     box = p.boxes["production"]; f = next(x for x in box.findChildren(QLineEdit) if x.isVisible())
     yield from click(pt(f, .5, .5), after=.2); yield from key("a", ("Control_L",)); yield from typ(words, .08); yield from wait(.3)
-    v = box.variables; it = next(v.item(i) for i in range(v.count()) if title in v.item(i).text())
+    v = box.variables; it = next(v.item(i) for i in range(v.count()) if title.lower() in v.item(i).text().lower())
     v.scrollToItem(it); yield from click(item(v, it), after=.4)
 
 
@@ -332,7 +426,7 @@ def sc_patterns():
     from marlim3_ui.ui.results_page import ProfilesView
     p = shown(ProfilesView); s = p.slider
     cap("Flow patterns", "The numbers of the pattern, with a legend that draws each one"); yield from say("pattern1")
-    yield from pick(p, "pattern", "Phase pattern"); mark("pattern")
+    yield from pick(p, *WORDS["pattern"]); mark("pattern")
     yield from drag(handle(s, s.value() / max(1, s.maximum())), handle(s, 0), 1.2); yield from move(pt(p.chart, .5, .93), 1.0); yield from wait(1.4)
     yield from drag(handle(s, 0), handle(s, share_of(p, 9000)), 1.8); yield from said(.8)
 
@@ -350,28 +444,26 @@ def sc_calculated():
     cap("Calculated variables", "Hydrate subcooling, from a hydrate curve of the library"); yield from say("calc1")
     yield from click(pt(options), after=.7)
     yield from click(pt(p.calculated.hydrate), after=.5); yield from key("Down"); yield from wait(.3); yield from key("Return"); yield from wait(.5)
-    yield from click(pt(options), after=.4); yield from pick(p, "hydr", "Hydrate"); yield from said()
+    yield from click(pt(options), after=.4); yield from pick(p, *WORDS["subcooling"]); yield from said()
     s = p.slider; now = s.value() / max(1, s.maximum())
     cap("Calculated variables", "Above zero, the line is where hydrates can form"); yield from say("calc2")
     yield from drag(handle(s, now), handle(s, .02), 1.0); mark("subcooling"); yield from drag(handle(s, .02), handle(s, share_of(p, 19990)), 3.0)
     yield from drag(handle(s, share_of(p, 19990)), handle(s, share_of(p, 25500)), 3.6); yield from said(.8)
     cap("Calculated variables", "Erosional velocity ratio, margin to wax, slip velocity ... or your own"); yield from say("calc3")
-    yield from pick(p, "eros", "Erosional"); yield from wait(.9); yield from pick(p, "wat", "WAT"); yield from wait(.7)
+    yield from pick(p, *WORDS["erosional"]); yield from wait(.9); yield from pick(p, *WORDS["wax"]); yield from wait(.7)
     yield from click(pt(options), after=.5); yield from click(pt(p.calculated.button), after=.2); d = yield from dialog()
     zoom(rect(d, 40)); yield from click(pt(d.add_btn), after=.4); mark("typing")
-    yield from typ("Liquid mass flux", .05); yield from click(pt(d.unit), after=.1); yield from typ("kg/m2/s", .08)
+    yield from typ(WORDS["flux"], .05); yield from click(pt(d.unit), after=.1); yield from typ("kg/m2/s", .08)
     yield from click(pt(d.expression, .3, .3), after=.1)
 
     def insert(name):
-        it = next(d.variables.item(i) for i in range(d.variables.count()) if d.variables.item(i).text().startswith(name))
+        it = next(d.variables.item(i) for i in range(d.variables.count()) if d.variables.item(i).text().lower().startswith(name.lower()))
         d.variables.scrollToItem(it); yield from wait(.15); yield from click(item(d.variables, it), n=2, after=.35)
-    names = [d.variables.item(i).text() for i in range(d.variables.count())]
-    yield from insert(next(n for n in names if "density" in n.lower() and "liquid" in n.lower())); yield from typ(" * ", .1)
-    yield from insert("Liquid superficial velocity")
+    yield from insert(WORDS["density"]); yield from typ(" * ", .1); yield from insert(WORDS["speed"])
     cap("Calculated variables", "Checked as you type, and drawn like any other"); yield from say("calc4"); yield from wait(1.4)
     yield from click(pt(d.box.button(d.box.StandardButton.Save)), after=.4); zoom(None)
     if p.calculated.isVisible(): yield from click(pt(options), after=.4)
-    yield from pick(p, "flux", "Liquid mass"); mark("own"); s = p.slider
+    yield from pick(p, *2 * (WORDS["flux"],)); mark("own"); s = p.slider
     yield from drag(handle(s, s.value() / max(1, s.maximum())), handle(s, 0), 1.8); yield from settle(s, 0); yield from said(1.0)
 
 
@@ -444,7 +536,7 @@ def before_equipment():
 
 def sc_equipment():
     before_equipment(); v = scene3d(); s = bar3d()
-    lift = next(v.fittings.item(i) for i in range(v.fittings.count()) if v.fittings.item(i).text().startswith("GLV"))
+    lift = next(v.fittings.item(i) for i in range(v.fittings.count()) if v.fittings.item(i).text().split()[0] in called("GLV"))
     cap("3D", "Lift gas in the annulus, and what each piece of equipment is doing"); yield from say("kit1")
     yield from click(item(v.fittings, lift), after=1.0); mark("open"); zoom(union(rect(v.canvas), rect(v.fittings))); yield from said(.6)
     cap("3D", "After the shutdown: valve closed, pump off, no gas"); yield from say("kit2")
@@ -475,7 +567,7 @@ def sc_pig():
 def before_sweep():
     from PySide6.QtWidgets import QTabBar
     w.show_page("results"); shown(QTabBar, results()).setCurrentIndex(0); w.show_page("models")
-    w.open_path(MODELS + "VFP-parallel/VFP-parallel.mr3"); shutil.rmtree(MODELS + "VFP-parallel/VFP-parallel", ignore_errors=True)
+    w.open_path(VFP); shutil.rmtree(VFP[:-4], ignore_errors=True)
 
 
 def sc_sweep():
@@ -490,7 +582,8 @@ def sc_sweep():
 
 
 def before_goon():
-    for p in Path(MODELS + "subsea").glob("subsea-shutdown-*"): shutil.rmtree(p) if p.is_dir() else p.unlink()
+    only_subsea()
+    for p in Path(SUBSEA).parent.glob(Path(SUBSEA).stem + "-*"): shutil.rmtree(p) if p.is_dir() else p.unlink()
     w.show_page("models"); tab().show_view("overview")
 
 
@@ -504,7 +597,7 @@ def sc_goon():
 
 
 def menu_at(title):
-    bar = w.menuBar(); act = next(a for a in bar.actions() if a.text().replace("&", "") == title); g = bar.mapToGlobal(bar.actionGeometry(act).center())
+    bar = w.menuBar(); act = next(a for a in bar.actions() if a.text().replace("&", "") in called(title)); g = bar.mapToGlobal(bar.actionGeometry(act).center())
     return g.x() * SCALE, g.y() * SCALE
 
 
@@ -523,13 +616,13 @@ def before_joined():
 def sc_joined():
     from marlim3_ui.ui.results_page import TrendsView
     cap("Continue from a saved state", "The new run, on the clock of the whole simulation"); yield from say("cont2")
-    yield from click(pt(w.activity.buttons["results"]), after=.6); yield from several(MODELS + "subsea")
+    yield from click(pt(w.activity.buttons["results"]), after=.6); yield from several(str(Path(SUBSEA).parent))
     yield from click(part("Trends"), after=.8); mark("chart"); yield from move(pt(shown(TrendsView).chart, .5, .5), 1.0); yield from said(1.0)
 
 
 def before_generate():
-    shutil.rmtree(MODELS + "simplifiedProduction/separator", ignore_errors=True); w.svc.clear_batch()
-    w.open_path(MODELS + "simplifiedProduction/simplifiedProduction.mr3"); w.show_page("models")
+    shutil.rmtree(CASES, ignore_errors=True); w.svc.clear_batch()
+    w.open_path(SIMPLE); w.show_page("models")
 
 
     page = generator_page(); page.directory.clear(); page.template.clear(); page.grid.clear_cells(); page.inspector.path.edit.clear()
@@ -543,11 +636,11 @@ def sc_generate():
     cap("Case generator", "Many models from one: a property, its values, and a case for each"); yield from say("gen1")
     yield from click(pt(w.activity.buttons["generator"]), after=.5); yield from click(tab_of(w.generator.tabs.tabBar(), 0), after=.5)
     page = generator_page(); field = page.inspector.path
-    yield from click(pt(field.edit), after=.2); yield from typ("separator pressure", .06); yield from wait(.5); mark("property")
+    yield from click(pt(field.edit), after=.2); yield from typ(WORDS["separator"], .06); yield from wait(.5); mark("property")
     v = field.list; m = v.model()
-    yield from click(cell(v, next(i for i in range(m.rowCount()) if m.index(i, 0).data().endswith("pressure/0")), 0, .2), after=.6)
+    yield from click(cell(v, next(i for i in range(m.rowCount()) if m.index(i, 0).data().endswith(("pressure/0", "pressao/0"))), 0, .2), after=.6)
     yield from click(cell(page.grid, 0, 0), n=2, after=.2); yield from typ("10:30:10", .09); yield from key("Return"); mark("typed"); yield from wait(.7)
-    yield from fill(page.directory, "separator", .05); yield from fill(page.template, "separator-%v1", .05); yield from said(.2)
+    yield from fill(page.directory, WORDS["folder"], .05); yield from fill(page.template, WORDS["folder"] + "-%v1", .05); yield from said(.2)
     yield from click(pt(page.run_row.generate_btn), after=1.6)
 
 
@@ -557,9 +650,6 @@ def sc_batch():
     yield from click(pt(w.activity.buttons["simulation"]), after=1.6); yield from click(pt(panel.run_batch_btn), after=.6)
     mark("ran"); yield from until(lambda: len(jobs) >= before + 3 and all(j.state == "completed" for j in list(jobs.values())[-3:]), 40)
     yield from wait(.6); yield from click(cell(page.table, 0, 0), after=1.0); yield from move(pt(page.log_view, .5, .5)); yield from said(.8)
-
-
-CASES = MODELS + "simplifiedProduction/separator"
 
 
 def many():
@@ -576,8 +666,9 @@ def before_compare():
 def sc_compare():
     from marlim3_ui.ui.results_page import ProfilesView
     cap("Multiple results", "Several cases on the same chart"); yield from say("compare")
+    if WORDS["summary"]: zoom([20, 0, 1663, 842])  # as in sc_charts: the summary shows until the profiles are chosen
     yield from click(pt(w.activity.buttons["results"]), after=.5); yield from several(CASES)
-    yield from click(part("Profiles"), after=.8); v = shown(ProfilesView, many()).boxes["production"].variables
+    yield from click(part("Profiles"), after=.8); zoom(None); v = shown(ProfilesView, many()).boxes["production"].variables
     yield from click(item(v, v.item(0), .2), after=.5); mark("chart"); yield from said(.2); yield from wait(1.6)
 
 
@@ -600,12 +691,12 @@ def sc_diff():
 
 def before_network():
     while w.documents.all_tabs(): w.commands.action("tab.closeCurrent").trigger()
-    shutil.rmtree(MODELS + "wells/network", ignore_errors=True); w.show_page("models")
+    shutil.rmtree(f"{WELLS}/{WORDS['network']}", ignore_errors=True); w.show_page("models")
 
 
 def sc_network():
     cap("Networks", "Equal wells and the line to the platform, from a few numbers"); yield from say("net1"); yield from wait(1.4)
-    yield from key("n", ("Control_L",)); d = yield from dialog(); d.folder.setText(MODELS + "wells")
+    yield from key("n", ("Control_L",)); d = yield from dialog(); d.folder.setText(WELLS)
     yield from click(item(d.list, d.list.item(2)), after=1.0); yield from fill(d.fields["wells"].line, "3"); yield from key("Tab"); yield from wait(.7)
     yield from click(pt(d.box.button(d.box.StandardButton.Ok)), after=1.0); mark("diagram"); yield from said(.5)
     cap("Networks", "Drag from the end of a branch to connect it"); yield from say("net2")
@@ -633,11 +724,20 @@ def sc_branches():
 
 # ---- the rest
 
+def before_library():
+    """The subsea well open: the chart of the library shows what its ducts would take."""
+    only_subsea(); w.show_page("models")
+
+
 def sc_library():
     cap("Library", "Ambient and hydrate profiles, for one model or many"); yield from say("lib"); yield from click(pt(w.activity.buttons["library"]), after=.8)
     saved = w.library.profiles["temperature"].editor.saved; yield from click(item(saved, saved.item(0)), after=1.6)
     bar = w.library.tabs.tabBar(); p = bar.mapToGlobal(bar.tabRect(2).center()); yield from click((p.x() * SCALE, p.y() * SCALE), after=.7)
     saved = w.library.profiles["hydrate"].editor.saved; yield from click(item(saved, saved.item(0)), after=1.0); yield from said()
+    cap("Library", "For the whole line, the well only or the subsea part only"); yield from say("lib2")
+    yield from click(tab_of(bar, 0), after=.5); e = next(b for b in w.library.findChildren(QWidget) if hasattr(b, "portion") and b.isVisible())
+    for _ in range(2): yield from click(pt(e.portion), after=.4); yield from key("Down"); yield from wait(.3); yield from key("Return"); yield from wait(1.1)
+    mark("portion"); yield from said(.5)
     cap("Tools", "Converters from Marlim 2 and FLOWedit, and to TPL/PPL"); yield from say("tools")
     yield from click(pt(w.activity.buttons["tools"]), after=1.0); yield from said(.7)
 
@@ -662,7 +762,7 @@ def sc_units():
     yield from click(pt(w.activity.buttons["settings"]), after=.6); d, names = preferences(); zoom(rect(d, 60))
     yield from click(item(names, names.item(2)), after=.7); box = next(x for x in d.findChildren(QComboBox) if x.isVisible())
     yield from click(pt(box), after=.5); yield from key("Down"); yield from wait(.25); yield from key("Down"); yield from wait(.4); yield from key("Return"); yield from wait(.9)
-    yield from click(pt(next(b for b in d.findChildren(QPushButton) if b.isVisible() and b.text().replace("&", "") == "OK")), after=.3); zoom(None)
+    yield from click(pt(next(b for b in d.findChildren(QPushButton) if b.isVisible() and b.text().replace("&", "") in called("OK"))), after=.3); zoom(None)
     mark("changed"); yield from wait(1.6); yield from click(pt(w.activity.buttons["models"]), after=1.0); yield from said(1.4)
 
 
@@ -670,7 +770,7 @@ def before_prefs():
     """Back to the units of the engine, as in the other scenes."""
     from PySide6.QtWidgets import QComboBox, QPushButton
     w.show_page("settings"); d, names = preferences(); names.setCurrentRow(2); box = next(x for x in d.findChildren(QComboBox) if x.isVisible())
-    box.setCurrentIndex(0); box.activated.emit(0); next(b for b in d.findChildren(QPushButton) if b.isVisible() and b.text().replace("&", "") == "OK").click()
+    box.setCurrentIndex(0); box.activated.emit(0); next(b for b in d.findChildren(QPushButton) if b.isVisible() and b.text().replace("&", "") in called("OK")).click()
 
 
 def sc_prefs():
@@ -684,7 +784,7 @@ def sc_prefs():
 
 def sc_look():
     cap("Command palette", "Every action is a few keystrokes away"); yield from say("look1")
-    yield from key("p", ("Control_L", "Shift_L")); yield from wait(.7); yield from typ("light", .12); yield from wait(.6); yield from key("Return"); yield from wait(.5)
+    yield from key("p", ("Control_L", "Shift_L")); yield from wait(.7); yield from typ(WORDS["light"], .12); yield from wait(.6); yield from key("Return"); yield from wait(.5)
     mark("light"); cap("Your way", "Light, dark or high contrast"); yield from click(pt(w.activity.buttons["models"]), after=1.6); yield from said()
     cap("Your way", "English or Portuguese, switched live"); yield from say("look2"); yield from key("p", ("Control_L", "Shift_L"))
-    yield from wait(.5); yield from typ("portug", .1); yield from wait(.5); yield from key("Return"); yield from wait(.4); mark("portuguese"); yield from wait(2.4)
+    yield from wait(.5); yield from typ(WORDS["other"], .1); yield from wait(.5); yield from key("Return"); yield from wait(.4); mark("language"); yield from wait(2.4)

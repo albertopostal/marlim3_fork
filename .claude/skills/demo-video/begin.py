@@ -8,7 +8,7 @@ from marlim3_ui.core.settings import Engine
 w.setWindowFlag(Qt.FramelessWindowHint, True)
 w.setGeometry(0, 0, 1707, 875)  # 2560 x 1312 at a scale of 1.5
 w.show()
-w.svc.apply_settings(replace(w.svc.settings, language="en", engines=[Engine("marlim3", "Marlim3", os.environ["DEMO_ENGINE"], default=True)]))
+w.svc.apply_settings(replace(w.svc.settings, language="pt-BR" if os.environ["DEMO_LANG"] == "pt" else "en", engines=[Engine("marlim3", "Marlim3", os.environ["DEMO_ENGINE"], default=True)]))
 
 
 def load():
@@ -18,9 +18,8 @@ def load():
 
 
 load()
-for model in ("simplifiedProduction/simplifiedProduction.mr3", "VFP-parallel/VFP-parallel.mr3", "MultiESP/MultiESP.mr3",
-              "subsea/subsea-shutdown.mr3"):
-    w.open_path(MODELS + model)
+for model in (SIMPLE, VFP, WORDS["pumps"], SUBSEA):
+    w.open_path(model)
 while w.documents.all_tabs():
     w.commands.action("tab.closeCurrent").trigger()
 prepare_library()

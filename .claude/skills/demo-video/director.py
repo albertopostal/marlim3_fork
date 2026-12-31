@@ -1,21 +1,24 @@
 # flake8: noqa: F821 - it runs inside the app, which gives it the names it does not define (remote.py)
 # Run in the app (see begin.py): the hand on the mouse and the keyboard, the camera, the voice and the recorder.
 # A scene is a generator: it yields while time passes, so the interface goes on working. Events go to raw/<scene>.json.
-import json, os, signal, subprocess, time, traceback
+import importlib, json, os, signal, subprocess, sys, time, traceback
+from pathlib import Path
 from Xlib import X, XK, display
 from Xlib.ext import xtest
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtWidgets import QAbstractButton, QApplication
 
 WORK, SCREEN, SCALE = os.environ["DEMO_WORK"], os.environ["DISPLAY"], 1.5
-MODELS = os.environ["DEMO_HOME"] + "/Models/"
+MODELS = os.environ["DEMO_MODELS"] + "/"
+sys.path[:0] = [] if os.environ["KIT"] in sys.path else [os.environ["KIT"]]
+import script; script = importlib.reload(script)
 X11 = display.Display()
 LINES = json.load(open(WORK + "/voice/lines.json"))
 log, pos, voice = [], [1280, 1200], {"until": 0.0}
 
 
 def event(kind, **data): log.append(dict(t=time.time(), kind=kind, **data))
-def cap(text, sub=""): event("cap", text=text, sub=sub)  # the words under the picture
+def cap(text, sub=""): event("cap", text=script.worded(text), sub=script.worded(sub))  # the words under the picture
 def mark(name): event("mark", name=name)  # a moment that script.SHORT can cut from
 def zoom(rect=None): event("zoom", rect=[float(x) for x in rect] if rect else None)  # None: the whole window
 
@@ -59,9 +62,23 @@ def rect(widget, pad=0):
 def union(*r): return [min(a[0] for a in r), min(a[1] for a in r), max(a[2] for a in r), max(a[3] for a in r)]
 
 
+def texts():
+    """What the interface calls each of its English texts, in the language it is in: the scenes only know the English ones."""
+    import marlim3_ui
+    from marlim3_ui.core import i18n
+    folder = Path(marlim3_ui.__file__).parent / "resources/i18n"
+    en, now = (json.loads((folder / f"{lang}.json").read_text(encoding="utf-8")) for lang in ("en", i18n.language()))
+    out = {}
+    for k, text in en.items(): out.setdefault(text.replace("&", ""), set()).add(now[k].replace("&", ""))
+    return out
+
+
+def called(text): return texts().get(text, set()) | {text}
+
+
 def button_of(text, root=None):
     found = [b for b in (root or w).findChildren(QAbstractButton)
-             if b.isVisible() and b.text().replace("&", "").strip() == text]
+             if b.isVisible() and b.text().replace("&", "").strip() in called(text)]
     if not found: raise LookupError(text)
     return found[0]
 
@@ -127,6 +144,12 @@ def key(name, mods=()):
     for k in codes: xtest.fake_input(X11, X.KeyPress, k)
     for k in reversed(codes): xtest.fake_input(X11, X.KeyRelease, k)
     X11.flush(); yield
+
+
+NAMES |= {"\u00e1": "aacute", "\u00e3": "atilde", "\u00e7": "ccedilla", "\u00e9": "eacute", "\u00ed": "iacute", "\u00f3": "oacute"}
+for _code, _ch in zip(range(248, 256), "\u00e1\u00e3\u00e7\u00e9\u00ed\u00f3"):  # keys that this keyboard lacks, on spare ones
+    X11.change_keyboard_mapping(_code, [[XK.string_to_keysym(NAMES[_ch]), XK.string_to_keysym(NAMES[_ch].capitalize())]])
+X11.sync()
 
 
 def typ(text, gap=.07):

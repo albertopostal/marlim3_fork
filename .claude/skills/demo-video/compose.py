@@ -11,6 +11,8 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from script import worded
+
 WORK = Path(os.environ["DEMO_WORK"])
 W, H, OW, OH, BAR, FPS = 2560, 1312, 1920, 984, 96, 30
 BACK, TEXT, MUTED, ACCENT = (9, 11, 16), (245, 247, 250), (168, 178, 196), (91, 155, 255)
@@ -66,7 +68,7 @@ def compose(name, seconds=None, words=("", ""), to=None):
                              "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p", WORK / f"cut/{to or name}.mp4"],
                             stdin=subprocess.PIPE)
     badge = Image.new("RGB", (330, 50), ACCENT)
-    ImageDraw.Draw(badge).text((165, 25), f"time-lapse  ×{speed:.0f}", font=font(26, "SemiBold"), fill=BACK, anchor="mm")
+    ImageDraw.Draw(badge).text((165, 25), f"{worded('time-lapse')}  ×{speed:.0f}", font=font(26, "SemiBold"), fill=BACK, anchor="mm")
     badge = np.asarray(badge)[:, :, ::-1]
     current, frame, total = -1, None, int((b - a) / speed * FPS)
     for i in range(total):
@@ -105,6 +107,6 @@ def compose(name, seconds=None, words=("", ""), to=None):
 if __name__ == "__main__":
     if sys.argv[1] in ("wait", "quick"):  # the engine at work: for the long film, and for the short one
         compose("wait", float(sys.argv[2]) if len(sys.argv) > 2 else {"wait": 10.0, "quick": 4.3}[sys.argv[1]],
-                ("Live results", "Trends grow while the engine is still running"), sys.argv[1])
+                (worded("Live results"), worded("Trends grow while the engine is still running")), sys.argv[1])
     else:
         compose(sys.argv[1], float(sys.argv[2]) if len(sys.argv) > 2 else None)

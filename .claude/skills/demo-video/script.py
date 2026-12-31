@@ -4,15 +4,24 @@ VOICE: id -> what is said. A scene of ``scenes.py`` says a line with ``say(id)``
 LONG: the scenes of the long film, in order, with the chapter that starts at each (empty: the one before goes on).
 SHORT: the short film, cut from the same takes: each line of VOICE that it says, the words under the picture, and the
 pictures: (scene, mark, seconds after the mark, seconds of the take). They are played faster or slower to last as long as
-the line. NAMES: how the two files end.
+the line. NAMES: how the two files end. SECONDS: how long they are; film.py finds the pauses that give it.
+CARDS: the words of the first and the last picture. SOUNDS: how to say a word that is written another way.
+
+This is the English film. With DEMO_LANG=pt, script_pt.py takes the place of these texts; the scenes are the same.
 """
+import importlib
+import os
 
 VOICE_NAME = "af_heart"
+VOICE_LANG = "en-us"
 SPEED = 0.95
 NAMES = {"long": "10min", "short": "2min"}
+SECONDS = {"long": 600.0, "short": 120.0}
+SUBTITLES = "eng"
+SOUNDS = {"UI": "U I", "3D": "3-D"}
 
 VOICE = {
-    "title": "Meet Marlim 3 U I, a desktop interface for the Marlim 3 multiphase flow simulator. "
+    "title": "Meet Marlim 3 UI, a desktop interface for the Marlim 3 multiphase flow simulator. "
              "This is a tour of its first version: build a model, run it, read the results, and study what comes next.",
     "start": "The start page keeps your recent models, the ready-made demos and the engine one click away.",
     "new1": "And you never start from a blank file. New model writes a producer well, a flowline with its riser, "
@@ -38,6 +47,8 @@ VOICE = {
               "And the text itself is always there, with search, folding and help.",
     "walls1": "Look closer at a cross-section. This one has thirteen layers, each with its material and its thickness, "
               "and the heat transfer of the whole wall is right beside them.",
+    "cells1": "In the tables, one value copied goes into every cell selected, all at once.",
+    "cells2": "And a right click brings the temperatures of a profile of the library into the ducts you chose.",
     "out1": "Before a long run, decide what to keep. The profiles can be close together during the shutdown, "
             "and far apart when little happens.",
     "out2": "For the trends, pick the points and the variables, or spread the points evenly along the line.",
@@ -56,6 +67,7 @@ VOICE = {
                "Then copy the picture, or the numbers, straight into your report.",
     "charts3": "And the steady-state summary has the rates, the pressures and the work of the pump, in a single table.",
     "prof": "When it ends, profiles show the whole line at any instant. Drag the slider, and the curve follows.",
+    "prof2": "Read the time in seconds, minutes, hours or days: one choice, for all of the results.",
     "pattern1": "The flow pattern is one of the variables. A legend says what each number means, "
                 "from bubbles to slugs, and which criterion was used.",
     "meas1": "Do you have field data? Paste it from a spreadsheet. "
@@ -75,7 +87,7 @@ VOICE = {
     "cool2": "The map shows the line across, and the time going up: where it is still warm, and where hydrates can form.",
     "cool3": "Ask for a safety margin, and the answer follows.",
 
-    "geo1": "The 3-D view builds the line from the ducts of the model, "
+    "geo1": "The 3D view builds the line from the ducts of the model, "
             "with its well, its annulus, its flowline and its riser.",
     "geo2": "You choose what is around it: the production unit, the water, the formation. "
             "And the rock comes from the properties in the model, or from your own choice.",
@@ -109,6 +121,7 @@ VOICE = {
     "net4": "And a double click opens any branch, as a model of its own.",
 
     "lib": "The library keeps your temperature, velocity and hydrate profiles, ready for one model or for many.",
+    "lib2": "Give one of them to the whole line, to the well only, or to the subsea part only.",
     "tools": "And if your models are in Marlim 2 or in Flow Edit, the converters bring them here.",
     "units1": "Do you think in field units? Choose them once, and every table and chart follows. "
               "The files stay in the units of the engine.",
@@ -116,9 +129,9 @@ VOICE = {
              "easy to tell apart, strong for slides, or in the colours of the company.",
     "look1": "Every command is a few keystrokes away. Work in light, dark or high contrast,",
     "look2": "in English or in Portuguese, switched on the spot.",
-    "end": "Marlim 3 U I, for Windows and Linux. Made for prototyping and academic work. Thanks for watching.",
+    "end": "Marlim 3 UI, for Windows and Linux. Made for prototyping and academic work. Thanks for watching.",
 
-    "s-title": "This is Marlim 3 U I: multiphase flow simulation, on your desktop. Here is what it does, in two minutes.",
+    "s-title": "This is Marlim 3 UI: multiphase flow simulation, on your desktop. Here is what it does, in two minutes.",
     "s-new": "Start from a few numbers, in the units you like, and get a complete well, a flowline, or a whole network.",
     "s-open": "Or open a larger model. Click any equipment on the drawing, and edit its values.",
     "s-equip": "Add pumps, valves and sources with a simple form, and see them on the line.",
@@ -129,7 +142,7 @@ VOICE = {
     "s-meas": "Paste your field data over the curves, and see how close the simulation is.",
     "s-calc": "Plot what the engine never wrote, such as hydrate subcooling, or a variable that you write yourself.",
     "s-cool": "Find out how long a shutdown can last before hydrates can form, and where they would come first.",
-    "s-geo": "Look around the well, the flowline and the riser in 3-D, built from the real geometry of your model.",
+    "s-geo": "Look around the well, the flowline and the riser in 3D, built from the real geometry of your model.",
     "s-kit": "Step inside: see which valves are open, and where the lift gas goes.",
     "s-pig": "Follow a pig along the flowline, up the riser, and into the receiver.",
     "s-cont": "Need more time? Continue from a saved state, without running it all again.",
@@ -138,12 +151,12 @@ VOICE = {
     "s-diff": "Compare two models: what changed between them, and what it did to the results.",
     "s-net": "Connect wells and lines into a network, and read the rates and pressures of every branch.",
     "s-look": "And work your way: your units, your colours, light or dark, in English or in Portuguese.",
-    "s-end": "That was Marlim 3 U I, for Windows and Linux. Thanks for watching.",
+    "s-end": "That was Marlim 3 UI, for Windows and Linux. Thanks for watching.",
 }
 
 LONG = [
     ("title", "Marlim 3 UI"), ("start", "A well from a few numbers"), ("newrun", ""),
-    ("open", "The model"), ("flow", ""), ("equip", ""), ("views", ""), ("walls", ""), ("output", ""), ("text", ""), ("errors", ""),
+    ("open", "The model"), ("flow", ""), ("equip", ""), ("views", ""), ("walls", ""), ("cells", ""), ("output", ""), ("text", ""), ("errors", ""),
     ("run", "Running it"), ("wait", ""), ("charts", "Results"), ("profiles", ""), ("patterns", ""), ("measured", ""), ("calculated", ""), ("pt", ""), ("cooldown", ""),
     ("geometry", "3D"), ("equipment", ""), ("pig", ""),
     ("goon", "Studies"), ("joined", ""), ("sweep", ""), ("generate", ""), ("batch", ""), ("compare", ""), ("diff", ""),
@@ -176,6 +189,24 @@ SHORT = [
     ("s-diff", "Compare models", "What changed, and what it did to the results", [("diff", "shown", 0, 4.5)]),
     ("s-net", "Networks", "Wells and lines together, with the results of each branch", [("network", "diagram", 0, 2.5), ("branches", "ran", 0, 3.5)]),
     ("s-look", "Your way", "Units, chart palettes, themes, English and Portuguese",
-     [("prefs", "palettes", 0, 3), ("look", "light", 0, 2), ("look", "portuguese", 0, 2)]),
+     [("prefs", "palettes", 0, 3), ("look", "light", 0, 2), ("look", "language", 0, 2)]),
     ("s-end", "", "", [("end", None, 0, 4)]),
 ]
+
+CARDS = {
+    "title": ["Marlim 3 UI", "Build, run and inspect multiphase-flow models on the desktop"],
+    "end": ["Marlim 3 UI", "Windows and Linux  ·  English and Portuguese  ·  Python and Qt",
+            "github.com/albertopostal/marlim3_fork   ›   tools/marlim3_ui",
+            "For prototyping and academic purposes only. Not validated for engineering decisions."],
+}
+
+WORDED = {}
+if os.environ.get("DEMO_LANG") == "pt":
+    other = importlib.reload(importlib.import_module("script_pt"))  # again, as the app reads the scenes again at each take
+    globals().update({k: v for k, v in vars(other).items() if k.isupper()})
+    LONG = [(scene, chapter and other.CHAPTERS[chapter]) for scene, chapter in LONG]
+
+
+def worded(text):
+    """The words of a picture in the language of the film: one that was not translated stops the take."""
+    return WORDED[text] if WORDED and text else text

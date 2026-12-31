@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 import numpy as np
@@ -15,13 +16,15 @@ OUT.mkdir(parents=True, exist_ok=True)
 index = OUT / "lines.json"
 old = json.loads(index.read_text()) if index.exists() else {}
 new, engine = {}, None
+written = re.compile(r"\b(" + "|".join(map(re.escape, script.SOUNDS)) + r")\b")
 for key, text in script.VOICE.items():
-    mark = hashlib.sha1(f"{script.VOICE_NAME} {script.SPEED} {text}".encode()).hexdigest()
+    spoken = written.sub(lambda m: script.SOUNDS[m[0]], text)
+    mark = hashlib.sha1(f"{script.VOICE_NAME} {script.SPEED} {spoken}".encode()).hexdigest()
     if old.get(key, {}).get("mark") != mark or not (OUT / f"{key}.wav").exists():
         if engine is None:
             from kokoro_onnx import Kokoro
             engine = Kokoro(str(TTS / "kokoro.onnx"), str(TTS / "voices.bin"))
-        sound, rate = engine.create(text, voice=script.VOICE_NAME, speed=script.SPEED, lang="en-us")
+        sound, rate = engine.create(spoken, voice=script.VOICE_NAME, speed=script.SPEED, lang=script.VOICE_LANG)
         loud = np.flatnonzero(np.abs(sound) > 0.01)  # without the silence at its ends
         sound = sound[max(0, loud[0] - rate // 50):loud[-1] + rate // 8]
         sf.write(OUT / f"{key}.wav", sound, rate)

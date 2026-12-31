@@ -1,6 +1,6 @@
 """check_voice.py [id...] : what a speech recogniser hears in the voice, beside the script: clipped or misread lines show.
 
-Whisper base.en, from the releases of github.com/k2-fsa/sherpa-onnx (setup.sh downloads it)."""
+Whisper, from the releases of github.com/k2-fsa/sherpa-onnx (setup.sh downloads it): base.en, or small for another language."""
 import json
 import os
 import re
@@ -12,14 +12,16 @@ import numpy as np
 import sherpa_onnx
 import soundfile as sf
 
-VOICE, MODEL = Path(os.environ["DEMO_WORK"]) / "voice", Path(os.environ["DEMO_TTS"]) / "sherpa-onnx-whisper-base.en"
-ear = sherpa_onnx.OfflineRecognizer.from_whisper(encoder=str(MODEL / "base.en-encoder.int8.onnx"),
-                                                 decoder=str(MODEL / "base.en-decoder.int8.onnx"),
-                                                 tokens=str(MODEL / "base.en-tokens.txt"), num_threads=4)
+LANG = os.environ["DEMO_LANG"]
+SIZE = "base.en" if LANG == "en" else "small"
+VOICE, MODEL = Path(os.environ["DEMO_WORK"]) / "voice", Path(os.environ["DEMO_TTS"]) / f"sherpa-onnx-whisper-{SIZE}"
+ear = sherpa_onnx.OfflineRecognizer.from_whisper(encoder=str(MODEL / f"{SIZE}-encoder.int8.onnx"),
+                                                 decoder=str(MODEL / f"{SIZE}-decoder.int8.onnx"),
+                                                 tokens=str(MODEL / f"{SIZE}-tokens.txt"), language="" if LANG == "en" else LANG, num_threads=4)
 
 
 def words(text):
-    return re.findall(r"[a-z0-9]+", text.lower())
+    return re.findall(r"\w+", text.lower())
 
 
 for key, line in json.loads((VOICE / "lines.json").read_text()).items():

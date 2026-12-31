@@ -1,5 +1,6 @@
 """film.py long|short : the takes of DEMO_WORK/cut, the voice and the music -> marlim3-ui-demo-<length>.mp4, with subtitles to
-turn on and, in the long film, chapters."""
+turn on and, in the long film, chapters.
+film.py long|short subtitled : that film again, with its subtitles in the picture, for a player that has no button for them."""
 import json
 import os
 import re
@@ -18,18 +19,13 @@ import script
 from compose import ACCENT, BACK, BAR, FPS, MUTED, OH, OW, TEXT, bar, font
 
 WORK, RATE, CROSS = Path(os.environ["DEMO_WORK"]), music.RATE, .4
-HOLD = 1.16  # s that the last picture of each scene of the long film stays
-LEAD, TAIL = .2, 1.07  # s before and after each line of the short film: these set its length
+LEAD = .2  # s before each line of the short film
 LINES = json.loads((WORK / "voice/lines.json").read_text())
 ICON = Path(os.environ["DEMO_REPO"]) / "tools/marlim3_ui/resources/app-icon.png"
 UNDER, ALONE = .13, .30  # how loud the music is with the voice, and without it
-CARDS = {
-    "title": (290, 230, [(610, "Marlim 3 UI", 96, "Bold", TEXT),
-                         (705, "Build, run and inspect multiphase-flow models on the desktop", 38, "Regular", MUTED)]),
-    "end": (220, 200, [(500, "Marlim 3 UI", 80, "Bold", TEXT),
-                       (590, "Windows and Linux  ·  English and Portuguese  ·  Python and Qt", 34, "Regular", MUTED),
-                       (690, "github.com/albertopostal/marlim3_fork   ›   tools/marlim3_ui", 34, "SemiBold", ACCENT),
-                       (860, "For prototyping and academic purposes only. Not validated for engineering decisions.", 27, "Regular", MUTED)]),
+CARDS = {  # the top and the size of the icon, and how each line of script.CARDS is written
+    "title": (290, 230, [(610, 96, "Bold", TEXT), (705, 38, "Regular", MUTED)]),
+    "end": (220, 200, [(500, 80, "Bold", TEXT), (590, 34, "Regular", MUTED), (690, 34, "SemiBold", ACCENT), (860, 27, "Regular", MUTED)]),
 }
 
 
@@ -48,7 +44,7 @@ def card(name, to):
     icon = Image.open(ICON).convert("RGBA").resize((size, size), Image.LANCZOS)
     im.paste(icon, ((OW - size) // 2, top), icon)
     d = ImageDraw.Draw(im)
-    for y, text, points, weight, color in lines:
+    for (y, points, weight, color), text in zip(lines, script.CARDS[name], strict=True):
         d.text((OW // 2, y), text, font=font(points, weight), fill=color, anchor="mm")
     im.save(to)
     return to
@@ -80,11 +76,16 @@ def long():
 
 def short():
     """The short film: the pieces of each line of script.SHORT, as fast as the line asks."""
-    out = []
+    out, n = [], len(script.SHORT)
+    spoken = sum(LINES[line]["seconds"] for line, *_rest in script.SHORT)
+    # s after each line: what is left of the length of the film, but for the first and the last pictures
+    tail = (script.SECONDS["short"] - spoken - .5 - (n - 1) * LEAD - 2.0 + (n - 1) * CROSS) / (n - 1)
+    print(f"{spoken:.1f} s of voice, and {tail:.2f} s after each line")
+    assert tail > CROSS + .1, "too much is said for this length"
     for i, (line, title, sub, clips) in enumerate(script.SHORT):
         first, last = i == 0, i == len(script.SHORT) - 1
         lead = .5 if first else LEAD
-        seconds = LINES[line]["seconds"] + lead + (2.4 if last else TAIL)
+        seconds = LINES[line]["seconds"] + lead + (2.0 if last else tail)
         to = WORK / f"cut/{line}.mp4"
         if clips[0][0] in CARDS:
             out.append((still(clips[0][0], seconds, to), [(line, lead)]))
@@ -110,15 +111,10 @@ def stamp(t):
     return f"{int(t // 3600):02d}:{int(t // 60 % 60):02d}:{int(t % 60):02d},{int(t % 1 * 1000):03d}"
 
 
-def written(text):
-    """The line as it is read, not as it is said."""
-    return text.replace("U I", "UI").replace("3-D", "3D")
-
-
 def subtitles(said, to):
     out = []
     for at, line in said:
-        parts = re.split(r"(?<=[.!?:]) (?=[A-Z])", written(LINES[line]["text"]))
+        parts = re.split(r"(?<=[.!?:]) (?=[A-Z\u00c0-\u00dc])", LINES[line]["text"])
         total, t = sum(map(len, parts)), at
         for part in parts:
             end = t + LINES[line]["seconds"] * len(part) / total
@@ -162,7 +158,11 @@ def sound(said, seconds, to):
 def main(which):
     pieces = {"long": long, "short": short}[which]()
     said, starts, graph, end, before = [], [], "", 0.0, "[p0]"
-    hold = HOLD if which == "long" else 0
+    hold = 0
+    if which == "long":  # s that the last picture of each scene stays, for the film to last what it should
+        hold = (script.SECONDS["long"] - sum(lasts(file) for file, _l in pieces) + (len(pieces) - 1) * CROSS) / len(pieces)
+        print(f"{hold:.2f} s more of the last picture of each scene")
+        assert hold >= 0, "the scenes last more than the film"
     for i, (file, lines) in enumerate(pieces):
         start = end - CROSS if i else 0.0
         graph += f"[{i}:v]tpad=stop_mode=clone:stop_duration={hold}[p{i}];"
@@ -184,9 +184,20 @@ def main(which):
        "-i", WORK / f"{which}.txt", "-filter_complex", graph,
        "-map", "[v]", "-map", f"{len(pieces)}:a", "-map", f"{len(pieces) + 1}:s", "-map_metadata", len(pieces) + 2, "-map_chapters", len(pieces) + 2,
        "-c:v", "libx264", "-preset", "medium", "-crf", 20,
-       "-c:a", "aac", "-b:a", "192k", "-c:s", "mov_text", "-metadata:s:s:0", "language=eng", "-disposition:s:0", 0,
+       "-c:a", "aac", "-b:a", "192k", "-c:s", "mov_text", "-metadata:s:s:0", f"language={script.SUBTITLES}", "-disposition:s:0", 0,
        "-movflags", "+faststart", to)
     print(f"{to}  {end:.1f} s  {to.stat().st_size / 1e6:.1f} MB")
 
 
-main(sys.argv[1])
+def subtitled(which):
+    """The subtitles over the foot of the picture, above the words of the scene."""
+    film = WORK / f"marlim3-ui-demo-{script.NAMES[which]}.mp4"
+    to = film.with_name(f"{film.stem}-subtitled.mp4")
+    style = ("FontName=Inter,FontSize=10.5,PrimaryColour=&H00FFFFFF,BackColour=&H40100B09,OutlineColour=&H40100B09,BorderStyle=4,"
+             f"Outline=0,Shadow=3,MarginV={round((BAR + 14) * 288 / (OH + BAR))},MarginL=30,MarginR=30")  # 288: the height that libass takes for an .srt
+    ff("-i", film, "-vf", f"subtitles={WORK / which}.srt:force_style='{style}'", "-map", "0:v", "-map", "0:a", "-map_chapters", 0,
+       "-c:v", "libx264", "-preset", "medium", "-crf", 20, "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", to)
+    print(to, f"{to.stat().st_size / 1e6:.1f} MB")
+
+
+(subtitled if sys.argv[2:] == ["subtitled"] else main)(sys.argv[1])
